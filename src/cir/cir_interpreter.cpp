@@ -3229,6 +3229,7 @@ AnalyzeResult Interpreter::analyze_InstantiateFunc(const CIRInstantiateFuncInfo&
     if(lexical_parent == CIRResultInstanceRef::INVALID_REF) {
         lexical_parent = callee_pkg_ref->root_instance();
     }
+    cache_key.owning_instance = lexical_parent;
     CIRResultInstanceRef callee_result_instance = callee_pkg_ref->get_or_init_result_instance(cache_key, lexical_parent);
 
     // 已实例化 / 自递归重入 → 复用。真签名在 body 分析之前已登记（analyze_FunctionDecl
@@ -3376,6 +3377,7 @@ AnalyzeResult Interpreter::analyze_Call(const CIRCallInfo& info, CIRInstructionR
         if(lexical_parent == CIRResultInstanceRef::INVALID_REF) {
             lexical_parent = callee_pkg.root_instance();
         }
+        cache_key.owning_instance = lexical_parent;
         const auto callee_result_instance = callee_pkg.get_or_init_result_instance(cache_key, lexical_parent);
 
         // 递归重入：命中提前登记的结果直接复用（InProgress 用于中断递归）

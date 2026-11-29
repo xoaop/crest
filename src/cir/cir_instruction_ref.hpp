@@ -4,6 +4,7 @@
 #include "array.hpp"
 #include "print.hpp"
 #include "cir_package_ref.hpp"
+#include "cir_result_instance_ref.hpp"
 #include <format>
 #include <functional>
 #include <optional>
@@ -89,6 +90,10 @@ struct FuncCallKey {
     // sum_down(3i32) 和递归里的 sum_down(n-1i32) 是不同指令, 必须落同一实例。
     // 也让泛型实例与同一函数的编译期调用实例不互相命中。
     bool                                     is_generic_instance = false;
+
+    // 实例身份带上“定义它的实例”：函数字面量捕获的编译期值住在那个实例里，
+    // 不带上就会让不同定义点的闭包撞成同一实例。
+    CIRResultInstanceRef                     owning_instance = CIRResultInstanceRef::INVALID_REF;
 
     u64 hash() const;
     bool operator==(const FuncCallKey& other) const;

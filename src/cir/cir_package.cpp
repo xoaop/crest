@@ -109,6 +109,7 @@ u64 FuncCallKey::hash() const {
     u64 h = xp_hash_combine_u64((u64)std::hash<CIRPackageRef>{}(func_decl_pc.pkg), (u64)func_decl_pc.block_ref);
     h = xp_hash_combine_u64(h, (u64)func_decl_pc.inst_index);
     h = xp_hash_combine_u64(h, (u64)is_generic_instance);
+    h = xp_hash_combine_u64(h, (u64)std::hash<CIRResultInstanceRef>{}(owning_instance));
 
     // $T 实例: 按实参结果的类型去重(TypeRef 是 interned 指针), 与指令身份无关
     if(is_generic_instance) {
@@ -137,6 +138,9 @@ bool FuncCallKey::operator==(const FuncCallKey& other) const {
         return false;
     }
     if(is_generic_instance != other.is_generic_instance) {
+        return false;
+    }
+    if(owning_instance != other.owning_instance) {
         return false;
     }
     if(comptime_arg_refs.count != other.comptime_arg_refs.count) {
