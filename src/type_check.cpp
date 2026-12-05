@@ -2,57 +2,13 @@
 
 #include <cstdint>
 #include <cfloat>
+#include <format>
 
 #include "error_msg.hpp"
 #include "print.hpp"
 #include "context.hpp"
 
 
-
-
-bool check_explicit_type_cast(CIRPackageRef pkg, CIRInstructionRef casted_inst_ref, TypeRef casted_expr_type, TypeRef target_type) {
-
-    if((is_integer_or_untyped_type(casted_expr_type) || is_float_or_untyped_type(casted_expr_type)) && (is_integer_or_untyped_type(target_type) || is_float_or_untyped_type(target_type))) {
-        // 任意数字类型之间都可以转化
-
-        return true;
-    } else if(is_pointer_type(casted_expr_type) && is_pointer_type(target_type)) {
-        //
-        //  pointer -> pointer 允许任何指针类型之间的转化
-        //
-        return true;
-
-    } else if(is_array_type(casted_expr_type) && is_slice_struct_type(target_type)) {
-        //
-        // 数组可以转化为slice结构体类型
-        //
-
-        // 前提: 元素类型相同, 且操作数是IdentRef(稳定栈槽), 因为slice的.ptr需要稳定地址
-        if(pkg->result_of(casted_inst_ref).value_kind == CIRValueKind::LValue
-            && target_type->struct_info.struct_fields[0].type->pointed_type == casted_expr_type->array_info.element_type) {
-            return true;
-        } else {
-            return false;
-        }
-    } else if(is_enum_type(casted_expr_type)) {
-        // 枚举类型可以转化为其底层整数类型
-        if(casted_expr_type->enum_info.element_type == target_type) {
-            return true;
-        } else {
-            return false;
-        }
-    }
-    
-    else {
-        // 其他类型之间只能转化为完全相同的类型
-        if(casted_expr_type == target_type) {
-            return true;
-        } else {
-            return false;
-        }
-    }
-
-}
 
 
 
@@ -282,4 +238,157 @@ TypeRef default_certain_type_for_untyped_type(TypeRef untyped_type) {
     
     DEBUG_PANIC("untyped_type {} is not untyped int or untyped float", untyped_type->name());
     return nullptr;
+}
+
+
+bool check_explicit_type_cast(TypeRef casted_expr_type, TypeRef target_type) {
+
+    if(casted_expr_type == target_type) {
+        return true;
+    }
+
+    if((is_integer_or_untyped_type(casted_expr_type) || is_float_or_untyped_type(casted_expr_type)) && (is_integer_or_untyped_type(target_type) || is_float_or_untyped_type(target_type))) {
+        // 任意数字类型之间都可以转化
+
+        return true;
+    } else if(is_pointer_type(casted_expr_type) && is_pointer_type(target_type)) {
+        //
+        //  pointer -> pointer 允许任何指针类型之间的转化
+        //
+        return true;
+
+    } else if(is_array_type(casted_expr_type) && is_slice_struct_type(target_type)) {
+        //
+        // 数组可以转化为slice结构体类型
+        //
+
+        // 前提: 元素类型相同。slice的.ptr需要稳定地址，由调用点检查操作数是否为lvalue
+        return target_type->struct_info.struct_fields[0].type->pointed_type == casted_expr_type->array_info.element_type;
+    } else if(is_enum_type(casted_expr_type)) {
+        // 枚举类型可以转化为其底层整数类型
+        if(casted_expr_type->enum_info.element_type == target_type) {
+            return true;
+        } else {
+            return false;
+        }
+    }
+
+    return false;
+}
+
+bool check_implicit_type_cast(TypeRef casted_expr_type, TypeRef target_type) {
+
+    if(casted_expr_type == target_type) {
+        return true;
+    }
+
+    if(is_pointer_type(casted_expr_type) && target_type == pointer_type(easy_type(Type_void))) {
+        // 指针只能隐式转化为 *void
+        return true;
+    } else if(is_array_type(casted_expr_type) && is_slice_struct_type(target_type)) {
+        // 数组可以转化为元素类型相同的 slice 结构体类型
+        return target_type->struct_info.struct_fields[0].type->pointed_type == casted_expr_type->array_info.element_type;
+    } else if(is_untyped_type(casted_expr_type) && is_certain_type(target_type)) {
+        // untyped_int 只能确定成整数，untyped_float 只能确定成浮点
+        return (casted_expr_type == easy_type(Type_untyped_int) && is_integer_type(target_type))
+            || (casted_expr_type == easy_type(Type_untyped_float) && is_float_type(target_type));
+    }
+
+    return false;
+}
+
+bool determine_type(
+    xpAllocator allocator,
+    TypeRef determined_type,
+    const std::optional<Value> &determined_val,
+    std::optional<TypeRef> expected_type,
+    TypeRef &out_type,
+    std::optional<TypeRef> &out_implicit_to,
+    std::optional<Value> &out_new_value,
+    TypeRef &out_elem_retype,
+    xpString &out_error
+) {
+    const bool has_val = determined_val.has_value();
+    Value result_val;
+    if(has_val) {
+        result_val = determined_val.value();
+    }
+
+    TypeRef result_type = determined_type;
+    std::optional<TypeRef> implicit_to;
+
+    if(expected_type.has_value()) {
+        const TypeRef target_type = expected_type.value();
+
+        // 目标类型不能是untyped_type
+        if(is_untyped_type(target_type)) {
+            out_error = xp_make_string(allocator, std::format("类型确定的目标类型不能是未定类型，实际 '{}'", target_type->name()).c_str());
+            return false;
+        }
+
+        bool ok = false;
+
+        // 如果值是null, 目标类型是指针, 那么也可以通过类型确定
+        if(has_val) {
+            if(result_val.is_null && is_pointer_type(target_type)) {
+                ok = true;
+            }
+        }
+
+        bool is_implicit_cast = false;
+
+        if(check_implicit_type_cast(determined_type, target_type)) {
+            is_implicit_cast = is_array_type(determined_type) && is_slice_struct_type(target_type);
+            ok = true;
+        }
+
+        if(!ok) {
+            out_error = xp_make_string(allocator, std::format("无法确定类型：期望 {}，实际 {}", target_type->t_name(), determined_type->t_name()).c_str());
+            return false;
+        }
+
+        if(has_val) {
+            Value check_val = result_val;
+            check_val.set_type(target_type);
+            if(is_val_overflow(check_val)) {
+                out_error = xp_make_string(allocator, std::format("类型确定时值溢出（目标类型 '{}'）", target_type->name()).c_str());
+                return false;
+            }
+        }
+
+        if(is_implicit_cast) {
+            implicit_to = target_type;
+        } else {
+            result_type = target_type;
+        }
+    } else {
+        if(is_untyped_type(determined_type)) {
+            if(has_val) {
+                result_type = get_compliable_const_type(result_val);
+            } else {
+                result_type = default_certain_type_for_untyped_type(determined_type);
+            }
+        } else if(is_array_type(determined_type) && is_untyped_type(determined_type->array_info.element_type)) {
+            TypeRef elem_t = determined_type->array_info.element_type;
+            if(has_val) {
+                Array<Value> elems = result_val.array_element_values();
+                if(elems.count > 0) {
+                    elem_t = get_compliable_const_type(elems[0]);
+                    for(auto&& it : elems) {
+                        it.type = elem_t;
+                    }
+                    result_val.array_element_values(elems);
+                    out_new_value = result_val;
+                }
+            } else {
+                elem_t = default_certain_type_for_untyped_type(elem_t);
+            }
+            result_type = array_type(elem_t, determined_type->array_info.count);
+            out_elem_retype = elem_t;
+        }
+    }
+
+    out_type = result_type;
+    out_implicit_to = implicit_to;
+    return true;
 }

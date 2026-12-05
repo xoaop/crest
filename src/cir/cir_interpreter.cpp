@@ -968,7 +968,10 @@ AnalyzeResult Interpreter::analyze_Cast(const CIRCastInfo& info, CIRInstructionR
     }
     TypeRef target_type = ResultValueOpt(target_type_inst).value().type_val();
 
-    if(!check_explicit_type_cast(pkg, expr_inst, expr_type, target_type)) {
+    // slice 的 .ptr 需要稳定地址，数组转 slice 要求操作数是 lvalue
+    const bool array_to_slice_without_lvalue = is_array_type(expr_type) && is_slice_struct_type(target_type) && !is_lvalue(expr_inst);
+
+    if(!check_explicit_type_cast(expr_type, target_type) || array_to_slice_without_lvalue) {
         // 数字转 bool 会被 check_explicit_type_cast 一并拒绝，这里给出更具体的说明
         if(target_type->kind == Type_bool) {
             return make_result(pc_ref, inst_error(pc_ref,
@@ -2310,130 +2313,55 @@ AnalyzeResult Interpreter::analyze_Store(const CIRStoreInfo& info, CIRInstructio
     return {};
 }
 
-// 用目标类型确定 determined_inst 的类型（含数组元素传染）；无目标类型则补默认类型。
-// writes 收进 out_writes；返回结果类型，nullptr = 已报错（错误记在 error_inst 上）
 TypeRef Interpreter::determine_type_of(CIRInstructionRef determined_inst,
                                        std::optional<TypeRef> expected_type,
                                        CIRInstructionRef error_inst,
                                        Array<ResultWrite>& out_writes) {
     const TypeRef determined_type = ResultTypeOpt(determined_inst).value();
-    const bool has_val = has_result_val(determined_inst);
-    Value result_val;
-    if(has_val) {
-        result_val = ResultValueOpt(determined_inst).value();
+    const auto determined_val = ResultValueOpt(determined_inst);
+
+    TypeRef out_type = nullptr;
+    std::optional<TypeRef> implicit_to;
+    std::optional<Value> new_value;
+    TypeRef elem_retype = nullptr;
+    xpString err = xp_make_string_zero();
+
+    if(!determine_type(
+        temp_allocator(),
+        determined_type,
+        determined_val,
+        expected_type,
+        out_type,
+        implicit_to,
+        new_value,
+        elem_retype,
+        err
+    )) {
+        out_writes.push_back({error_inst, inst_error(error_inst, "{}", err)});
+        return nullptr;
     }
 
-    TypeRef write_type = determined_type;   // 落进结果槽的类型
-    std::optional<TypeRef> implicit_to;     // 有值则不覆盖 write_type，只记隐式转换目标
+    if(new_value.has_value()) {
+        out_writes.push_back({determined_inst, ResultDesc::make_value(new_value.value())});
+    }
 
-    if(expected_type.has_value()) {
-        // 有目标类型：拿它消掉 untyped，不补默认类型
-        const TypeRef target_type = expected_type.value();
-        if(is_untyped_type(target_type)) {
-            // 目标类型不应该是 untyped（原为断言，改正常报错）
-            out_writes.push_back({error_inst, inst_error(error_inst, "类型确定的目标类型不能是未定类型，实际 '{}'", target_type->name())});
-            return nullptr;
-        }
-
-        bool ok = false;
-        if(has_val) {
-            if(result_val.is_null && is_pointer_type(target_type)) {
-                ok = true;
-            }
-        }
-
-        bool is_implicit_cast = false;
-
-        if(is_pointer_type(determined_type) && target_type == pointer_type(easy_type(Type_void))) {
-            ok = true;
-        } else if(is_array_type(determined_type) && is_slice_struct_type(target_type)) {
-            if(target_type->struct_info.struct_fields[0].type->pointed_type == determined_type->array_info.element_type) {
-                is_implicit_cast = true;
-                ok = true;
-            }
-        } else if(is_untyped_type(determined_type) && is_certain_type(target_type)) {
-            if((determined_type == easy_type(Type_untyped_int) && is_integer_type(target_type)) ||
-               (determined_type == easy_type(Type_untyped_float) && is_float_type(target_type))) {
-                ok = true;
-            }
-        } else if(is_function_type(determined_type)) {
-            if(is_pointer_type(target_type) && target_type->pointed_type == determined_type) {
-                out_writes.push_back({error_inst, inst_error(error_inst,
-                    "implicit conversion from function type to function pointer is not allowed, use '&' to take address explicitly")});
-                return nullptr;
-            }
-        } else if(determined_type == target_type) {
-            ok = true;
-        }
-
-        if(!ok) {
-            out_writes.push_back({error_inst, inst_error(error_inst, "无法确定类型：期望 {}，实际 {}",
-                target_type->t_name(), determined_type->t_name())});
-            return nullptr;
-        }
-
-        // 这里其实算有点抽象泄漏, 因为真正的覆盖类型得在返回AnalyzeResult后才会生效
-        // 所以得提前构造个determine类型之后的值拿来做溢出检查
-        if(has_val) {
-            // untyped 字面量自身不触发 is_val_overflow，先按目标类型模拟检查范围
-            Value check_val = result_val;
-            check_val.set_type(target_type);
-            if(is_val_overflow(check_val)) {
-                out_writes.push_back({error_inst, inst_error(error_inst, "类型确定时值溢出（目标类型 '{}'）", target_type->name())});
-                return nullptr;
-            }
-        }
-
-        if(is_implicit_cast) {
-            implicit_to = target_type;
-        } else {
-            // 覆盖写类型
-            write_type = target_type;
-        }
-    } else {
-        // 无目标类型：untyped 自己定不下来，补默认类型
-        if(is_untyped_type(determined_type)) {
-            if(has_val) {
-                write_type = get_compliable_const_type(result_val);
-            } else {
-                write_type = default_certain_type_for_untyped_type(determined_type);
-            }
-        } else if(is_array_type(determined_type) && is_untyped_type(determined_type->array_info.element_type)) {
-            // 数组元素类型自身是 untyped，由上下文/默认类型补全
-            TypeRef elem_t = determined_type->array_info.element_type;
-            if(has_val) {
-                Array<Value> elems = result_val.array_element_values();
-                if(elems.count > 0) {
-                    elem_t = get_compliable_const_type(elems[0]);
-                    for(auto&& it : elems) {
-                        it.type = elem_t;
-                    }
-                    result_val.array_element_values(elems);
-                    out_writes.push_back({determined_inst, ResultDesc::make_value(result_val)});
-                }
-            } else {
-                elem_t = default_certain_type_for_untyped_type(elem_t);
-            }
-            write_type = array_type(elem_t, determined_type->array_info.count);
-
-            // 同步更新所有元素指令的类型，防止 LLVM 生成器遇到 untyped
-            const auto& elems_info = pkg->inst(determined_inst).info<CIROperator::ArrayInit>();
-            for(const auto ei: elems_info.element_insts) {
-                const auto elem_type = ResultTypeOpt(ei).value_or(INVALID_TYPE);
-                if(elem_type && is_untyped_type(elem_type)) {
-                    out_writes.push_back({ei, ResultDesc::make_type_only(elem_t)});
-                }
+    // TODO: HACK
+    if(elem_retype != nullptr) {
+        const auto& elems_info = pkg->inst(determined_inst).info<CIROperator::ArrayInit>();
+        for(const auto ei: elems_info.element_insts) {
+            const auto elem_type = ResultTypeOpt(ei).value_or(INVALID_TYPE);
+            if(elem_type && is_untyped_type(elem_type)) {
+                out_writes.push_back({ei, ResultDesc::make_type_only(elem_retype)});
             }
         }
     }
 
-    // 唯一出口：所有路径都落到这里，determined_inst 必定拿到类型
-    auto& res = out_writes.push_back({determined_inst, ResultDesc::make_type_only(write_type)})->result;
+    auto& res = out_writes.push_back({determined_inst, ResultDesc::make_type_only(out_type)})->result;
     if(implicit_to.has_value()) {
         res.implicit_type = implicit_to.value();
     }
 
-    return write_type;
+    return out_type;
 }
 
 

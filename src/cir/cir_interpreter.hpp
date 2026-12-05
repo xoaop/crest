@@ -250,8 +250,6 @@ struct Interpreter {
     CIR_OPERATORS
 #undef X
 
-    // 用目标类型确定 determined_inst 的类型（含数组元素传染）；无目标类型则补默认类型。
-    // writes 收进 out_writes；返回结果类型，nullptr = 已报错（错误记在 error_inst 上）
     TypeRef determine_type_of(CIRInstructionRef determined_inst,
                               std::optional<TypeRef> expected_type,
                               CIRInstructionRef error_inst,
