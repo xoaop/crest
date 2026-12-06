@@ -423,13 +423,13 @@ CoroutineTask<void> resolve_comptime_if(
     );
 
     CIRInstructionRef blk_ref(blk, ctx.pkg);
-    interp.analyze_block(blk, blk_ref);
+    interp.analyze_block(blk);
 
-    if(!interp.has_result_val(blk_ref)) {
+    if(!interp.result_context().has_result_val(blk_ref)) {
         co_return;
     }
 
-    Value cond = interp.ResultValueOpt(blk_ref).value();
+    Value cond = interp.result_context().result_value_opt(blk_ref).value();
 
     if(cond.type != easy_type(Type_bool)) {
         context()->reporter.report_error(ci.condition->src_loc, "#if 的条件必须是 bool");

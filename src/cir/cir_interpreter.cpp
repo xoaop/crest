@@ -39,20 +39,12 @@
 
 Interpreter::Interpreter(xpAllocator allocator, PackageRef pkg_ref, EvalInstance inst)
     : pkg_ref(pkg_ref), pkg(get_cir_package(pkg_ref)), eval_instance(std::move(inst)) {
-    inst_stack = make_array<CIRInstructionRef>(allocator);
-    eval_mode_stack = make_array<EvalMode>(allocator);
-
-    inst_stack.push_back(CIRInstructionRef{pkg->top_blk, 0, pkg});
+    frames = make_array<BlockFrame>(allocator);
 }
 
 Interpreter::~Interpreter() {
-    array_free(&inst_stack);
-    array_free(&eval_mode_stack);
+    array_free(&frames);
     EvalInstance::free(&eval_instance);
-}
-
-CIRInstructionRef& Interpreter::curr_inst_ref() {
-    return inst_stack.back();
 }
 
 
@@ -68,7 +60,7 @@ void analyze_package(PackageRef pkg, xpAllocator allocator) {
 
     // 根 interp 跑包的顶层块
     Interpreter root(allocator, pkg, EvalInstance::make(get_cir_package(pkg), 0, allocator));
-    root.analyze_block(get_cir_package(pkg)->top_blk, std::nullopt);
+    root.analyze_block(get_cir_package(pkg)->top_blk);
     root.collect_lcir_globals();
 }
 
@@ -87,7 +79,7 @@ void Interpreter::collect_lcir_globals() {
 
         auto& gvd = pkg->inst(ref).info<CIROperator::GlobalVariableDecl>();
 
-        if(!has_result_val(gvd.value_inst)) {
+        if(!result_context().has_result_val(gvd.value_inst)) {
             continue;   // 初值出错时不登记
         }
 
@@ -115,20 +107,54 @@ static Array<CIRInstructionRef> deps_of(const CIRInstruction* inst, xpAllocator 
 static Array<CIRInstructionRef> targets_of(const CIRInstruction* inst, xpAllocator alloc);
 
 
+void Interpreter::run() {
+    run_until(0);
+}
+
+void Interpreter::run_until(isize depth) {
+    while(frames.count > depth) {
+        const BlockFrame& frame = frames.back();
+        const CIRInstructionRef blk_key(frame.blk, pkg);
+
+        // 块本身已有值（嵌套 return 已递送）时扫描也结束
+        const bool frame_done = frame.pc.inst_index >= frame.end
+            || (frame.mark_done && result_context().has_result_val(blk_key))
+            || frame.done;
+
+        if(frame_done) {
+            // 跑完的块还没有任何结果时补一个 void 类型，作为“已分析完”标记
+            if(frame.mark_done) {
+                const CIRInstResult *blk_res = result_context().result_ptr_in_curr_instance_and_pkg(blk_key);
+                if(blk_res == nullptr || blk_res->state == CIRResultState::NothingYet) {
+                    apply_result(blk_key, ResultDesc::make_type_only(easy_type(Type_void)));
+                }
+            }
+
+            frames.pop_back();
+            continue;
+        }
+
+        analyze_instruction();
+    }
+}
+
 bool Interpreter::analyze_instruction(std::optional<CIROperator> expected_op, AnalyzeParams params) {
 
-    CIRInstruction& inst = pkg->inst_mut(curr_inst_ref());
+    ASSERT_MSG(frames.count > 0, "analyze_instruction with empty frame stack");
 
-    DEBUG_TRACE("curr curr_inst(): {}, inst: {}, src_loc: {}, evalmode: {}", curr_inst_ref(), inst.to_string(), inst.src_loc, (int)curr_eval_mode());
+    const CIRInstructionRef pc = frames.back().pc;
+    CIRInstruction& inst = pkg->inst_mut(pc);
+
+    DEBUG_TRACE("curr pc: {}, inst: {}, src_loc: {}, evalmode: {}", pc, inst.to_string(), inst.src_loc, (int)curr_eval_mode());
 
     if(expected_op.has_value()) {
         if(inst.op != expected_op.value()) {
-            DEBUG_PANIC("Expected instruction {} at curr_inst() {}, but got {}", to_string(expected_op.value()), curr_inst_ref(), to_string(inst.op));
+            DEBUG_PANIC("Expected instruction {} at pc {}, but got {}", to_string(expected_op.value()), pc, to_string(inst.op));
         }
     }
 
-    if(has_error(curr_inst_ref())) {
-        curr_inst_ref().advance();
+    if(result_context().has_error(pc)) {
+        frames.back().pc.advance();
         return false;
     }
 
@@ -140,8 +166,8 @@ bool Interpreter::analyze_instruction(std::optional<CIROperator> expected_op, An
             continue;
         }
 
-        if(has_error(dependent_inst_ref)) {
-            Set_ResultError(curr_inst_ref());
+        if(result_context().has_error(dependent_inst_ref)) {
+            Set_ResultError(pc);
 
             auto tmp = xpAutoArenaRestore(temp_allocator());
 
@@ -152,7 +178,7 @@ bool Interpreter::analyze_instruction(std::optional<CIROperator> expected_op, An
                 }
             }
 
-            curr_inst_ref().advance();
+            frames.back().pc.advance();
             return false;
         }
     }
@@ -160,7 +186,7 @@ bool Interpreter::analyze_instruction(std::optional<CIROperator> expected_op, An
     auto analyze_lambda = [&]() -> AnalyzeResult {
 #define X(name)                                                                                     \
         if(inst.op == CIROperator::name) {                                                          \
-            return analyze_##name(inst.info<CIROperator::name>(), curr_inst_ref(), params);         \
+            return analyze_##name(inst.info<CIROperator::name>(), pc, params);                      \
         };                                                                                          \
 /**/
 
@@ -169,17 +195,12 @@ bool Interpreter::analyze_instruction(std::optional<CIROperator> expected_op, An
 #undef X
         UNREACHABLE();
     };
-    
 
     AnalyzeResult r = analyze_lambda();
 
-    apply_writes(r.writes);
+    apply_result(r);
 
-    if(r.next_pc.has_value()) {
-        curr_inst_ref() = *r.next_pc;
-    } else {
-        curr_inst_ref().advance();
-    }
+    frames.back().pc.advance();
 
     if(r.has_error()) {
         return false;
@@ -188,83 +209,68 @@ bool Interpreter::analyze_instruction(std::optional<CIROperator> expected_op, An
     }
 }
 
-bool Interpreter::analyze_instruction_at(CIRInstructionRef at_ref) {
-    new_analyze_flow(at_ref);
-    const auto ret = analyze_instruction();
-    recover_analyze_flow();
-
-    return ret;
+bool Interpreter::analyze_instruction_at(CIRInstructionRef at_ref, std::optional<EvalMode> mode) {
+    BlockFrame frame = {
+        .blk = at_ref.block_ref,
+        .pc = at_ref,
+        .end = at_ref.inst_index + 1,
+        .mode = mode.value_or(curr_eval_mode()),
+        .ctx_override = frames.count > 0
+            ? frames.back().ctx_override
+            : std::nullopt,
+        .mark_done = false,
+    };
+    const isize depth = frames.count;
+    frames.push_back(frame);
+    run_until(depth);
+    return true;
 }
 
+void Interpreter::analyze_block(CIRBlockRef blk, std::optional<EvalMode> force_eval_mode) {
+    const CIRInstResult *res = result_context().result_ptr_in_curr_instance_and_pkg(CIRInstructionRef(blk, pkg));
+    if(res != nullptr && res->state >= CIRResultState::OnlyType) {
+        return;
+    }
 
-bool Interpreter::analyze_block(CIRBlockRef blk, std::optional<CIRInstructionRef> target, std::optional<EvalMode> force_eval_mode) {
     auto& block_info = pkg->block(blk);
 
-    new_analyze_flow(CIRInstructionRef{blk, 0, pkg});
-    bool pushed_eval_mode = false;
+    EvalMode mode = block_info.immediate_eval ? EvalMode::FullEval : curr_eval_mode();
     if(force_eval_mode.has_value()) {
-        eval_mode_stack.push_back(*force_eval_mode);
-        pushed_eval_mode = true;
-    } else if(block_info.immediate_eval) {
-        eval_mode_stack.push_back(EvalMode::FullEval);
-        pushed_eval_mode = true;
+        mode = force_eval_mode.value();
     }
 
-    DEBUG_TRACE("analyze_block: blk={}, immediate_eval={}, forced={}, pushed={}, curr_eval_mode={}, stack_depth={}",
-        blk, block_info.immediate_eval,
-        force_eval_mode.has_value() ? (int)*force_eval_mode : -1,
-        pushed_eval_mode, (int)curr_eval_mode(), eval_mode_stack.count);
+    BlockFrame frame = {
+        .blk = blk,
+        .pc = CIRInstructionRef{blk, 0, pkg},
+        .end = block_info.insts.count(),
+        .mode = mode,
+        .ctx_override = frames.count > 0
+            ? frames.back().ctx_override
+            : std::nullopt,
+        .mark_done = true,
+    };
 
-    const auto result = analyze_block_insts(blk, target);
+    DEBUG_TRACE(
+        "analyze_block: blk={}, immediate_eval={}, forced={}, mode={}, frame_depth={}",
+        blk,
+        block_info.immediate_eval,
+        force_eval_mode.has_value() ? (int)force_eval_mode.value() : -1,
+        (int)frame.mode,
+        frames.count
+    );
 
-    if(pushed_eval_mode) {
-        eval_mode_stack.pop_back();
-    }
-    recover_analyze_flow();
-
-    return result;
+    const isize depth = frames.count;
+    frames.push_back(frame);
+    run_until(depth);
 }
 
-void Interpreter::analyze_loop(CIRBlockRef blk, std::optional<CIRInstructionRef> target) {
-    auto& block_info = pkg->block(blk);
-
-    new_analyze_flow(CIRInstructionRef{blk, 0, pkg});
-
-    
+void Interpreter::analyze_loop(CIRBlockRef blk) {
     // TODO: 实现编译期循环
     if(curr_eval_mode() == EvalMode::FullEval) {
-        context()->reporter.report_error(pkg->inst(curr_inst_ref()).src_loc, "compile-time loop evaluation is not yet implemented");
+        context()->reporter.report_error(pkg->inst(CIRInstructionRef{blk, 0, pkg}).src_loc, "compile-time loop evaluation is not yet implemented");
     } else {
-        analyze_block_insts(blk, target);
+        analyze_block(blk, EvalMode::TypeOnly);
     }
-
-
-    recover_analyze_flow();
-}
-
-bool Interpreter::analyze_block_insts(CIRBlockRef blk, std::optional<CIRInstructionRef> target) {
-    const auto inst_count = pkg->block(blk).insts.count();
-
-    bool result = true;
-    for(;;) {
-
-        // @note: 目前假设执行一个block时, 执行完一条指令, package不会被修改, 即使是Call了不同package的function, 执行完了也会回到当前package
-        // 也就是说执行任何一条指令前后, package不变, 但指令执行中间不保证
-        bool is_in_same_block = curr_inst_ref().block_ref == blk;
-        bool is_in_bounds = curr_inst_ref().inst_index < inst_count;
-        bool no_target_result = !(target.has_value() && has_result_val(target.value()));
-
-        if(is_in_same_block && is_in_bounds && no_target_result) {
-            const auto res = analyze_instruction();
-            if(!res) {
-                result = res;
-            }
-        } else {
-            break;
-        }
-    }
-
-    return result;
 }
 
 Value Interpreter::eval_GetOrInitStruct(CIRInstructionRef ref) {
@@ -292,9 +298,9 @@ Value Interpreter::eval_GetOrInitStruct(CIRInstructionRef ref) {
 //
 bool Interpreter::propagate_error(std::initializer_list<CIRInstructionRef> refs) {
     for(auto ref : refs) {
-        if(has_error(ref)) {
+        if(result_context().has_error(ref)) {
             DEBUG_TRACE("propagate_error: ref: {}", ref);
-            Set_ResultError(curr_inst_ref());
+            Set_ResultError(frames.back().pc);
             return true;
         }
     }
@@ -303,8 +309,8 @@ bool Interpreter::propagate_error(std::initializer_list<CIRInstructionRef> refs)
 
 bool Interpreter::propagate_error(Array<CIRInstructionRef>& refs) {
     FOR(refs) {
-        if (has_error(it)) {
-            Set_ResultError(curr_inst_ref());
+        if (result_context().has_error(it)) {
+            Set_ResultError(frames.back().pc);
             return true;
         }
     }
@@ -325,56 +331,14 @@ std::optional<FuncCallKey> Interpreter::curr_cache_key() const {
 }
 
 CIRResultContext Interpreter::result_context() const {
+    if(frames.count > 0 && frames.back().ctx_override.has_value()) {
+        return frames.back().ctx_override.value();
+    }
     return eval_instance.ctx;
 }
 
 EvalInstance* Interpreter::curr_instance() {
     return has_instance() ? &eval_instance : nullptr;
-}
-
-bool Interpreter::has_result_val(CIRInstructionRef ref) {
-    return ResultValueOpt(ref).has_value();
-}
-
-bool Interpreter::has_result_val_in_curr_instance_and_pkg(CIRInstructionRef ref) {
-    const CIRInstResult *res = result_context().result_ptr_in_curr_instance_and_pkg(ref);
-    return res != nullptr && res->state == CIRResultState::WholeValue;
-}
-
-bool Interpreter::has_result_val(std::initializer_list<CIRInstructionRef> refs) {
-    for(auto ref: refs) {
-        if(!has_result_val(ref)) {
-            return false;
-        }
-    }
-    return true;
-}
-
-bool Interpreter::has_result_val(const Array<CIRInstructionRef>& refs) {
-    for(auto ref: refs) {
-        if(!has_result_val(ref)) {
-            return false;
-        }
-    }
-    return true;
-}
-
-bool Interpreter::has_result_type(CIRInstructionRef ref) {
-    return ResultTypeOpt(ref).has_value();
-}
-
-bool Interpreter::has_error(CIRInstructionRef ref) {
-    const CIRInstResult *res = result_context().result_ptr_of(ref);
-    return res != nullptr && res->state == CIRResultState::Error;
-}
-
-bool Interpreter::has_error(std::initializer_list<CIRInstructionRef> refs) {
-    for(auto ref: refs) {
-        if(has_error(ref)) {
-            return true;
-        }
-    }
-    return false;
 }
 
 
@@ -388,78 +352,18 @@ void Interpreter::Set_ResultError(CIRInstructionRef ref) {
 
     res.state = CIRResultState::Error;
 
-    // 裸块句柄 {blk,-1}（函数体/if 臂 break 目标）没有 BlockRef 指令，无 targets 可传播
-    if(ref.inst_index != INVALID_INST_INDEX) {
-        auto tgt = targets_of(&pkg->inst(ref), permanent_allocator());
-        FOR(tgt) {
-            if(it != INVALID_INST) {
-                Set_ResultError(it);
-            }
+    // 裸块句柄 {blk,-1} 的 target 就是它自己
+    if(ref.is_block()) {
+        return;
+    }
+
+    auto tmp = xpAutoArenaRestore(temp_allocator());
+    auto tgt = targets_of(&pkg->inst(ref), temp_allocator());
+    FOR(tgt) {
+        if(it != INVALID_INST) {
+            Set_ResultError(it);
         }
     }
-}
-
-
-
-CIRResultState Interpreter::result_state(CIRInstructionRef ref) {
-    if(const CIRInstResult *res = result_context().result_ptr_of(ref)) {
-        return res->state;
-    }
-    return CIRResultState::NothingYet;
-}
-
-void Interpreter::set_result_state(CIRInstructionRef ref, CIRResultState state) {
-    result_context().result_of(ref).state = state;
-}
-
-std::optional<TypeRef> Interpreter::ResultTypeOpt(CIRInstructionRef ref) {
-    const CIRInstResult *res = result_context().result_ptr_of(ref);
-    if(res != nullptr && (res->state == CIRResultState::OnlyType || res->state == CIRResultState::WholeValue || res->state == CIRResultState::InProgress)) {
-        return res->type();
-    }
-    return std::nullopt;
-}
-
-std::optional<Value> Interpreter::ResultValueOpt(CIRInstructionRef ref) {
-    const CIRInstResult *res = result_context().result_ptr_of(ref);
-
-    if(res == nullptr || res->state != CIRResultState::WholeValue) {
-        DEBUG_TRACE("ResultValueOpt: ref: {}, state: {}, curr_pc: {}", ref, res ? (int)res->state : (int)CIRResultState::NothingYet, curr_inst_ref());
-        return std::nullopt;
-    }
-
-    return res->actual_val();
-}
-
-void Interpreter::Set_ResultType(CIRInstructionRef ref, TypeRef type) {
-    ASSERT_MSG(type != nullptr, "cannot set result type to null");
-    result_context().result_of(ref).set_type(type);
-}
-
-void Interpreter::Set_ResultValue(CIRInstructionRef ref, Value val) {
-    DEBUG_TRACE("Set_ResultValue: ref: {}", ref);
-    result_context().result_of(ref).set_val(val);
-}
-
-
-void Interpreter::Set_ResultTypeAndValue(CIRInstructionRef ref, Value val) {
-    Set_ResultType(ref, val.type);
-    Set_ResultValue(ref, val);
-}
-
-
-
-//
-// curr_inst 流程控制
-//
-
-
-void Interpreter::new_analyze_flow(CIRInstructionRef new_pc) {
-    inst_stack.push_back(new_pc);
-}
-
-void Interpreter::recover_analyze_flow() {
-    inst_stack.pop_back();
 }
 
 
@@ -469,11 +373,11 @@ void Interpreter::recover_analyze_flow() {
 //
 
 EvalMode Interpreter::curr_eval_mode() const {
-    if(eval_mode_stack.count > 0) {
-        return eval_mode_stack.back();
+    if(frames.count > 0) {
+        return frames.back().mode;
     }
 
-    // 空栈 = 顶层/运行时函数体上下文，默认类型推导
+    // 空栈 = 顶层上下文，默认类型推导
     return EvalMode::TypeOnly;
 }
 
@@ -483,32 +387,6 @@ EvalMode Interpreter::curr_eval_mode() const {
 // LValue 处理
 //
 
-bool Interpreter::is_lvalue(CIRInstructionRef ref) {
-    return result_context().result_of(ref).value_kind == CIRValueKind::LValue;
-}
-
-void Interpreter::set_lvalue(CIRInstructionRef ref) {
-    result_context().result_of(ref).value_kind = CIRValueKind::LValue;
-}
-
-
-bool Interpreter::should_eval_for_lazy_eval(std::initializer_list<CIRInstructionRef> refs) {
-    for(auto& ref: refs) {
-        if(!has_result_val(ref)) {
-            return false;
-        }
-    }
-    return true;
-}
-
-bool Interpreter::should_eval_for_lazy_eval(const Array<CIRInstructionRef>& refs) {
-    for(auto& ref: refs) {
-        if(!has_result_val(ref)) {
-            return false;
-        }
-    }
-    return true;
-}
 
 
 
@@ -696,8 +574,8 @@ void Interpreter::apply_result(CIRInstructionRef ref, const ResultDesc& result) 
     }
 }
 
-void Interpreter::apply_writes(const Array<ResultWrite>& writes) {
-    for(auto& w : writes) {
+void Interpreter::apply_result(const AnalyzeResult& result) {
+    for(auto& w : result.writes) {
         apply_result(w.ref, w.result);
 
         // 可达性捕获：被引用的函数值进 lcir 工作表（与 apply_result 平级，不塞进它内部）
@@ -750,7 +628,7 @@ AnalyzeResult Interpreter::analyze_ConstantValue(const CIRConstantValueInfo& inf
 // handler: StringLiteral
 AnalyzeResult Interpreter::analyze_StringLiteral(const CIRStringLiteralInfo& info, CIRInstructionRef pc_ref, const AnalyzeParams& params) {
     // 从 IdentVal 依赖获取 string 类型（由 std/builtin/string.cst 注册并解析）
-    const auto string_val = ResultValueOpt(inst(pc_ref).info<CIROperator::StringLiteral>().string_type_inst).value_or(make_value());
+    const auto string_val = result_context().result_value_opt(inst(pc_ref).info<CIROperator::StringLiteral>().string_type_inst).value_or(make_value());
     if(!string_val) {
         return {};
     }
@@ -796,7 +674,7 @@ AnalyzeResult Interpreter::analyze_StringLiteral(const CIRStringLiteralInfo& inf
 AnalyzeResult Interpreter::analyze_PointerType(const CIRPointerTypeInfo& info, CIRInstructionRef pc_ref, const AnalyzeParams& params) {
     CIRInstructionRef pointed_inst = inst(pc_ref).info<CIROperator::PointerType>().pointed_type_inst;
 
-    TypeRef pointed_type = ResultTypeOpt(pointed_inst).value_or(INVALID_TYPE);
+    TypeRef pointed_type = result_context().result_type_opt(pointed_inst).value_or(INVALID_TYPE);
     if(!pointed_type) {
         return {};
     }
@@ -806,8 +684,8 @@ AnalyzeResult Interpreter::analyze_PointerType(const CIRPointerTypeInfo& info, C
 
     }
 
-    if(should_eval_for_lazy_eval({pointed_inst})) {
-        TypeRef pointed = ResultValueOpt(pointed_inst).value().type_val();
+    if(result_context().should_eval_for_lazy_eval({pointed_inst})) {
+        TypeRef pointed = result_context().result_value_opt(pointed_inst).value().type_val();
         if(pointed == nullptr) {
             return make_result(pc_ref, inst_error(pc_ref, "指针类型需要一个具体的类型参数"));
         }
@@ -825,14 +703,14 @@ AnalyzeResult Interpreter::analyze_PointerType(const CIRPointerTypeInfo& info, C
 AnalyzeResult Interpreter::analyze_LoadLValToRVal(const CIRLoadLValToRValInfo& info, CIRInstructionRef pc_ref, const AnalyzeParams& params) {
     CIRInstructionRef ptr_inst = inst(pc_ref).info<CIROperator::LoadLValToRVal>().ptr_inst;
 
-    if(is_lvalue(ptr_inst)) {
-        TypeRef loaded_type = ResultTypeOpt(ptr_inst).value_or(INVALID_TYPE);
+    if(result_context().is_lvalue(ptr_inst)) {
+        TypeRef loaded_type = result_context().result_type_opt(ptr_inst).value_or(INVALID_TYPE);
         if(!loaded_type) {
             return {};
         }
 
-        if(has_instance() && should_eval_for_lazy_eval({ptr_inst})) {
-            Pointer ptr = ResultValueOpt(ptr_inst).value().pointer_val();
+        if(has_instance() && result_context().should_eval_for_lazy_eval({ptr_inst})) {
+            Pointer ptr = result_context().result_value_opt(ptr_inst).value().pointer_val();
             if(ptr.is_null()) {
                 return make_result(pc_ref, inst_error(pc_ref, "解引用空指针"));
             }
@@ -851,7 +729,7 @@ AnalyzeResult Interpreter::analyze_LoadLValToRVal(const CIRLoadLValToRValInfo& i
 AnalyzeResult Interpreter::analyze_Deref(const CIRDerefInfo& info, CIRInstructionRef pc_ref, const AnalyzeParams& params) {
     CIRInstructionRef ptr_inst = inst(pc_ref).info<CIROperator::Deref>().operand_inst;
 
-    const auto ptr_type = ResultTypeOpt(ptr_inst).value_or(INVALID_TYPE);
+    const auto ptr_type = result_context().result_type_opt(ptr_inst).value_or(INVALID_TYPE);
     if(!ptr_type) {
         return {};
     }
@@ -868,8 +746,8 @@ AnalyzeResult Interpreter::analyze_Deref(const CIRDerefInfo& info, CIRInstructio
     res.set_actual_type(actual_pointed);
     res.value_kind = result_context().result_of(ptr_inst).value_kind; // 继承属性
 
-    if(curr_eval_mode() == EvalMode::FullEval && has_instance() && has_result_val(ptr_inst)) {
-        Pointer ptr = ResultValueOpt(ptr_inst).value().pointer_val();
+    if(curr_eval_mode() == EvalMode::FullEval && has_instance() && result_context().has_result_val(ptr_inst)) {
+        Pointer ptr = result_context().result_value_opt(ptr_inst).value().pointer_val();
         if(ptr.is_null()) {
             return make_result(pc_ref, inst_error(pc_ref, "解引用空指针"));
         }
@@ -883,7 +761,7 @@ AnalyzeResult Interpreter::analyze_Deref(const CIRDerefInfo& info, CIRInstructio
 
 // handler: Unary
 AnalyzeResult Interpreter::analyze_Unary(const CIRUnaryInfo& info, CIRInstructionRef pc_ref, const AnalyzeParams& params) {
-    if(has_result_val_in_curr_instance_and_pkg(pc_ref)) {
+    if(result_context().has_result_val_in_curr_instance_and_pkg(pc_ref)) {
         return {};
     }
 
@@ -893,7 +771,7 @@ AnalyzeResult Interpreter::analyze_Unary(const CIRUnaryInfo& info, CIRInstructio
     auto operand_inst = unary_info.operand_inst;
 
 
-    const auto operand_type = ResultTypeOpt(operand_inst).value_or(INVALID_TYPE);
+    const auto operand_type = result_context().result_type_opt(operand_inst).value_or(INVALID_TYPE);
     if(!operand_type) {
         return {};
     }
@@ -931,8 +809,8 @@ AnalyzeResult Interpreter::analyze_Unary(const CIRUnaryInfo& info, CIRInstructio
 
     ASSERT(result_type != nullptr);
 
-    if(should_eval_for_lazy_eval({operand_inst})) {
-        Value operand_val = ResultValueOpt(operand_inst).value();
+    if(result_context().should_eval_for_lazy_eval({operand_inst})) {
+        Value operand_val = result_context().result_value_opt(operand_inst).value();
 
         ValueResult exec_res = exec_unary(operand_val, op);
         if(exec_res.is_err()) {
@@ -948,7 +826,7 @@ AnalyzeResult Interpreter::analyze_Unary(const CIRUnaryInfo& info, CIRInstructio
 
 // handler: Cast
 AnalyzeResult Interpreter::analyze_Cast(const CIRCastInfo& info, CIRInstructionRef pc_ref, const AnalyzeParams& params) {
-    if(has_result_val_in_curr_instance_and_pkg(pc_ref)) {
+    if(result_context().has_result_val_in_curr_instance_and_pkg(pc_ref)) {
         return {};
     }
 
@@ -958,18 +836,18 @@ AnalyzeResult Interpreter::analyze_Cast(const CIRCastInfo& info, CIRInstructionR
     auto target_type_inst = cast_info.target_type_inst;
 
 
-    if(!has_result_val(target_type_inst)) {
+    if(!result_context().has_result_val(target_type_inst)) {
         return {};
     }
 
-    const auto expr_type = ResultTypeOpt(expr_inst).value_or(INVALID_TYPE);
+    const auto expr_type = result_context().result_type_opt(expr_inst).value_or(INVALID_TYPE);
     if(!expr_type) {
         return {};
     }
-    TypeRef target_type = ResultValueOpt(target_type_inst).value().type_val();
+    TypeRef target_type = result_context().result_value_opt(target_type_inst).value().type_val();
 
     // slice 的 .ptr 需要稳定地址，数组转 slice 要求操作数是 lvalue
-    const bool array_to_slice_without_lvalue = is_array_type(expr_type) && is_slice_struct_type(target_type) && !is_lvalue(expr_inst);
+    const bool array_to_slice_without_lvalue = is_array_type(expr_type) && is_slice_struct_type(target_type) && !result_context().is_lvalue(expr_inst);
 
     if(!check_explicit_type_cast(expr_type, target_type) || array_to_slice_without_lvalue) {
         // 数字转 bool 会被 check_explicit_type_cast 一并拒绝，这里给出更具体的说明
@@ -983,8 +861,8 @@ AnalyzeResult Interpreter::analyze_Cast(const CIRCastInfo& info, CIRInstructionR
     TypeRef result_type = target_type;
     ASSERT(result_type != nullptr);
 
-    if(should_eval_for_lazy_eval({expr_inst})) {
-        Value expr_val = ResultValueOpt(expr_inst).value();
+    if(result_context().should_eval_for_lazy_eval({expr_inst})) {
+        Value expr_val = result_context().result_value_opt(expr_inst).value();
 
         ValueResult exec_res = exec_cast(expr_val, target_type);
         if(exec_res.is_err()) {
@@ -1000,14 +878,14 @@ AnalyzeResult Interpreter::analyze_Cast(const CIRCastInfo& info, CIRInstructionR
 
 // handler: ArrayType
 AnalyzeResult Interpreter::analyze_ArrayType(const CIRArrayTypeInfo& info, CIRInstructionRef pc_ref, const AnalyzeParams& params) {
-    if(has_result_val_in_curr_instance_and_pkg(pc_ref)) {
+    if(result_context().has_result_val_in_curr_instance_and_pkg(pc_ref)) {
         return {};
     }
 
 
 
-    if(curr_eval_mode() == EvalMode::FullEval || should_eval_for_lazy_eval({info.count_inst})) {
-        const auto element_type_val = ResultValueOpt(info.element_type_inst).value_or(make_value());
+    if(curr_eval_mode() == EvalMode::FullEval || result_context().should_eval_for_lazy_eval({info.count_inst})) {
+        const auto element_type_val = result_context().result_value_opt(info.element_type_inst).value_or(make_value());
         if(!element_type_val) {
             return {};
         }
@@ -1018,11 +896,11 @@ AnalyzeResult Interpreter::analyze_ArrayType(const CIRArrayTypeInfo& info, CIRIn
         TypeRef elem_type = element_type_val.type_val();
 
         // count 未求值（变量/错误表达式）时 FullEval 下会 panic，这里显式报错
-        if(!has_result_val(info.count_inst)) {
+        if(!result_context().has_result_val(info.count_inst)) {
             return make_result(pc_ref, inst_error(pc_ref, "数组长度必须是编译期常量，实际 '{}' 未求值", pkg->inst(info.count_inst).to_string()));
         }
 
-        Value count_val = ResultValueOpt(info.count_inst).value();
+        Value count_val = result_context().result_value_opt(info.count_inst).value();
         if(!is_integer_or_untyped_type(count_val.type)) {
             return make_result(pc_ref, inst_error(pc_ref, "数组长度必须是整数类型，实际 '{}'", count_val.type->name()));
         }
@@ -1041,21 +919,21 @@ AnalyzeResult Interpreter::analyze_ArrayType(const CIRArrayTypeInfo& info, CIRIn
 
 // handler: SliceType
 AnalyzeResult Interpreter::analyze_SliceType(const CIRSliceTypeInfo& info, CIRInstructionRef pc_ref, const AnalyzeParams& params) {
-    if(has_result_val_in_curr_instance_and_pkg(pc_ref)) {
+    if(result_context().has_result_val_in_curr_instance_and_pkg(pc_ref)) {
         return {};
     }
 
 
 
-    if(!has_result_val(info.element_type_inst)) {
+    if(!result_context().has_result_val(info.element_type_inst)) {
         return make_result(pc_ref, ResultDesc::make_type_only(type_type()));
     }
 
-    if(ResultTypeOpt(info.element_type_inst).value() != type_type()) {
-        return make_result(pc_ref, inst_error(pc_ref, "切片类型需要一个类型参数，实际收到 '{}'", ResultTypeOpt(info.element_type_inst).value()->name()));
+    if(result_context().result_type_opt(info.element_type_inst).value() != type_type()) {
+        return make_result(pc_ref, inst_error(pc_ref, "切片类型需要一个类型参数，实际收到 '{}'", result_context().result_type_opt(info.element_type_inst).value()->name()));
     }
 
-    TypeRef elem_type = ResultValueOpt(info.element_type_inst).value().type_val();
+    TypeRef elem_type = result_context().result_value_opt(info.element_type_inst).value().type_val();
 
     TypeRef slice_type = slice_type_as_struct(elem_type);
     TypeRef meta = type_type();
@@ -1067,7 +945,7 @@ AnalyzeResult Interpreter::analyze_SliceType(const CIRSliceTypeInfo& info, CIRIn
 
 // handler: FuncType
 AnalyzeResult Interpreter::analyze_FuncType(const CIRFuncTypeInfo& info, CIRInstructionRef pc_ref, const AnalyzeParams& params) {
-    if(has_result_val_in_curr_instance_and_pkg(pc_ref)) {
+    if(result_context().has_result_val_in_curr_instance_and_pkg(pc_ref)) {
         return {};
     }
 
@@ -1077,23 +955,23 @@ AnalyzeResult Interpreter::analyze_FuncType(const CIRFuncTypeInfo& info, CIRInst
     defer(array_free(&param_types));
 
     FOR(info.param_type_insts) {
-        if(!has_result_val(it)) {
+        if(!result_context().has_result_val(it)) {
             return make_result(pc_ref, ResultDesc::make_type_only(type_type()));
         }
-        if(ResultTypeOpt(it).value() != type_type()) {
+        if(result_context().result_type_opt(it).value() != type_type()) {
             return make_result(pc_ref, inst_error(pc_ref, "函数类型第 {} 个参数需要一个类型参数", it_index));
         }
-        TypeRef pt = ResultValueOpt(it).value().type_val();
+        TypeRef pt = result_context().result_value_opt(it).value().type_val();
         param_types.push_back(pt);
     }
 
-    if(!has_result_val(info.return_type_inst)) {
+    if(!result_context().has_result_val(info.return_type_inst)) {
         return make_result(pc_ref, ResultDesc::make_type_only(type_type()));
     }
-    if(ResultTypeOpt(info.return_type_inst).value() != type_type()) {
+    if(result_context().result_type_opt(info.return_type_inst).value() != type_type()) {
         return make_result(pc_ref, inst_error(pc_ref, "函数类型需要一个类型参数作为返回类型"));
     }
-    TypeRef return_type = ResultValueOpt(info.return_type_inst).value().type_val();
+    TypeRef return_type = result_context().result_value_opt(info.return_type_inst).value().type_val();
 
     TypeRef func_type = function_type(param_types, return_type, info.is_extern_c);
     TypeRef meta = type_type();
@@ -1105,25 +983,25 @@ AnalyzeResult Interpreter::analyze_FuncType(const CIRFuncTypeInfo& info, CIRInst
 
 // handler: TypeOfInstResult
 AnalyzeResult Interpreter::analyze_TypeOfInstResult(const CIRTypeOfInstResultInfo& info, CIRInstructionRef pc_ref, const AnalyzeParams& params) {
-    if(has_result_val_in_curr_instance_and_pkg(pc_ref)) {
+    if(result_context().has_result_val_in_curr_instance_and_pkg(pc_ref)) {
         return {};
     }
 
     auto target_inst = inst(pc_ref).info<CIROperator::TypeOfInstResult>().target_inst;
 
     // 目标是 $T 模板的未解析函数值：签名待实例化，类型未知，依赖未就绪 → 等
-    if(has_result_val(target_inst) && ResultValueOpt(target_inst).value().is_unresolved_func_val()) {
+    if(result_context().has_result_val(target_inst) && result_context().result_value_opt(target_inst).value().is_unresolved_func_val()) {
         return make_result(pc_ref, ResultDesc::make_type_only(type_type()));
     }
 
-    auto target_type = ResultTypeOpt(target_inst).value_or(INVALID_TYPE);
+    auto target_type = result_context().result_type_opt(target_inst).value_or(INVALID_TYPE);
     if(!target_type) {
         return {};
     }
     // 如果目标结果本身就是 type value（如泛型 Call 返回的编译期类型），
     // 提取其内部的实际类型，而非把 type_type() 当作变量类型
-    if(target_type == type_type() && has_result_val(target_inst)) {
-        target_type = ResultValueOpt(target_inst).value().type_val();
+    if(target_type == type_type() && result_context().has_result_val(target_inst)) {
+        target_type = result_context().result_value_opt(target_inst).value().type_val();
     }
     TypeRef meta = type_type();
 
@@ -1134,7 +1012,7 @@ AnalyzeResult Interpreter::analyze_TypeOfInstResult(const CIRTypeOfInstResultInf
 
 // handler: Hook（内建口子，按 name 硬编码分派；不走泛型/常量实参那套）
 AnalyzeResult Interpreter::analyze_Hook(const CIRHookInfo& info, CIRInstructionRef pc_ref, const AnalyzeParams& params) {
-    if(has_result_val_in_curr_instance_and_pkg(pc_ref)) {
+    if(result_context().has_result_val_in_curr_instance_and_pkg(pc_ref)) {
         return {};
     }
 
@@ -1155,11 +1033,11 @@ AnalyzeResult Interpreter::hook_typeof(const CIRHookInfo& info, CIRInstructionRe
     if(info.arg_insts.count != 1) {
         return make_result(pc_ref, inst_error(pc_ref, "typeof 需要恰好 1 个参数"));
     }
-    if(!has_result_type(info.arg_insts[0])) {
+    if(!result_context().has_result_type(info.arg_insts[0])) {
         return {};   // 未就绪，等下一轮
     }
     // 不抽取：实参是普通值取其类型，实参本身是类型值则得到 'type'
-    const auto t = ResultTypeOpt(info.arg_insts[0]).value();
+    const auto t = result_context().result_type_opt(info.arg_insts[0]).value();
     auto v = make_value(type_type());
     v.type_val(t);
     return make_result(pc_ref, ResultDesc::make_value(v));
@@ -1169,10 +1047,10 @@ AnalyzeResult Interpreter::hook_sizeof(const CIRHookInfo& info, CIRInstructionRe
     if(info.arg_insts.count != 1) {
         return make_result(pc_ref, inst_error(pc_ref, "sizeof 需要恰好 1 个参数"));
     }
-    if(!has_result_val(info.arg_insts[0])) {
+    if(!result_context().has_result_val(info.arg_insts[0])) {
         return {};
     }
-    const auto av = ResultValueOpt(info.arg_insts[0]).value();
+    const auto av = result_context().result_value_opt(info.arg_insts[0]).value();
     if(!is_type_type(av.type)) {
         return make_result(pc_ref, inst_error(pc_ref, "sizeof 需要类型参数"));
     }
@@ -1186,11 +1064,11 @@ AnalyzeResult Interpreter::hook_field_count(const CIRHookInfo& info, CIRInstruct
         return make_result(pc_ref, inst_error(pc_ref, "field_count 需要恰好 1 个参数"));
     }
 
-    if(!has_result_val(info.arg_insts[0])) {
+    if(!result_context().has_result_val(info.arg_insts[0])) {
         return {};
     }
 
-    const auto av = ResultValueOpt(info.arg_insts[0]).value();
+    const auto av = result_context().result_value_opt(info.arg_insts[0]).value();
     if(!is_type_type(av.type)) {
         return make_result(pc_ref, inst_error(pc_ref, "field_count 需要类型参数"));
     }
@@ -1210,11 +1088,11 @@ AnalyzeResult Interpreter::hook_compile_error(const CIRHookInfo& info, CIRInstru
         return make_result(pc_ref, inst_error(pc_ref, "compile_error 需要恰好 1 个参数"));
     }
 
-    if(!has_result_val(info.arg_insts[0])) {
+    if(!result_context().has_result_val(info.arg_insts[0])) {
         return {};
     }
 
-    const auto av = ResultValueOpt(info.arg_insts[0]).value();
+    const auto av = result_context().result_value_opt(info.arg_insts[0]).value();
     if(!is_slice_struct_type(av.type)) {
         return make_result(pc_ref, inst_error(pc_ref, "compile_error 需要 []u8 参数"));
     }
@@ -1236,16 +1114,16 @@ AnalyzeResult Interpreter::hook_compile_error(const CIRHookInfo& info, CIRInstru
 
 // handler: FieldTypeOfStruct
 AnalyzeResult Interpreter::analyze_FieldTypeOfStruct(const CIRFieldTypeOfStructInfo& info, CIRInstructionRef pc_ref, const AnalyzeParams& params) {
-    if(has_result_val_in_curr_instance_and_pkg(pc_ref)) {
+    if(result_context().has_result_val_in_curr_instance_and_pkg(pc_ref)) {
         return {};
     }
 
 
 
-    if(!has_result_val(info.struct_type_inst)) {
+    if(!result_context().has_result_val(info.struct_type_inst)) {
         return {};
     }
-    TypeRef st = ResultValueOpt(info.struct_type_inst).value().type_val();
+    TypeRef st = result_context().result_value_opt(info.struct_type_inst).value().type_val();
 
     if(!is_struct_type(st)) {
         return make_result(pc_ref, inst_error(pc_ref, "不能从非结构体类型获取字段类型，实际类型 '{}'", st->name()));
@@ -1264,16 +1142,16 @@ AnalyzeResult Interpreter::analyze_FieldTypeOfStruct(const CIRFieldTypeOfStructI
 
 // handler: FuncParamType
 AnalyzeResult Interpreter::analyze_FuncParamType(const CIRFuncParamTypeInfo& info, CIRInstructionRef pc_ref, const AnalyzeParams& params) {
-    if(has_result_val_in_curr_instance_and_pkg(pc_ref)) {
+    if(result_context().has_result_val_in_curr_instance_and_pkg(pc_ref)) {
         return {};
     }
 
     // 依赖未就绪，等下一轮（同 FieldTypeOfStruct）
-    if(!has_result_val(info.type_of_func_type_inst)) {
+    if(!result_context().has_result_val(info.type_of_func_type_inst)) {
         return {};
     }
 
-    TypeRef func_type = ResultValueOpt(info.type_of_func_type_inst).value().type_val();
+    TypeRef func_type = result_context().result_value_opt(info.type_of_func_type_inst).value().type_val();
 
     if(is_pointer_type(func_type) && is_function_type(func_type->pointed_type)) {
         func_type = func_type->pointed_type;
@@ -1317,7 +1195,7 @@ static GlobalStringIndex positional_anon_field_name(isize index) {
 
 // handler: StructInit
 AnalyzeResult Interpreter::analyze_StructInit(const CIRStructInitInfo& info, CIRInstructionRef pc_ref, const AnalyzeParams& params) {
-    if(has_result_val_in_curr_instance_and_pkg(pc_ref)) {
+    if(result_context().has_result_val_in_curr_instance_and_pkg(pc_ref)) {
         return {};
     }
 
@@ -1325,11 +1203,11 @@ AnalyzeResult Interpreter::analyze_StructInit(const CIRStructInitInfo& info, CIR
     TypeRef st = nullptr;
 
     if(has_type) {
-        if(!has_result_val(info.struct_type_inst)) {
+        if(!result_context().has_result_val(info.struct_type_inst)) {
             return {};
         }
 
-        st = ResultValueOpt(info.struct_type_inst).value().type_val();
+        st = result_context().result_value_opt(info.struct_type_inst).value().type_val();
         // ASSERT(is_struct_type(st));
         if(!is_struct_type(st)) {
             return make_result(pc_ref, inst_error(pc_ref, "你不能把非结构体类型 '{}' 当作结构体来初始化", st->name()));
@@ -1344,7 +1222,7 @@ AnalyzeResult Interpreter::analyze_StructInit(const CIRStructInitInfo& info, CIR
     }
 
     FOR(info.field_init_insts) {
-        if(!has_result_type(it)) {
+        if(!result_context().has_result_type(it)) {
             return {};
         }
     }
@@ -1353,10 +1231,10 @@ AnalyzeResult Interpreter::analyze_StructInit(const CIRStructInitInfo& info, CIR
     if(!has_type) {
         Array<StructField> fields = make_array<StructField>(type_allocator());
         FOR(info.field_init_insts) {
-            TypeRef field_type = ResultTypeOpt(it).value();
+            TypeRef field_type = result_context().result_type_opt(it).value();
             if(is_untyped_type(field_type)) {
-                if(has_result_val(it)) {
-                    Value field_val = ResultValueOpt(it).value();
+                if(result_context().has_result_val(it)) {
+                    Value field_val = result_context().result_value_opt(it).value();
                     field_type = get_compliable_const_type(field_val);
                 } else {
                     field_type = default_certain_type_for_untyped_type(field_type);
@@ -1418,7 +1296,7 @@ AnalyzeResult Interpreter::analyze_StructInit(const CIRStructInitInfo& info, CIR
 
     // 字段类型检查
     FOR(info.field_init_insts) {
-        TypeRef field_type = ResultTypeOpt(it).value();
+        TypeRef field_type = result_context().result_type_opt(it).value();
         const isize field_index = field_indices[it_index];
         TypeRef expected = st->struct_info.struct_fields[field_index].type;
         std::optional<TypeRef> implicit_type = result_context().result_of(it).implicit_type;
@@ -1435,8 +1313,8 @@ AnalyzeResult Interpreter::analyze_StructInit(const CIRStructInitInfo& info, CIR
 
         // 未定字面量按目标类型落定并写回
         if(is_untyped_type(field_type)) {
-            if(has_result_val(it)) {
-                Value check_val = ResultValueOpt(it).value();
+            if(result_context().has_result_val(it)) {
+                Value check_val = result_context().result_value_opt(it).value();
                 check_val.set_type(expected);
                 if(is_val_overflow(check_val)) {
                     return make_result(pc_ref, inst_error(pc_ref, "结构体初始化字段值溢出（字段 '{}'，目标类型 '{}'）", get_global_string(st->struct_info.struct_fields[field_index].name), expected->name()));
@@ -1446,7 +1324,7 @@ AnalyzeResult Interpreter::analyze_StructInit(const CIRStructInitInfo& info, CIR
         }
     }
 
-    if(should_eval_for_lazy_eval(info.field_init_insts)) {
+    if(result_context().should_eval_for_lazy_eval(info.field_init_insts)) {
         Array<Value> field_values = make_array<Value>(permanent_allocator());
         FOR(st->struct_info.struct_fields) {
             field_values.push_back(Value::zero(it.type, permanent_allocator()));
@@ -1456,7 +1334,7 @@ AnalyzeResult Interpreter::analyze_StructInit(const CIRStructInitInfo& info, CIR
             const isize field_index = field_indices[it_index];
             TypeRef expected = st->struct_info.struct_fields[field_index].type;
 
-            Value field_val = ResultValueOpt(it).value();
+            Value field_val = result_context().result_value_opt(it).value();
             if(is_untyped_type(field_val.type)) {
                 field_val.set_type(expected);
             }
@@ -1478,7 +1356,7 @@ AnalyzeResult Interpreter::analyze_StructInit(const CIRStructInitInfo& info, CIR
 
 // handler: ArrayInit（含 untyped 元素传染，副作用进 writes）
 AnalyzeResult Interpreter::analyze_ArrayInit(const CIRArrayInitInfo& info, CIRInstructionRef pc_ref, const AnalyzeParams& params) {
-    if(has_result_val_in_curr_instance_and_pkg(pc_ref)) {
+    if(result_context().has_result_val_in_curr_instance_and_pkg(pc_ref)) {
         return {};
     }
 
@@ -1487,13 +1365,13 @@ AnalyzeResult Interpreter::analyze_ArrayInit(const CIRArrayInitInfo& info, CIRIn
     // 找第一个有具体类型的元素作为数组元素类型
     // 都没有则用第一个元素的 untyped 类型，留给 DetermineType 决定
     ASSERT(info.element_insts.count > 0);
-    const auto first_elem_type = ResultTypeOpt(info.element_insts[0]).value_or(INVALID_TYPE);
+    const auto first_elem_type = result_context().result_type_opt(info.element_insts[0]).value_or(INVALID_TYPE);
     if(!first_elem_type) {
         return {};
     }
     TypeRef elem_type = first_elem_type;
     for(const auto elem_inst: info.element_insts) {
-        const auto t = ResultTypeOpt(elem_inst).value_or(INVALID_TYPE);
+        const auto t = result_context().result_type_opt(elem_inst).value_or(INVALID_TYPE);
         if(!t) {
             return {};
         }
@@ -1512,13 +1390,13 @@ AnalyzeResult Interpreter::analyze_ArrayInit(const CIRArrayInitInfo& info, CIRIn
     AnalyzeResult r;   // 累积 writes：传染 + 自身结果
     FOR(info.element_insts) {
         auto ei = it;
-        const auto t = ResultTypeOpt(ei).value_or(INVALID_TYPE);
+        const auto t = result_context().result_type_opt(ei).value_or(INVALID_TYPE);
         if(!t) {
             return {};
         }
 
         if(is_untyped_type(t)) {
-            const auto v = ResultValueOpt(ei).value_or(make_value());
+            const auto v = result_context().result_value_opt(ei).value_or(make_value());
             if(v) {
                 Value check_val = v;
                 check_val.set_type(elem_type);   // 模拟传染后的类型做溢出检查
@@ -1543,12 +1421,12 @@ AnalyzeResult Interpreter::analyze_ArrayInit(const CIRArrayInitInfo& info, CIRIn
 
     TypeRef arr_type = array_type(elem_type, count);
 
-    if(should_eval_for_lazy_eval(info.element_insts)) {
+    if(result_context().should_eval_for_lazy_eval(info.element_insts)) {
         Value v = make_value(arr_type);
         v.set_type(arr_type);
         Array<Value> elem_values = make_array<Value>(permanent_allocator());
         FOR(info.element_insts) {
-            Value ev = ResultValueOpt(it).value();
+            Value ev = result_context().result_value_opt(it).value();
 
             if(is_untyped_type(ev.type) && elem_type != nullptr) {
                 ev.set_type(elem_type);   // 传染延迟生效：模拟元素值传染
@@ -1567,13 +1445,13 @@ AnalyzeResult Interpreter::analyze_ArrayInit(const CIRArrayInitInfo& info, CIRIn
 
 // handler: Index
 AnalyzeResult Interpreter::analyze_Index(const CIRIndexInfo& info, CIRInstructionRef pc_ref, const AnalyzeParams& params) {
-    if(has_result_val_in_curr_instance_and_pkg(pc_ref)) {
+    if(result_context().has_result_val_in_curr_instance_and_pkg(pc_ref)) {
         return {};
     }
 
 
 
-    const auto array_type_ref = ResultTypeOpt(info.array_inst).value_or(INVALID_TYPE);
+    const auto array_type_ref = result_context().result_type_opt(info.array_inst).value_or(INVALID_TYPE);
     if(!array_type_ref) {
         return {};
     }
@@ -1591,8 +1469,8 @@ AnalyzeResult Interpreter::analyze_Index(const CIRIndexInfo& info, CIRInstructio
         return make_result(pc_ref, inst_error(pc_ref, "索引不支持的类型的值，实际类型 '{}'", array_type_ref->name()));
     }
 
-    if(should_eval_for_lazy_eval({info.array_inst, info.index_inst})) {
-        Value index_val = ResultValueOpt(info.index_inst).value();
+    if(result_context().should_eval_for_lazy_eval({info.array_inst, info.index_inst})) {
+        Value index_val = result_context().result_value_opt(info.index_inst).value();
         if(!is_integer_or_untyped_type(index_val.type)) {
             return make_result(pc_ref, inst_error(pc_ref, "数组下标必须是整数类型，实际 '{}'", index_val.type->name()));
         }
@@ -1616,11 +1494,11 @@ AnalyzeResult Interpreter::analyze_StructField(const CIRStructFieldInfo& info, C
     auto type_block_inst = inst(pc_ref).info<CIROperator::StructField>().type_block_inst;
 
 
-    if(has_result_type(type_block_inst)) {
+    if(result_context().has_result_type(type_block_inst)) {
         ResultDesc r;
-        r.set_type(ResultTypeOpt(type_block_inst).value());
-        if(has_result_val(type_block_inst)) {
-            r.set_val(ResultValueOpt(type_block_inst).value());
+        r.set_type(result_context().result_type_opt(type_block_inst).value());
+        if(result_context().has_result_val(type_block_inst)) {
+            r.set_val(result_context().result_value_opt(type_block_inst).value());
         }
         return make_result(pc_ref, r);
     }
@@ -1630,13 +1508,13 @@ AnalyzeResult Interpreter::analyze_StructField(const CIRStructFieldInfo& info, C
 
 // handler: FieldAccess
 AnalyzeResult Interpreter::analyze_FieldAccess(const CIRFieldAccessInfo& info, CIRInstructionRef pc_ref, const AnalyzeParams& params) {
-    if(has_result_val_in_curr_instance_and_pkg(pc_ref)) {
+    if(result_context().has_result_val_in_curr_instance_and_pkg(pc_ref)) {
         return {};
     }
 
     CIRInstructionRef parent_inst = info.parent_inst;
 
-    const auto parent_type = ResultTypeOpt(parent_inst).value_or(INVALID_TYPE);
+    const auto parent_type = result_context().result_type_opt(parent_inst).value_or(INVALID_TYPE);
     if(!parent_type) {
         return {};
     }
@@ -1694,11 +1572,11 @@ AnalyzeResult Interpreter::analyze_FieldAccess(const CIRFieldAccessInfo& info, C
         // get_field：字段下标由编译期常量给出；否则按名字查
         isize field_index = -1;
         if(info.field_name == GLOBAL_STRING_NONE) {
-            if(!has_result_val(info.field_index_inst)) {
+            if(!result_context().has_result_val(info.field_index_inst)) {
                 return make_result(pc_ref, inst_error(pc_ref, "get_field 的字段下标必须是编译期常量"));
             }
 
-            Value index_val = ResultValueOpt(info.field_index_inst).value();
+            Value index_val = result_context().result_value_opt(info.field_index_inst).value();
             if(!is_integer_or_untyped_type(index_val.type)) {
                 return make_result(pc_ref, inst_error(pc_ref, "get_field 的字段下标必须是整数类型，实际 '{}'", index_val.type->name()));
             }
@@ -1717,12 +1595,12 @@ AnalyzeResult Interpreter::analyze_FieldAccess(const CIRFieldAccessInfo& info, C
         }
 
         TypeRef field_type = struct_type->struct_info.struct_fields[field_index].type;
-        if(should_eval_for_lazy_eval({parent_inst})) {
+        if(result_context().should_eval_for_lazy_eval({parent_inst})) {
             if(is_pointer_type(parent_type)) {
                 return make_result(pc_ref, inst_error(pc_ref, "通过指针读字段的编译期求值尚未实现"));
             }
 
-            Value field_val = ResultValueOpt(parent_inst).value().struct_field_val(field_index);
+            Value field_val = result_context().result_value_opt(parent_inst).value().struct_field_val(field_index);
             return make_result(pc_ref, ResultDesc::make_value(field_type, field_val));
         }
 
@@ -1743,17 +1621,17 @@ AnalyzeResult Interpreter::analyze_FieldAccess(const CIRFieldAccessInfo& info, C
             return make_result(pc_ref, inst_error(pc_ref, "联合体字段 '{}' 不存在", get_global_string(info.field_name)));
         }
 
-        if(curr_eval_mode() == EvalMode::FullEval || should_eval_for_lazy_eval({parent_inst})) {
+        if(curr_eval_mode() == EvalMode::FullEval || result_context().should_eval_for_lazy_eval({parent_inst})) {
             return make_result(pc_ref, inst_error(pc_ref, "联合体字段访问的编译期求值尚未实现"));
         }
 
         return make_result(pc_ref, ResultDesc::make_type_only(field_type));
 
-    } else if(has_result_val(parent_inst)
-              && is_type_type(ResultValueOpt(parent_inst).value().type)   // 值本身必须是类型值，否则 type_val() 断言
-              && is_enum_type(ResultValueOpt(parent_inst).value().type_val())) {
+    } else if(result_context().has_result_val(parent_inst)
+              && is_type_type(result_context().result_value_opt(parent_inst).value().type)   // 值本身必须是类型值，否则 type_val() 断言
+              && is_enum_type(result_context().result_value_opt(parent_inst).value().type_val())) {
         // 枚举成员访问: EnumType.Variant
-        TypeRef enum_type = ResultValueOpt(parent_inst).value().type_val();
+        TypeRef enum_type = result_context().result_value_opt(parent_inst).value().type_val();
         SymbolInfoRef field_sym = find_symbol_ref_curr(enum_type->enum_info.enum_scope, info.field_name);
         if(field_sym == SymbolInfoRef::INVALID_REF) {
             return make_result(pc_ref, inst_error(pc_ref, "枚举变体 '{}' 不存在", get_global_string(info.field_name)));
@@ -1781,8 +1659,8 @@ AnalyzeResult Interpreter::analyze_FieldPtr(const CIRFieldPtrInfo& info, CIRInst
     CIRInstructionRef parent_inst = info.parent_inst;
 
     // 包成员取指针：解析成员符号，产出其值作为左值（函数成员即得到函数指针）
-    if(has_result_type(parent_inst) && is_package_type(ResultTypeOpt(parent_inst).value())) {
-        PackageRef pkg_val = ResultTypeOpt(parent_inst).value()->package_info;
+    if(result_context().has_result_type(parent_inst) && is_package_type(result_context().result_type_opt(parent_inst).value())) {
+        PackageRef pkg_val = result_context().result_type_opt(parent_inst).value()->package_info;
         auto field_sym = find_symbol_ref_curr(pkg_val->package_scope, info.field_name);
 
         if(field_sym == SymbolInfoRef::INVALID_REF) {
@@ -1810,11 +1688,11 @@ AnalyzeResult Interpreter::analyze_FieldPtr(const CIRFieldPtrInfo& info, CIRInst
         return make_result(pc_ref, ResultDesc::make_type_only(r.type(), CIRValueKind::LValue));
     }
 
-    if(!is_lvalue(parent_inst)) {
+    if(!result_context().is_lvalue(parent_inst)) {
         return make_result(pc_ref, inst_error(pc_ref, "不能对非左值表达式取字段指针"));
     }
 
-    const auto parent_type = ResultTypeOpt(parent_inst).value_or(INVALID_TYPE);
+    const auto parent_type = result_context().result_type_opt(parent_inst).value_or(INVALID_TYPE);
     if(!parent_type) {
         return {};
     }
@@ -1848,8 +1726,8 @@ AnalyzeResult Interpreter::analyze_FieldPtr(const CIRFieldPtrInfo& info, CIRInst
         if(it.name == info.field_name) {
             TypeRef field_type = it.type;
 
-            if(curr_eval_mode() == EvalMode::FullEval && has_instance() && has_result_val(parent_inst)) {
-                Pointer ptr = ResultValueOpt(parent_inst).value().pointer_val();
+            if(curr_eval_mode() == EvalMode::FullEval && has_instance() && result_context().has_result_val(parent_inst)) {
+                Pointer ptr = result_context().result_value_opt(parent_inst).value().pointer_val();
                 if(is_pointer_type(parent_type)) {
                     // 父是指针左值：槽里装的是指针本身，先读出来
                     ptr = ptr.load(parent_type).pointer_val();
@@ -1874,7 +1752,7 @@ AnalyzeResult Interpreter::analyze_FieldPtr(const CIRFieldPtrInfo& info, CIRInst
 AnalyzeResult Interpreter::analyze_IndexPtr(const CIRIndexPtrInfo& info, CIRInstructionRef pc_ref, const AnalyzeParams& params) {
     CIRInstructionRef array_inst = info.array_inst;
 
-    const auto array_type_ref = ResultTypeOpt(array_inst).value_or(INVALID_TYPE);
+    const auto array_type_ref = result_context().result_type_opt(array_inst).value_or(INVALID_TYPE);
     if(!array_type_ref) {
         return {};
     }
@@ -1889,12 +1767,12 @@ AnalyzeResult Interpreter::analyze_IndexPtr(const CIRIndexPtrInfo& info, CIRInst
     }
 
     // 数组按值临时物化后取到的指针会悬空；切片的值共享 data，允许对右值取元素指针
-    if(!is_lvalue(array_inst) && container_is_array) {
+    if(!result_context().is_lvalue(array_inst) && container_is_array) {
         return make_result(pc_ref, inst_error(pc_ref, "不能对非左值数组表达式取索引指针"));
     }
 
-    if(curr_eval_mode() == EvalMode::FullEval && has_instance() && has_result_val(info.index_inst) && has_result_val(array_inst)) {
-        Value index_val = ResultValueOpt(info.index_inst).value();
+    if(curr_eval_mode() == EvalMode::FullEval && has_instance() && result_context().has_result_val(info.index_inst) && result_context().has_result_val(array_inst)) {
+        Value index_val = result_context().result_value_opt(info.index_inst).value();
         if(!is_integer_or_untyped_type(index_val.type)) {
             return make_result(pc_ref, inst_error(pc_ref, "数组下标必须是整数类型，实际 '{}'", index_val.type->name()));
         }
@@ -1906,13 +1784,13 @@ AnalyzeResult Interpreter::analyze_IndexPtr(const CIRIndexPtrInfo& info, CIRInst
                 return make_result(pc_ref, inst_error(pc_ref, "数组索引越界（索引 {}，长度 {}）", idx, array_type_ref->array_info.count));
             }
             // 定长数组：base 是数组变量自己的槽，元素槽在它的 fields 缓冲里
-            Pointer base = ResultValueOpt(array_inst).value().pointer_val();
+            Pointer base = result_context().result_value_opt(array_inst).value().pointer_val();
             ASSERT_MSG(base.slot != nullptr, "不能对空指针取索引指针");
             ptr = Pointer::make_slot(base.slot->array_element_ref(idx));
         } else {
             // 切片：data 指向一段连续元素，槽实际握着元素缓冲，元素槽在它的缓冲里
-            const auto array_val = ResultValueOpt(array_inst).value();
-            Value slice_value = is_lvalue(array_inst)
+            const auto array_val = result_context().result_value_opt(array_inst).value();
+            Value slice_value = result_context().is_lvalue(array_inst)
                 ? array_val.pointer_val().load(array_type_ref)
                 : array_val;
             i128 slice_count = slice_value.struct_field_val(1).integer_val();
@@ -1939,20 +1817,20 @@ AnalyzeResult Interpreter::analyze_AddrOf(const CIRAddrOfInfo& info, CIRInstruct
     CIRInstructionRef lval_inst = info.lval_inst;
 
     // 泛型函数没有具体签名，取地址会得到指向未定类型的指针
-    if(has_result_val(lval_inst) && ResultValueOpt(lval_inst).value().is_unresolved_func_val()) {
+    if(result_context().has_result_val(lval_inst) && result_context().result_value_opt(lval_inst).value().is_unresolved_func_val()) {
         return make_result(pc_ref, inst_error(pc_ref, "不能对泛型函数取地址，泛型函数必须直接调用"));
     }
 
-    const auto lval_type = ResultTypeOpt(lval_inst).value_or(INVALID_TYPE);
+    const auto lval_type = result_context().result_type_opt(lval_inst).value_or(INVALID_TYPE);
     if(!lval_type) {
         return {};
     }
-    if(!is_lvalue(lval_inst) && !is_function_type(lval_type)) {
+    if(!result_context().is_lvalue(lval_inst) && !is_function_type(lval_type)) {
         return make_result(pc_ref, inst_error(pc_ref, "不能对非左值表达式取地址"));
     }
 
-    if(is_function_type(lval_type) && has_result_val(lval_inst)) {
-        FuncValue fv = ResultValueOpt(lval_inst).value().func_val();
+    if(is_function_type(lval_type) && result_context().has_result_val(lval_inst)) {
+        FuncValue fv = result_context().result_value_opt(lval_inst).value().func_val();
         const auto& fdecl = fv.func_key.inst_ref.pkg->inst(fv.func_key.inst_ref).info<CIROperator::FunctionDecl>();
         if(is_pure_comptime_func(fdecl, result_context())) {
             return make_result(pc_ref, inst_error(pc_ref, "不能取纯编译期函数的地址"));
@@ -1960,9 +1838,9 @@ AnalyzeResult Interpreter::analyze_AddrOf(const CIRAddrOfInfo& info, CIRInstruct
     }
 
     TypeRef ptr_type = pointer_type(lval_type);
-    if(curr_eval_mode() == EvalMode::FullEval && has_instance() && has_result_val(lval_inst)) {
-        if(is_lvalue(lval_inst)) {
-            Value addr = ResultValueOpt(lval_inst).value();
+    if(curr_eval_mode() == EvalMode::FullEval && has_instance() && result_context().has_result_val(lval_inst)) {
+        if(result_context().is_lvalue(lval_inst)) {
+            Value addr = result_context().result_value_opt(lval_inst).value();
             return make_result(pc_ref, ResultDesc::make_value(ptr_type, addr));
         }
     }
@@ -1971,7 +1849,7 @@ AnalyzeResult Interpreter::analyze_AddrOf(const CIRAddrOfInfo& info, CIRInstruct
 
 // handler: Binary（含 untyped 类型传染，副作用进 writes）
 AnalyzeResult Interpreter::analyze_Binary(const CIRBinaryInfo& info, CIRInstructionRef pc_ref, const AnalyzeParams& params) {
-    if(has_result_val_in_curr_instance_and_pkg(pc_ref)) {
+    if(result_context().has_result_val_in_curr_instance_and_pkg(pc_ref)) {
         return {};
     }
 
@@ -1980,8 +1858,8 @@ AnalyzeResult Interpreter::analyze_Binary(const CIRBinaryInfo& info, CIRInstruct
     auto left_inst = binary_info.left_inst;
     auto right_inst = binary_info.right_inst;
 
-    TypeRef left_type = ResultTypeOpt(left_inst).value_or(nullptr);
-    TypeRef right_type = ResultTypeOpt(right_inst).value_or(nullptr);
+    TypeRef left_type = result_context().result_type_opt(left_inst).value_or(nullptr);
+    TypeRef right_type = result_context().result_type_opt(right_inst).value_or(nullptr);
     if(!left_type || !right_type) {
         return {};
     }
@@ -2012,8 +1890,8 @@ AnalyzeResult Interpreter::analyze_Binary(const CIRBinaryInfo& info, CIRInstruct
         if(contagion_target == left_inst) {
             left_type = contagion_type;
         }
-        if(has_result_val(contagion_target)) {
-            Value v = ResultValueOpt(contagion_target).value();
+        if(result_context().has_result_val(contagion_target)) {
+            Value v = result_context().result_value_opt(contagion_target).value();
             v.set_type(contagion_type);   // 模拟传染后的类型做溢出检查
             if(is_val_overflow(v)) {
                 return make_result(pc_ref, inst_error(pc_ref, "类型传染时值溢出（传染后类型 '{}'）", contagion_type->name()));
@@ -2089,9 +1967,9 @@ AnalyzeResult Interpreter::analyze_Binary(const CIRBinaryInfo& info, CIRInstruct
         }
     }
 
-    if(curr_eval_mode() == EvalMode::FullEval || should_eval_for_lazy_eval({left_inst, right_inst})) {
-        auto left_val_opt = ResultValueOpt(left_inst);
-        auto right_val_opt = ResultValueOpt(right_inst);
+    if(curr_eval_mode() == EvalMode::FullEval || result_context().should_eval_for_lazy_eval({left_inst, right_inst})) {
+        auto left_val_opt = result_context().result_value_opt(left_inst);
+        auto right_val_opt = result_context().result_value_opt(right_inst);
 
         if(!left_val_opt) {
             return make_result(pc_ref, inst_error(pc_ref, "二元表达式求值失败：左操作数无值"));
@@ -2128,11 +2006,11 @@ AnalyzeResult Interpreter::analyze_Break(const CIRBreakInfo& info, CIRInstructio
     if(info.break_value_inst != INVALID_INST) {
 
 
-        if(result_state(target_block) >= CIRResultState::OnlyType) {
+        if(result_context().result_state(target_block) >= CIRResultState::OnlyType) {
             // 已有类型：检查是否匹配
 
-            TypeRef existing_type = ResultTypeOpt(target_block).value();
-            const auto new_type = ResultTypeOpt(info.break_value_inst).value_or(INVALID_TYPE);
+            TypeRef existing_type = result_context().result_type_opt(target_block).value();
+            const auto new_type = result_context().result_type_opt(info.break_value_inst).value_or(INVALID_TYPE);
             if(!new_type) {
                 return {};
             }
@@ -2143,34 +2021,23 @@ AnalyzeResult Interpreter::analyze_Break(const CIRBreakInfo& info, CIRInstructio
         } else {
             // 无类型：设置类型
 
-            if(has_result_type(info.break_value_inst)) {
-                r.writes.push_back({target_block, ResultDesc::make_type_only(ResultTypeOpt(info.break_value_inst).value())});
+            if(result_context().has_result_type(info.break_value_inst)) {
+                r.writes.push_back({target_block, ResultDesc::make_type_only(result_context().result_type_opt(info.break_value_inst).value())});
             }
         }
 
         // @bug: 目前在编译期执行时, 还不存在无target的break, 只有loop block的break才无target, 但是现在还不支持loop block的编译期执行, 2x2的bool矩阵正好只有对角线, 才无问题。
-        // @bug: 如果要修复, 得支持在fulleval时修改curr_inst_ref, 让上层循环可以通过curr_inst_ref来判断是否要退出循环, 而不是目前的通过target_block来判断
         // 值指令有值就递送：FullEval，或目标块以表达式产出值（yields_value）——后者让运行时臂的编译期常量也进块，块 = 类型 + 值
         const bool target_yields_value = pkg->block(target_block.block_ref).yields_value;
-        if(has_result_val(info.break_value_inst)
+        if(result_context().has_result_val(info.break_value_inst)
            && (curr_eval_mode() == EvalMode::FullEval || target_yields_value)) {
-            r.writes.push_back({target_block, ResultDesc::make_value(ResultValueOpt(info.break_value_inst).value())});
+            r.writes.push_back({target_block, ResultDesc::make_value(result_context().result_value_opt(info.break_value_inst).value())});
         }
     }
 
-    // Break 离开当前块：目标是真实 BlockRef 就跳到它的位置（loop break），
-    // 块句柄（return 到函数块、if 表达式臂等）没有这条指令，就终止当前块（后续不可达）。
+    // Break 离开当前块：本帧就此结束，后续指令不可达
     if(curr_eval_mode() == EvalMode::FullEval) {
-        auto cur = curr_inst_ref();
-        if(target_block.inst_index != INVALID_INST_INDEX) {
-            const CIRBlockRefInfo& block_ref_info = pkg->inst(target_block).info<CIROperator::BlockRef>();
-            cur.block_ref = block_ref_info.in_which_block;
-            cur.inst_index = target_block.inst_index;
-        } else {
-            cur.inst_index = pkg->block(cur.block_ref).insts.count();
-        }
-        
-        curr_inst_ref() = cur;
+        frames.back().done = true;
     }
 
     return r;
@@ -2186,15 +2053,15 @@ AnalyzeResult Interpreter::analyze_TypeAscribe(const CIRTypeAscribeInfo& info, C
     ASSERT(pkg->inst(info.var_inst).op == CIROperator::VariableDecl);
 
     // 类型标注表达式求值出错：传播错误（Error 态晚于 OnlyType，下面那个 >= OnlyType 会误把它当有类型）
-    if(has_error(info.type_inst)) {
+    if(result_context().has_error(info.type_inst)) {
         return make_result(pc_ref, ResultDesc::make_error());
     }
 
 
-    if(!has_result_val(info.type_inst)) {
+    if(!result_context().has_result_val(info.type_inst)) {
         // 类型位置无 type 值：可能是泛型运行时调用，只报"非类型标注"错误
         if(result_context().result_of(info.type_inst).state >= CIRResultState::OnlyType) {
-            TypeRef t = ResultTypeOpt(info.type_inst).value();
+            TypeRef t = result_context().result_type_opt(info.type_inst).value();
             if(t != type_type() && t != undefined_type()) {
                 context()->reporter.report_error(inst(pc_ref).src_loc, "类型标注必须是类型，实际收到 '{}'", t->name());
                 return make_result(pc_ref, ResultDesc::make_error());
@@ -2203,15 +2070,15 @@ AnalyzeResult Interpreter::analyze_TypeAscribe(const CIRTypeAscribeInfo& info, C
         return {};
     }
 
-    if(!is_type_type(ResultValueOpt(info.type_inst).value().type)) {
-        context()->reporter.report_error(inst(pc_ref).src_loc, "类型标注必须是类型，实际收到 '{}'", ResultValueOpt(info.type_inst).value().type->name());
+    if(!is_type_type(result_context().result_value_opt(info.type_inst).value().type)) {
+        context()->reporter.report_error(inst(pc_ref).src_loc, "类型标注必须是类型，实际收到 '{}'", result_context().result_value_opt(info.type_inst).value().type->name());
         return make_result(pc_ref, ResultDesc::make_error());
     }
 
     const CIRVariableDeclInfo& vd = pkg->inst(info.var_inst).info<CIROperator::VariableDecl>();
 
     // 类型位置必须是真类型、且有存储布局。函数形参例外（类型形参 $T 的类型就是 'type'）
-    const Value type_val = ResultValueOpt(info.type_inst).value();
+    const Value type_val = result_context().result_value_opt(info.type_inst).value();
     if(auto e = check_var_type(temp_allocator(), type_val, vd.is_param)) {
         return make_result(pc_ref, inst_error(pc_ref, "{}", e.value()));
     }
@@ -2219,7 +2086,7 @@ AnalyzeResult Interpreter::analyze_TypeAscribe(const CIRTypeAscribeInfo& info, C
     TypeRef declared_type = type_val.type_val();
 
     AnalyzeResult r;   // 写 var_inst（变量恒为 LValue，保留 VariableDecl 设置的 lvalue 语义）
-    const auto existing = ResultTypeOpt(info.var_inst).value_or(INVALID_TYPE);
+    const auto existing = result_context().result_type_opt(info.var_inst).value_or(INVALID_TYPE);
     if(!existing) {
         return {};
     }
@@ -2255,12 +2122,12 @@ AnalyzeResult Interpreter::analyze_Store(const CIRStoreInfo& info, CIRInstructio
     CIRInstructionRef var_inst = store_info.var_inst;
     CIRInstructionRef value_inst = store_info.value_inst;
 
-    const auto var_type = ResultTypeOpt(var_inst).value_or(INVALID_TYPE);
+    const auto var_type = result_context().result_type_opt(var_inst).value_or(INVALID_TYPE);
     if(!var_type) {
         return {};
     }
     TypeRef target_type;
-    if(is_lvalue(var_inst)) {
+    if(result_context().is_lvalue(var_inst)) {
         target_type = var_type;
     } else {
         TypeRef ptr_type = var_type;
@@ -2271,7 +2138,7 @@ AnalyzeResult Interpreter::analyze_Store(const CIRStoreInfo& info, CIRInstructio
     }
 
     if(target_type == undefined_type()) {
-        const auto inferred = ResultTypeOpt(store_info.value_inst).value_or(INVALID_TYPE);
+        const auto inferred = result_context().result_type_opt(store_info.value_inst).value_or(INVALID_TYPE);
         if(!inferred) {
             return {};
         }
@@ -2281,7 +2148,7 @@ AnalyzeResult Interpreter::analyze_Store(const CIRStoreInfo& info, CIRInstructio
         // 类型推断：写 var_inst
         return make_result(var_inst, ResultDesc::make_type_only(inferred));
     } else {
-        const auto value_type = ResultTypeOpt(store_info.value_inst).value_or(INVALID_TYPE);
+        const auto value_type = result_context().result_type_opt(store_info.value_inst).value_or(INVALID_TYPE);
         if(!value_type) {
             return {};
         }
@@ -2296,18 +2163,18 @@ AnalyzeResult Interpreter::analyze_Store(const CIRStoreInfo& info, CIRInstructio
 
     if(curr_eval_mode() == EvalMode::FullEval && has_instance()) {
         // 泛型运行时调用：comptime 结果是 type value 或无值，实际运行时值由 LLVM 单态化提供
-        if(has_result_val(store_info.value_inst)) {
-            Value val = ResultValueOpt(store_info.value_inst).value();
+        if(result_context().has_result_val(store_info.value_inst)) {
+            Value val = result_context().result_value_opt(store_info.value_inst).value();
             if(val.type == type_type() && target_type != type_type()) {
                 return {};   // 跳过 comptime Store，由 LLVM 生成
             }
-            const auto var_val = ResultValueOpt(var_inst).value_or(make_value());
+            const auto var_val = result_context().result_value_opt(var_inst).value_or(make_value());
             if(!var_val) {
                 return {};
             }
             Pointer ptr = var_val.pointer_val();
             // 副作用：FullEval 写变量槽
-            ptr.store(ResultValueOpt(value_inst).value(), permanent_allocator());
+            ptr.store(result_context().result_value_opt(value_inst).value(), permanent_allocator());
         }
     }
     return {};
@@ -2317,8 +2184,8 @@ TypeRef Interpreter::determine_type_of(CIRInstructionRef determined_inst,
                                        std::optional<TypeRef> expected_type,
                                        CIRInstructionRef error_inst,
                                        Array<ResultWrite>& out_writes) {
-    const TypeRef determined_type = ResultTypeOpt(determined_inst).value();
-    const auto determined_val = ResultValueOpt(determined_inst);
+    const TypeRef determined_type = result_context().result_type_opt(determined_inst).value();
+    const auto determined_val = result_context().result_value_opt(determined_inst);
 
     TypeRef out_type = nullptr;
     std::optional<TypeRef> implicit_to;
@@ -2349,7 +2216,7 @@ TypeRef Interpreter::determine_type_of(CIRInstructionRef determined_inst,
     if(elem_retype != nullptr) {
         const auto& elems_info = pkg->inst(determined_inst).info<CIROperator::ArrayInit>();
         for(const auto ei: elems_info.element_insts) {
-            const auto elem_type = ResultTypeOpt(ei).value_or(INVALID_TYPE);
+            const auto elem_type = result_context().result_type_opt(ei).value_or(INVALID_TYPE);
             if(elem_type && is_untyped_type(elem_type)) {
                 out_writes.push_back({ei, ResultDesc::make_type_only(elem_retype)});
             }
@@ -2370,19 +2237,19 @@ AnalyzeResult Interpreter::analyze_DetermineType(const CIRDetermineTypeInfo& inf
     const auto expected_type_inst = info.type_inst;
 
     // TODO: HACK
-    if(!has_result_type(determined_inst)) {
+    if(!result_context().has_result_type(determined_inst)) {
         return {};
     }
 
-    const TypeRef determined_type = ResultTypeOpt(determined_inst).value();
+    const TypeRef determined_type = result_context().result_type_opt(determined_inst).value();
 
     // 目标类型：type_inst 存在时以它为准，非类型标签、非 var_arg 才有约束力
     std::optional<TypeRef> expected_type;
     if(expected_type_inst != INVALID_INST && determined_type != type_type()) {
-        if(!has_result_val(expected_type_inst)) {
+        if(!result_context().has_result_val(expected_type_inst)) {
             return {};   // 依赖未就绪，等下一轮
         } else {
-            const Value type_v = ResultValueOpt(expected_type_inst).value();
+            const Value type_v = result_context().result_value_opt(expected_type_inst).value();
 
             if(!is_type_type(type_v.type)) {
                 return make_result(pc_ref, ResultDesc::make_error());
@@ -2403,7 +2270,7 @@ AnalyzeResult Interpreter::analyze_DetermineType(const CIRDetermineTypeInfo& inf
 
 // handler: ConstDecl（写自身结果；符号缓存副作用保留）
 AnalyzeResult Interpreter::analyze_ConstDecl(const CIRConstDeclInfo& info, CIRInstructionRef pc_ref, const AnalyzeParams& params) {
-    if(has_result_val_in_curr_instance_and_pkg(pc_ref)) {
+    if(result_context().has_result_val_in_curr_instance_and_pkg(pc_ref)) {
         return {};
     }
 
@@ -2415,31 +2282,30 @@ AnalyzeResult Interpreter::analyze_ConstDecl(const CIRConstDeclInfo& info, CIRIn
 
     // 前置：正常顺序下值块已由前面的 BlockRef 指令分析（immediate_eval=true → FullEval），这里只读。
     // 但前向引用/乱序进入（如函数体在声明前引用此 const）时值块尚未分析，需按需进入。
-    if(!has_result_val(value_inst)) {
-        // 副作用：按需进入值块分析（push/pop 已封装，越过 dispatch 直接求值依赖）
+    if(!result_context().has_result_val(value_inst)) {
         analyze_instruction_at(value_inst);
     }
     // 注：value_inst 错误不能交给 dispatch 短路（前向引用时短路检查时尚未分析），这里显式检查
-    if(has_error(info.value_inst)) {
+    if(result_context().has_error(info.value_inst)) {
         sym.state = SymbolState::Error;
         return make_result(pc_ref, ResultDesc::make_error());
     }
 
-    if(!has_result_val(info.value_inst)) {
-        if(has_result_type(info.value_inst)) {
-            if(auto e = check_const_type(temp_allocator(), ResultTypeOpt(info.value_inst).value())) {
+    if(!result_context().has_result_val(info.value_inst)) {
+        if(result_context().has_result_type(info.value_inst)) {
+            if(auto e = check_const_type(temp_allocator(), result_context().result_type_opt(info.value_inst).value())) {
                 sym.state = SymbolState::Error;
                 return make_result(pc_ref, inst_error(pc_ref, "{}", e.value()));
             }
             // 副作用：符号绑定到本指令结果 + Solved（仅类型，无值）
             sym.val(CIRInstResultRef::init(pc_ref));
             sym.state = SymbolState::Solved;
-            return make_result(pc_ref, ResultDesc::make_type_only(ResultTypeOpt(info.value_inst).value()));
+            return make_result(pc_ref, ResultDesc::make_type_only(result_context().result_type_opt(info.value_inst).value()));
         }
         return {};
     }
 
-    Value result = ResultValueOpt(info.value_inst).value();
+    Value result = result_context().result_value_opt(info.value_inst).value();
     if(auto e = check_const_type(temp_allocator(), result.type)) {
         sym.state = SymbolState::Error;
         return make_result(pc_ref, inst_error(pc_ref, "{}", e.value()));
@@ -2474,12 +2340,12 @@ AnalyzeResult Interpreter::analyze_GlobalVariableDecl(const CIRGlobalVariableDec
     sym.state = SymbolState::Solved;
 
     // 初值必须是编译期常量
-    if(!has_result_val(info.value_inst)) {
+    if(!result_context().has_result_val(info.value_inst)) {
         return make_result(pc_ref, inst_error(pc_ref, "全局变量初值必须是编译期常量"));
     }
 
     // 变量类型由 DetermineType 确定（标注类型或默认确定类型）
-    TypeRef var_type = ResultTypeOpt(info.value_inst).value_or(INVALID_TYPE);
+    TypeRef var_type = result_context().result_type_opt(info.value_inst).value_or(INVALID_TYPE);
     if(!var_type) {
         return {};
     }
@@ -2498,11 +2364,11 @@ AnalyzeResult Interpreter::analyze_GlobalVariableDecl(const CIRGlobalVariableDec
 // handler: EnumDeclInit（写自身 type/value；枚举字段注册副作用保留）
 AnalyzeResult Interpreter::analyze_EnumDeclInit(const CIREnumDeclInitInfo& info, CIRInstructionRef pc_ref, const AnalyzeParams& params) {
 
-    if(!should_eval_for_lazy_eval({info.tag_type_inst})) {
+    if(!result_context().should_eval_for_lazy_eval({info.tag_type_inst})) {
         return make_result({{pc_ref, ResultDesc::make_type_only(type_type())}});
     }
 
-    TypeRef elem_type = ResultValueOpt(info.tag_type_inst).value().type_val();
+    TypeRef elem_type = result_context().result_value_opt(info.tag_type_inst).value().type_val();
     if(!is_integer_type(elem_type)) {
         return make_result(pc_ref, inst_error(pc_ref, "枚举的底层类型必须是整数类型，实际类型 '{}'", elem_type->name()));
     }
@@ -2534,7 +2400,7 @@ AnalyzeResult Interpreter::analyze_EnumDeclInit(const CIREnumDeclInitInfo& info,
 
         Value field_val;
         if(ef.value_inst != INVALID_INST) {
-            field_val = ResultValueOpt(ef.value_inst).value_or(make_value());
+            field_val = result_context().result_value_opt(ef.value_inst).value_or(make_value());
             if(!field_val) {
                 return {};
             }
@@ -2573,16 +2439,16 @@ AnalyzeResult Interpreter::analyze_FinishStruct(const CIRFinishStructInfo& info,
     auto struct_decl_inst = info.struct_decl_inst;
 
     // 有具体字段值时，完成结构体类型（填字段）
-    if(should_eval_for_lazy_eval({struct_decl_inst}) && (curr_eval_mode() == EvalMode::FullEval || should_eval_for_lazy_eval(info.field_insts))) {
+    if(result_context().should_eval_for_lazy_eval({struct_decl_inst}) && (curr_eval_mode() == EvalMode::FullEval || result_context().should_eval_for_lazy_eval(info.field_insts))) {
 
-        TypeRef st = ResultValueOpt(struct_decl_inst).value().type_val();
+        TypeRef st = result_context().result_value_opt(struct_decl_inst).value().type_val();
 
         auto apply_align = [&]() -> AnalyzeResult {
             if(info.align_inst == INVALID_INST) {
                 return {};
             }
 
-            const auto align_val = ResultValueOpt(info.align_inst);
+            const auto align_val = result_context().result_value_opt(info.align_inst);
             if(!align_val.has_value()) {
                 return make_result(pc_ref, inst_error(info.align_inst, "#align 参数必须是编译期常量"));
             }
@@ -2613,7 +2479,7 @@ AnalyzeResult Interpreter::analyze_FinishStruct(const CIRFinishStructInfo& info,
                 auto field_inst = it;
                 auto& field_info = pkg->inst(field_inst).info<CIROperator::StructField>();
 
-                const auto field_type_val = ResultValueOpt(field_info.type_block_inst).value_or(make_value());
+                const auto field_type_val = result_context().result_value_opt(field_info.type_block_inst).value_or(make_value());
                 if(!field_type_val) {
                     return {};
                 }
@@ -2640,7 +2506,7 @@ AnalyzeResult Interpreter::analyze_FinishStruct(const CIRFinishStructInfo& info,
             return align_result;
         }
 
-        return make_result({{pc_ref, ResultDesc::make_type_only(type_type())}, {pc_ref, ResultDesc::make_value(ResultValueOpt(struct_decl_inst).value())}});
+        return make_result({{pc_ref, ResultDesc::make_type_only(type_type())}, {pc_ref, ResultDesc::make_value(result_context().result_value_opt(struct_decl_inst).value())}});
     }
 
     return make_result({{pc_ref, ResultDesc::make_type_only(type_type())}});
@@ -2675,7 +2541,7 @@ AnalyzeResult Interpreter::analyze_GetOrInitUnion(const CIRGetOrInitUnionInfo& i
     Value v = make_value(tt);
     v.type_val(st);
 
-    if(!has_result_type(pc_ref)) {
+    if(!result_context().has_result_type(pc_ref)) {
         return make_result({{pc_ref, ResultDesc::make_type_only(type_type())}, {pc_ref, ResultDesc::make_value(v)}});
     }
     return make_result({{pc_ref, ResultDesc::make_value(v)}});
@@ -2688,8 +2554,8 @@ AnalyzeResult Interpreter::analyze_GetOrInitUnion(const CIRGetOrInitUnionInfo& i
 AnalyzeResult Interpreter::analyze_FinishUnion(const CIRFinishUnionInfo& info, CIRInstructionRef pc_ref, const AnalyzeParams& params) {
     auto union_decl_inst = info.union_decl_inst;
 
-    if(should_eval_for_lazy_eval({union_decl_inst}) && (curr_eval_mode() == EvalMode::FullEval || should_eval_for_lazy_eval(info.field_insts))) {
-        TypeRef ut = ResultValueOpt(union_decl_inst).value().type_val();
+    if(result_context().should_eval_for_lazy_eval({union_decl_inst}) && (curr_eval_mode() == EvalMode::FullEval || result_context().should_eval_for_lazy_eval(info.field_insts))) {
+        TypeRef ut = result_context().result_value_opt(union_decl_inst).value().type_val();
         ScopeRef union_scope = ut->union_info.union_scope;
 
         // 字段符号已由 FinishUnion 填充 → 跳过（重入/缓存命中）
@@ -2707,7 +2573,7 @@ AnalyzeResult Interpreter::analyze_FinishUnion(const CIRFinishUnionInfo& info, C
                 auto field_inst = it;
                 auto& field_info = pkg->inst(field_inst).info<CIROperator::StructField>();
 
-                const auto field_type_val = ResultValueOpt(field_info.type_block_inst).value_or(make_value());
+                const auto field_type_val = result_context().result_value_opt(field_info.type_block_inst).value_or(make_value());
                 if(!field_type_val) {
                     return {};
                 }
@@ -2729,7 +2595,7 @@ AnalyzeResult Interpreter::analyze_FinishUnion(const CIRFinishUnionInfo& info, C
             }
         }
 
-        return make_result({{pc_ref, ResultDesc::make_type_only(type_type())}, {pc_ref, ResultDesc::make_value(ResultValueOpt(union_decl_inst).value())}});
+        return make_result({{pc_ref, ResultDesc::make_type_only(type_type())}, {pc_ref, ResultDesc::make_value(result_context().result_value_opt(union_decl_inst).value())}});
     }
 
     return make_result({{pc_ref, ResultDesc::make_type_only(type_type())}});
@@ -2745,40 +2611,40 @@ AnalyzeResult Interpreter::analyze_GetOrInitStruct(const CIRGetOrInitStructInfo&
         info.symbol->state = SymbolState::Solved;
     }
 
-    if(!has_result_type(pc_ref)) {
+    if(!result_context().has_result_type(pc_ref)) {
         // TODO: type_type(undefined_type())得换成更规范的表示
         return make_result({{pc_ref, ResultDesc::make_type_only(type_type())}, {pc_ref, ResultDesc::make_value(res)}});
     }
     return make_result({{pc_ref, ResultDesc::make_value(res)}});
 }
 
-// handler: BlockRef（进入子 Block 分析；pc 由 new_analyze_flow/recover 自管，dispatch 末尾 advance 越过）
+// handler: BlockRef（进入子 Block 分析，dispatch 末尾 advance 越过）
 AnalyzeResult Interpreter::analyze_BlockRef(const CIRBlockRefInfo& info, CIRInstructionRef pc_ref, const AnalyzeParams& params) {
     CIRBlockRef blk = inst(pc_ref).info<CIROperator::BlockRef>().block_ref;
-    if(pkg->block(blk).is_loop) {
-        analyze_loop(blk, pc_ref);   // 循环不需要 force_eval_mode
-    } else {
-        // 副作用：进入子 Block 分析（内部 new_analyze_flow 压栈，可能 push FullEval for immediate_eval）
-        analyze_block(blk, pc_ref, params.block_eval_mode);
-    }
     // BlockRef 的结果 = 它指向的块自己的结果（块内 Break 打裸块句柄 {blk,-1}）；回填给消费方
     auto blk_key = CIRInstructionRef(blk, pkg);
 
-    if(has_error(blk_key)) {
+    if(pkg->block(blk).is_loop) {
+        analyze_loop(blk);
+    } else {
+        analyze_block(blk, params.block_eval_mode);
+    }
+
+    if(result_context().has_error(blk_key)) {
         return make_result(pc_ref, ResultDesc::make_error());
     }
 
-    auto val_opt = ResultValueOpt(blk_key);
+    auto val_opt = result_context().result_value_opt(blk_key);
     if(val_opt.has_value()) {
-        return make_result(pc_ref, ResultDesc::make_value(ResultTypeOpt(blk_key).value(), val_opt.value()));
+        return make_result(pc_ref, ResultDesc::make_value(result_context().result_type_opt(blk_key).value(), val_opt.value()));
     }
-    if(has_result_type(blk_key)) {
-        return make_result(pc_ref, ResultDesc::make_type_only(ResultTypeOpt(blk_key).value()));
+    if(result_context().has_result_type(blk_key)) {
+        return make_result(pc_ref, ResultDesc::make_type_only(result_context().result_type_opt(blk_key).value()));
     }
     return {};
 }
 
-// handler: CondBr（进入分支 Block 分析；pc 由 new_analyze_flow/recover 自管）
+// handler: CondBr（进入分支 Block 分析）
 AnalyzeResult Interpreter::analyze_CondBr(const CIRCondBrInfo& info, CIRInstructionRef pc_ref, const AnalyzeParams& params) {
     ASSERT(inst(pc_ref).op == CIROperator::CondBr);
 
@@ -2793,21 +2659,21 @@ AnalyzeResult Interpreter::analyze_CondBr(const CIRCondBrInfo& info, CIRInstruct
     // 本指令之后（同块靠后），线性扫描到这时还没分析。按需进入求值，
     // 否则 ResultType 会断言（正确行为见无短路的 `if F() == false`：那时
     // 条件是同块靠前的 Binary，已就绪，能正常报"操作数类型不同"）。
-    if(!has_result_type(cond_inst)) {
+    if(!result_context().has_result_type(cond_inst)) {
         analyze_instruction_at(cond_inst);
     }
-    if(!has_result_type(cond_inst)) {
+    if(!result_context().has_result_type(cond_inst)) {
         return {};
     }
 
-    TypeRef cond_type = ResultTypeOpt(cond_inst).value();
+    TypeRef cond_type = result_context().result_type_opt(cond_inst).value();
     if(cond_type != easy_type(Type_bool)) {
         return make_result(pc_ref, inst_error(pc_ref, "if 语句的条件表达式必须是布尔类型，实际类型 '{}'", cond_type->name()));
     }
 
     if(curr_eval_mode() == EvalMode::FullEval) {
         // 执行模式：只分析选中的分支（另一分支 codegen 仍需要，交由 OnlyType 路径补齐）
-        const auto cond_val = ResultValueOpt(cond_inst).value_or(make_value());
+        const auto cond_val = result_context().result_value_opt(cond_inst).value_or(make_value());
         if(!cond_val) {
             return make_result(pc_ref, inst_error(pc_ref, "if 条件在编译期求值时没有值"));
         }
@@ -2815,22 +2681,22 @@ AnalyzeResult Interpreter::analyze_CondBr(const CIRCondBrInfo& info, CIRInstruct
 
         CIRBlockRef chosen_blk = cond ? true_blk : false_blk;
         if(chosen_blk != INVALID_BLOCK) {
-            analyze_block(chosen_blk, pc_ref, params.block_eval_mode);
+            analyze_block(chosen_blk, params.block_eval_mode);
         }
     } else {
         // 类型模式：短路 &&/||（is_short_circuit）且 cond 已知时，只分析活分支——
         // 死分支（右操作数）整体跳过：常量错误不报，也不产出任何结果
         // （codegen 端同样跳过该分支，见 CondBr 生成逻辑）。
         // cond 未知（左操作数为运行时值）时两分支都分析，照常求值定型。
-        if(if_info.is_short_circuit && has_result_val(cond_inst)) {
-            CIRBlockRef live_blk = ResultValueOpt(cond_inst).value().bool_val() ? true_blk : false_blk;
+        if(if_info.is_short_circuit && result_context().has_result_val(cond_inst)) {
+            CIRBlockRef live_blk = result_context().result_value_opt(cond_inst).value().bool_val() ? true_blk : false_blk;
             if(live_blk != INVALID_BLOCK) {
-                analyze_block(live_blk, pc_ref, EvalMode::TypeOnly);
+                analyze_block(live_blk, EvalMode::TypeOnly);
             }
         } else {
-            analyze_block(true_blk, pc_ref, EvalMode::TypeOnly);
+            analyze_block(true_blk, EvalMode::TypeOnly);
             if(false_blk != INVALID_BLOCK) {
-                analyze_block(false_blk, pc_ref, EvalMode::TypeOnly);
+                analyze_block(false_blk, EvalMode::TypeOnly);
             }
         }
     }
@@ -2841,18 +2707,18 @@ AnalyzeResult Interpreter::analyze_CondBr(const CIRCondBrInfo& info, CIRInstruct
 // handler: IfExpr（if 表达式；两臂是两个 Block，结果由臂的 Break 递送到本指令所在的块）
 AnalyzeResult Interpreter::analyze_IfExpr(const CIRIfExprInfo& info, CIRInstructionRef pc_ref, const AnalyzeParams& params) {
     // 已算出值则不重复分析（块迭代可能二次进入）
-    if(has_result_val_in_curr_instance_and_pkg(pc_ref)) {
+    if(result_context().has_result_val_in_curr_instance_and_pkg(pc_ref)) {
         return {};
     }
 
     auto cond_inst = info.condition_inst;
 
-    if(!has_result_type(cond_inst)) {
+    if(!result_context().has_result_type(cond_inst)) {
         return make_result(pc_ref, inst_error(pc_ref, "Compiler bug: IfExpr cond result_type not ready"));
     }
 
 
-    TypeRef cond_type = ResultTypeOpt(cond_inst).value();
+    TypeRef cond_type = result_context().result_type_opt(cond_inst).value();
 
     // 1. check cond
     {
@@ -2861,19 +2727,17 @@ AnalyzeResult Interpreter::analyze_IfExpr(const CIRIfExprInfo& info, CIRInstruct
         }
     }
 
-    if(curr_eval_mode() == EvalMode::FullEval && !has_result_val(cond_inst)) {
+    if(curr_eval_mode() == EvalMode::FullEval && !result_context().has_result_val(cond_inst)) {
         return make_result(pc_ref, inst_error(pc_ref, "can't eval it in comptime"));
     }
 
     ASSERT(info.true_block != INVALID_BLOCK && info.false_block != INVALID_BLOCK);
 
     // 条件在编译期已知: 只分析活分支, 死分支忽略
-    if(has_result_val(cond_inst)) {
-        CIRBlockRef live_blk = ResultValueOpt(cond_inst).value().bool_val() ? info.true_block : info.false_block;
-        
-        if(!analyze_block(live_blk, pc_ref)) {
-            return make_result(pc_ref, ResultDesc::make_error());
-        }
+    if(result_context().has_result_val(cond_inst)) {
+        CIRBlockRef live_blk = result_context().result_value_opt(cond_inst).value().bool_val() ? info.true_block : info.false_block;
+
+        analyze_block(live_blk);
 
         // 结果编译期确定：活臂块的结果整体搬到自身，残留 untyped 交下游 determine_type_of 收敛
         // （有外层类型转外层，无则默认）。IfExpr 自身恒为编译期常量，后端折叠不读活臂块。
@@ -2882,17 +2746,14 @@ AnalyzeResult Interpreter::analyze_IfExpr(const CIRIfExprInfo& info, CIRInstruct
     }
 
     // 条件运行时未知：两臂都分析，类型统一
-    const auto then_ok = analyze_block(info.true_block, pc_ref);
-    const auto else_ok = analyze_block(info.false_block, pc_ref);
-    if(!then_ok || !else_ok) {
-        return make_result(pc_ref, ResultDesc::make_error());
-    }
+    analyze_block(info.true_block);
+    analyze_block(info.false_block);
 
     const auto true_blk_as_inst = CIRInstructionRef(info.true_block, pkg);
     const auto false_blk_as_inst = CIRInstructionRef(info.false_block, pkg);
 
-    const auto then_type = ResultTypeOpt(true_blk_as_inst).value();
-    const auto else_type = ResultTypeOpt(false_blk_as_inst).value();
+    const auto then_type = result_context().result_type_opt(true_blk_as_inst).value();
+    const auto else_type = result_context().result_type_opt(false_blk_as_inst).value();
 
     AnalyzeResult r;
     TypeRef result_type = nullptr;
@@ -2923,7 +2784,7 @@ AnalyzeResult Interpreter::analyze_IfExpr(const CIRIfExprInfo& info, CIRInstruct
     return r;
 }
 
-// handler: FunctionDecl（写自身函数类型值；body 跳转用 next_pc 表达）
+// handler: FunctionDecl（写自身函数类型值）
 AnalyzeResult Interpreter::analyze_FunctionDecl(const CIRFunctionDeclInfo& info, CIRInstructionRef pc_ref, const AnalyzeParams& params) {
     auto& func = inst(pc_ref).info<CIROperator::FunctionDecl>();
 
@@ -2937,7 +2798,7 @@ AnalyzeResult Interpreter::analyze_FunctionDecl(const CIRFunctionDeclInfo& info,
     // 用静态标记会第二次早退, 真签名永远算不出来。
     const bool has_unresolved_type_var = [&]() {
         for(auto type_var_inst : func.generic_param_type_var_insts) {
-            if(!has_result_val(type_var_inst)) {
+            if(!result_context().has_result_val(type_var_inst)) {
                 return true;
             }
         }
@@ -2963,7 +2824,7 @@ AnalyzeResult Interpreter::analyze_FunctionDecl(const CIRFunctionDeclInfo& info,
     }
 
     if(func.sig_blk != INVALID_BLOCK) {
-        analyze_block(func.sig_blk, std::nullopt);
+        analyze_block(func.sig_blk);
     }
 
     // 解析参数类型
@@ -2971,7 +2832,7 @@ AnalyzeResult Interpreter::analyze_FunctionDecl(const CIRFunctionDeclInfo& info,
 
     FOR(func.arg_type_insts) {
         if(it != INVALID_INST) {
-            const auto arg_type_val = ResultValueOpt(it).value_or(make_value());
+            const auto arg_type_val = result_context().result_value_opt(it).value_or(make_value());
             if(!arg_type_val) {
                 return {};
             }
@@ -2987,7 +2848,7 @@ AnalyzeResult Interpreter::analyze_FunctionDecl(const CIRFunctionDeclInfo& info,
 
     FOR(func.arg_decl_insts) {
         if(!func.is_comptime && func.arg_type_insts[it_index] != INVALID_INST) {
-            const auto arg_type_val = ResultValueOpt(func.arg_type_insts[it_index]).value_or(make_value());
+            const auto arg_type_val = result_context().result_value_opt(func.arg_type_insts[it_index]).value_or(make_value());
             if(!arg_type_val) {
                 return {};
             }
@@ -3000,14 +2861,14 @@ AnalyzeResult Interpreter::analyze_FunctionDecl(const CIRFunctionDeclInfo& info,
 
     TypeRef return_type = undefined_type();
     if(func.return_type_inst != INVALID_INST) {
-        if(has_result_val(func.return_type_inst)) {
+        if(result_context().has_result_val(func.return_type_inst)) {
             // 纯编译期函数返回的是类型/值本身，不受存储布局限制；void 只有返回类型位置合法，跳过检查
-            if(!is_pure_comptime_func(func, result_context()) && ResultValueOpt(func.return_type_inst).value().type_val()->kind != Type_void) {
-                if(auto e = check_var_type(temp_allocator(), ResultValueOpt(func.return_type_inst).value())) {
+            if(!is_pure_comptime_func(func, result_context()) && result_context().result_value_opt(func.return_type_inst).value().type_val()->kind != Type_void) {
+                if(auto e = check_var_type(temp_allocator(), result_context().result_value_opt(func.return_type_inst).value())) {
                     return make_result(pc_ref, inst_error(pc_ref, "函数返回 {}", e.value()));
                 }
             }
-            return_type = ResultValueOpt(func.return_type_inst).value().type_val();
+            return_type = result_context().result_value_opt(func.return_type_inst).value().type_val();
         }
     }
 
@@ -3071,7 +2932,7 @@ AnalyzeResult Interpreter::analyze_FunctionDecl(const CIRFunctionDeclInfo& info,
         } else {
             // 普通运行时函数：TypeOnly body — 外层 const 块可能是 FullEval，需强制 TypeOnly 隔离
             // body_inst 是裸块句柄 {blk,-1}，显式进块分析（不经父块线性扫描的 BlockRef 指令）
-            analyze_block(func.body_inst.block_ref, func.body_inst, EvalMode::TypeOnly);
+            analyze_block(func.body_inst.block_ref, EvalMode::TypeOnly);
         }
     }
 
@@ -3084,12 +2945,12 @@ AnalyzeResult Interpreter::analyze_FunctionDecl(const CIRFunctionDeclInfo& info,
 AnalyzeResult Interpreter::analyze_InstantiateFunc(const CIRInstantiateFuncInfo& info, CIRInstructionRef pc_ref, const AnalyzeParams& params) {
     CIRInstructionRef called_inst = info.called_thing;
 
-    if(!has_result_val(called_inst)) {
+    if(!result_context().has_result_val(called_inst)) {
         return {};
     }
 
     // 只处理未解析的 $T 模板；其余（普通函数、运行期函数指针）原样不动
-    const Value called_val = ResultValueOpt(called_inst).value();
+    const Value called_val = result_context().result_value_opt(called_inst).value();
     if(!called_val.is_unresolved_func_val()) {
         return {};
     }
@@ -3124,7 +2985,7 @@ AnalyzeResult Interpreter::analyze_InstantiateFunc(const CIRInstantiateFuncInfo&
         const isize decl_arg_index = it;
         const CIRInstructionRef decl_arg_inst = info.arg_insts[decl_arg_index];
 
-        if(!has_result_type(decl_arg_inst)) {
+        if(!result_context().has_result_type(decl_arg_inst)) {
             return {};
         }
 
@@ -3140,7 +3001,6 @@ AnalyzeResult Interpreter::analyze_InstantiateFunc(const CIRInstantiateFuncInfo&
     Interpreter callee_interp(xp_heap_allocator(), fv.func_key.inst_ref.pkg->package_ref,
                               EvalInstance::make(fv.func_key.inst_ref.pkg, generic_func.slot_count, permanent_allocator())
     );
-    callee_interp.eval_mode_stack.push_back(curr_eval_mode());   // 接续调用点的求值模式
 
     // $T 实例化: 用类型实参开一个独立 CIRResultInstance, 把类型变量的值填进去,
     // 然后重跑签名块 + FunctionDecl —— 签名怎么算、body 怎么分析全部复用现成路径。
@@ -3180,13 +3040,13 @@ AnalyzeResult Interpreter::analyze_InstantiateFunc(const CIRInstantiateFuncInfo&
         callee_interp.result_context().result_of(it).set_val(tv);
     }
 
-    callee_interp.analyze_instruction_at(func_decl_pc);
+    callee_interp.analyze_instruction_at(func_decl_pc, curr_eval_mode());
 
-    if(!callee_interp.has_result_val(func_decl_pc)) {
+    if(!callee_interp.result_context().has_result_val(func_decl_pc)) {
         return make_result(called_inst, inst_error(pc_ref, "泛型函数实例化失败：签名无法确定"));
     }
 
-    const auto instantiated = callee_interp.ResultValueOpt(func_decl_pc).value();
+    const auto instantiated = callee_interp.result_context().result_value_opt(func_decl_pc).value();
     r.writes.push_back({called_inst, ResultDesc::make_value(instantiated)});
     return r;
 }
@@ -3198,7 +3058,7 @@ AnalyzeResult Interpreter::analyze_Call(const CIRCallInfo& info, CIRInstructionR
     auto& call_info = inst(pc_ref).info<CIROperator::Call>();
     CIRInstructionRef called_inst = call_info.called_thing;
 
-    TypeRef called_type = ResultTypeOpt(called_inst).value_or(INVALID_TYPE);
+    TypeRef called_type = result_context().result_type_opt(called_inst).value_or(INVALID_TYPE);
     if(!called_type) {
         return {};
     }
@@ -3242,8 +3102,8 @@ AnalyzeResult Interpreter::analyze_Call(const CIRCallInfo& info, CIRInstructionR
     bool force_eval = false;
 
     // 如果调用的是纯编译期函数, 则强制 FullEval
-    if(has_result_val(called_inst)) {
-        Value called_val = ResultValueOpt(called_inst).value();
+    if(result_context().has_result_val(called_inst)) {
+        Value called_val = result_context().result_value_opt(called_inst).value();
         auto fv = called_val.func_val();
         auto func_info = fv.func_key.inst().info<CIROperator::FunctionDecl>();
 
@@ -3262,23 +3122,21 @@ AnalyzeResult Interpreter::analyze_Call(const CIRCallInfo& info, CIRInstructionR
             pc_ref, called_inst);
     }
 
+    const EvalMode saved_mode = frames.back().mode;
     if(force_eval) {
-        // 副作用：压入 FullEval（纯编译期函数调用强制求值）
-        eval_mode_stack.push_back(EvalMode::FullEval);
+        // 纯编译期函数调用强制求值
+        frames.back().mode = EvalMode::FullEval;
     }
 
     defer(
-        // 副作用：恢复 eval mode
-        if(force_eval) {
-            eval_mode_stack.pop_back();
-        }
+        frames.back().mode = saved_mode;
     );
 
     // 编译期执行
     if(curr_eval_mode() == EvalMode::FullEval) {
-        ASSERT(has_result_val(called_inst));
+        ASSERT(result_context().has_result_val(called_inst));
 
-        const auto called_val = ResultValueOpt(called_inst).value();
+        const auto called_val = result_context().result_value_opt(called_inst).value();
         const auto fv = called_val.func_val();
         const CIRPackageRef callee_pkg_ref = fv.func_key.inst_ref.pkg;
         CIRPackage &callee_pkg = *callee_pkg_ref;
@@ -3286,7 +3144,7 @@ AnalyzeResult Interpreter::analyze_Call(const CIRCallInfo& info, CIRInstructionR
         const auto func_decl_pc = fv.func_key.inst_ref;
         const auto& func = callee_pkg.inst(func_decl_pc).info<CIROperator::FunctionDecl>();
 
-        if(!has_result_val(call_info.arg_insts)) {
+        if(!result_context().has_result_val(call_info.arg_insts)) {
             r.writes.push_back({pc_ref, inst_error(pc_ref, "编译期无法调用实参不是常量的函数")});
             return r;
         }
@@ -3343,12 +3201,11 @@ AnalyzeResult Interpreter::analyze_Call(const CIRCallInfo& info, CIRInstructionR
         eval_inst.ctx.enter_call(cache_key, lexical_parent);
 
         Interpreter callee_interp(xp_heap_allocator(), callee_pkg.package_ref, std::move(eval_inst));
-        callee_interp.eval_mode_stack.push_back(curr_eval_mode());   // 接续调用点的求值模式
 
         FOR_0_TO(func.arg_decl_insts.count) {
             // 实参在调用侧取好，槽在 callee 侧分配
-            const auto arg_type = ResultTypeOpt(call_info.arg_insts[it]).value();
-            const auto arg_val = ResultValueOpt(call_info.arg_insts[it]).value();
+            const auto arg_type = result_context().result_type_opt(call_info.arg_insts[it]).value();
+            const auto arg_val = result_context().result_value_opt(call_info.arg_insts[it]).value();
 
             const auto slot = context()->static_values.alloc_value(arg_type);
             *slot = Value::zero(arg_type, permanent_allocator());
@@ -3357,14 +3214,14 @@ AnalyzeResult Interpreter::analyze_Call(const CIRCallInfo& info, CIRInstructionR
             callee_interp.eval_instance.var_ptrs[it] = Pointer::make_slot(slot);
         }
 
-        callee_interp.analyze_block(func.body_inst.block_ref, func.body_inst);
+        callee_interp.analyze_block(func.body_inst.block_ref, curr_eval_mode());
 
-        const bool body_has_error = callee_interp.has_error(func.body_inst);
-        const bool has_return = callee_interp.has_result_val(func.body_inst);
+        const bool body_has_error = callee_interp.result_context().has_error(func.body_inst);
+        const bool has_return = callee_interp.result_context().has_result_val(func.body_inst);
 
         Value return_val = {};
         if(has_return) {
-            return_val = clone_value(callee_interp.ResultValueOpt(func.body_inst).value(), permanent_allocator());
+            return_val = clone_value(callee_interp.result_context().result_value_opt(func.body_inst).value(), permanent_allocator());
             callee_result_instance->result_of(func.body_inst).set_val(return_val);
         }
 
@@ -3448,8 +3305,8 @@ AnalyzeResult Interpreter::analyze_IdentRef(const CIRIdentRefInfo& info, CIRInst
                 return make_result(pc_ref, ResultDesc::make_value(r.actual_val().type, r.actual_val(), CIRValueKind::LValue));
             }
         }
-    } else if(sym->is_const_decl_and_func() && has_result_val(sym->val_as_inst_key().inst_ref)) {
-        Value const_val = ResultValueOpt(sym->val_as_inst_key().inst_ref).value();
+    } else if(sym->is_const_decl_and_func() && result_context().has_result_val(sym->val_as_inst_key().inst_ref)) {
+        Value const_val = result_context().result_value_opt(sym->val_as_inst_key().inst_ref).value();
         return make_result(pc_ref, ResultDesc::make_value(const_val.type, const_val, CIRValueKind::LValue));
     }
 
@@ -3461,7 +3318,7 @@ AnalyzeResult Interpreter::analyze_IdentRef(const CIRIdentRefInfo& info, CIRInst
 
 // handler: IdentVal（写自身 type/value）
 AnalyzeResult Interpreter::analyze_IdentVal(const CIRIdentValInfo& info, CIRInstructionRef pc_ref, const AnalyzeParams& params) {
-    if(has_result_val_in_curr_instance_and_pkg(pc_ref)) {
+    if(result_context().has_result_val_in_curr_instance_and_pkg(pc_ref)) {
         return {};
     }
 
@@ -3497,7 +3354,7 @@ AnalyzeResult Interpreter::analyze_IdentVal(const CIRIdentValInfo& info, CIRInst
 
 
 AnalyzeResult Interpreter::analyze_ImportPackage(const CIRImportPackageInfo& info, CIRInstructionRef pc_ref, const AnalyzeParams& params) {
-    if(has_result_val_in_curr_instance_and_pkg(pc_ref)) {
+    if(result_context().has_result_val_in_curr_instance_and_pkg(pc_ref)) {
         return {};
     }
 
@@ -3519,14 +3376,14 @@ AnalyzeResult Interpreter::analyze_ImportPackage(const CIRImportPackageInfo& inf
 
 // handler: PublishReturnValue（提前登记返回值到目标块, 供递归调用命中）
 AnalyzeResult Interpreter::analyze_PublishReturnValue(const CIRPublishReturnValueInfo& info, CIRInstructionRef pc_ref, const AnalyzeParams& params) {
-    if(!has_result_val(info.value_inst)) {
+    if(!result_context().has_result_val(info.value_inst)) {
         return {};
     }
 
     // TODO: 抽象泄漏
     auto& slot = result_context().result_of(info.target_block);
     if(slot.state == CIRResultState::NothingYet || slot.state == CIRResultState::OnlyType) {
-        slot.set_val_in_progress(ResultValueOpt(info.value_inst).value());
+        slot.set_val_in_progress(result_context().result_value_opt(info.value_inst).value());
     }
 
     return {};
@@ -3542,7 +3399,7 @@ bool Interpreter::analyze_symbol_of_package(SymbolInfoRef sym) {
         }
 
         // 符号尚未绑定指令（其 CIR 未建/未分析）：无 CIR 可跑，放行走调用点的
-        // "无可用结果"检查报错（返回 false 会被译成"循环依赖"，不准确）
+        // "无可用结果"检查报错
         if(sym->value_store_type == ValueStoreType::Nothing) {
             return true;
         }
@@ -3552,28 +3409,27 @@ bool Interpreter::analyze_symbol_of_package(SymbolInfoRef sym) {
             Interpreter sub(xp_heap_allocator(), sym->inst_key.inst_ref.pkg->package_ref,
                             EvalInstance::make(sym->inst_key.inst_ref.pkg, 0, permanent_allocator())
             );
-            sub.eval_mode_stack.push_back(curr_eval_mode());   // 接续调用点的求值模式
+            sub.analyze_symbol_of_package(sym);
 
-            return sub.analyze_symbol_of_package(sym);
+            return sym->state != SymbolState::Solving;
         }
 
-        // TODO: 抽象泄露
-        // 临时把当前实例上下文切到本包全局上下文，结果落全局，不污染触发实例
-        CIRResultContext saved_ctx = eval_instance.ctx;
-        eval_instance.ctx = CIRResultContext::create(pkg);
-        defer(eval_instance.ctx = saved_ctx);
-
-        new_analyze_flow(sym->val_as_inst_key().inst_ref);
-        defer(recover_analyze_flow());
-
-        analyze_instruction();
+        // 同包：压一个带包全局上下文的单指令帧并当场跑完，结果落全局，不污染触发实例
+        const auto sym_inst = sym->val_as_inst_key().inst_ref;
+        BlockFrame frame = {
+            .blk = sym_inst.block_ref,
+            .pc = sym_inst,
+            .end = sym_inst.inst_index + 1,
+            .mode = curr_eval_mode(),
+            .ctx_override = CIRResultContext::create(pkg),
+            .mark_done = false,
+        };
+        const isize depth = frames.count;
+        frames.push_back(frame);
+        run_until(depth);
     } else if(sym->state == SymbolState::Solving) {
-
-        // TODO: 隐式约定
-        // NOTE: 表示循环依赖，返回 false 让上层报错
+        // 循环依赖，让上层报错
         return false;
-    } else if(sym->state == SymbolState::Error) {
-        return true;
     }
 
     return true;

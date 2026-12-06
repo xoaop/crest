@@ -15,6 +15,7 @@
 #include "cir_inst.hpp"
 #include "cir_package_ref.hpp"
 #include "cir_result_instance.hpp"
+#include "cir_result_context.hpp"
 
 struct Package;
 
@@ -92,41 +93,5 @@ struct CIRPackage {
 CIRPackage make_cir_package(xpAllocator allocator);
 
 
-struct CIRResultContext;
-
 bool is_pure_comptime_func(const CIRFunctionDeclInfo& func, const CIRResultContext& ctx);
 void dump_cir_package(CIRPackage *file);
-
-
-
-
-
-struct CIRResultContext {
-    static CIRResultContext create(CIRPackageRef pkg);
-
-    CIRPackageRef pkg() const { return _pkg; }
-    void set_pkg(CIRPackageRef new_pkg) { _pkg = new_pkg; }
-
-    void enter_call(FuncCallKey key, CIRResultInstanceRef parent);
-    void enter_call_instance(CIRResultInstanceRef instance);
-
-    void exit_call();
-    bool in_call() const { 
-        return _call_instance != CIRResultInstanceRef::INVALID_REF;
-    }
-
-    CIRResultInstanceRef call_instance() const { 
-        return _call_instance; 
-    }
-
-    const FuncCallKey &call_key() const;
-
-    CIRInstResult &result_of(CIRInstructionRef ref) const;
-    const CIRInstResult *result_ptr_of(CIRInstructionRef ref) const;
-    const CIRInstResult *result_ptr_in_curr_instance_and_pkg(CIRInstructionRef ref) const;
-
-private:
-    CIRPackageRef _pkg = CIRPackageRef::INVALID_REF;
-    CIRResultInstanceRef _call_instance;
-    std::optional<FuncCallKey> _call_key;
-};

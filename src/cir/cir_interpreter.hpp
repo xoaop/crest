@@ -112,7 +112,6 @@ struct ResultWrite {
 
 struct AnalyzeResult {
     Array<ResultWrite> writes;
-    std::optional<CIRInstructionRef> next_pc = std::nullopt;
 
     AnalyzeResult();
     AnalyzeResult(ResultDesc result, CIRInstructionRef ref);
@@ -134,6 +133,18 @@ enum class EvalMode {
 
 struct AnalyzeParams {
     std::optional<EvalMode> block_eval_mode = std::nullopt;
+};
+
+
+// 块分析状态：pc 是当前指令位置，end 是扫描上界，mode 是求值模式
+struct BlockFrame {
+    CIRBlockRef blk;
+    CIRInstructionRef pc;
+    isize end;
+    EvalMode mode;
+    std::optional<CIRResultContext> ctx_override;   // 包全局上下文切换（按需符号分析）
+    bool mark_done;   // 跑完时给块补 void 标记；按需求值单条指令的帧为 false
+    bool done = false;   // 块执行结束（Break 置位）
 };
 
 
@@ -172,14 +183,16 @@ struct Interpreter {
 
     void collect_lcir_globals();
 
+    void run();   // 顶层的唯一执行循环：处理帧栈直到空
+    void run_until(isize depth);   // 执行到帧栈回落到 depth
+
     bool analyze_instruction(std::optional<CIROperator> expected_op = std::nullopt, AnalyzeParams params = {});
-    bool analyze_instruction_at(CIRInstructionRef at_ref);
+    bool analyze_instruction_at(CIRInstructionRef at_ref, std::optional<EvalMode> mode = std::nullopt);   // 压单指令帧并当场跑完
 
 
-    bool analyze_block(CIRBlockRef blk, std::optional<CIRInstructionRef> target, std::optional<EvalMode> force_eval_mode = std::nullopt);  // 进入块 blk 分析；target = 块的 handle（结果位置，可选：无结果位置的块传 nullopt）
-    void analyze_loop(CIRBlockRef blk, std::optional<CIRInstructionRef> target);   // 循环块分析（完全独立）：入口 + 迭代 + 编译时检查 + 恢复
-    bool analyze_block_insts(CIRBlockRef blk, std::optional<CIRInstructionRef> target);   // 迭代分析块内指令（普通块与循环块共用），直到块结果已定（有 target）或到块末尾
-    bool analyze_symbol_of_package(SymbolInfoRef sym_ref);
+    void analyze_block(CIRBlockRef blk, std::optional<EvalMode> force_eval_mode = std::nullopt);   // 压块帧并当场跑完
+    void analyze_loop(CIRBlockRef blk);
+    bool analyze_symbol_of_package(SymbolInfoRef sym_ref);   // true=可读结果，false=循环依赖
 
     // 各内建 hook 的独立处理
     AnalyzeResult hook_typeof(const CIRHookInfo& info, CIRInstructionRef pc_ref);
@@ -189,37 +202,9 @@ struct Interpreter {
 
     Value eval_GetOrInitStruct(CIRInstructionRef ref);
 
-    CIRResultState result_state(CIRInstructionRef ref);
-    void set_result_state(CIRInstructionRef ref, CIRResultState state);
-    
-    std::optional<TypeRef> ResultTypeOpt(CIRInstructionRef ref);
-    std::optional<Value> ResultValueOpt(CIRInstructionRef ref);
-
-    void Set_ResultType(CIRInstructionRef ref, TypeRef type);
-    void Set_ResultValue(CIRInstructionRef ref, Value val);
-    void Set_ResultTypeAndValue(CIRInstructionRef ref, Value val);
-    
-    bool has_result_val(CIRInstructionRef ref);
-    bool has_result_val_in_curr_instance_and_pkg(CIRInstructionRef ref);   // 只问本实例算过没有（不穿实例链）
-    bool has_result_val(std::initializer_list<CIRInstructionRef> refs);
-    bool has_result_val(const Array<CIRInstructionRef>& refs);
-    bool has_result_type(CIRInstructionRef ref);
-
-    bool has_error(CIRInstructionRef ref);
-    bool has_error(std::initializer_list<CIRInstructionRef> refs);
     void Set_ResultError(CIRInstructionRef ref);
     bool propagate_error(std::initializer_list<CIRInstructionRef> refs);
     bool propagate_error(Array<CIRInstructionRef>& refs);
-
-
-
-    bool should_eval_for_lazy_eval(std::initializer_list<CIRInstructionRef> refs);
-    bool should_eval_for_lazy_eval(const Array<CIRInstructionRef>& refs);
-    bool is_lvalue(CIRInstructionRef ref);
-    void set_lvalue(CIRInstructionRef ref);
-
-    void new_analyze_flow(CIRInstructionRef new_pc);
-    void recover_analyze_flow();
 
     EvalMode curr_eval_mode() const;
 
@@ -229,18 +214,12 @@ struct Interpreter {
 
     CIRResultContext result_context() const;
 
-    // void push_eval_instance(EvalInstance inst);   // 当前帧换新的
-    // void push_comptime_frame(EvalInstance inst, FuncCallKey cache_key);   // 开一帧编译期调用帧
-    // void pop_eval_instance();
-
-    CIRInstructionRef& curr_inst_ref();   // 当前指令位置 = inst_stack 栈顶
     EvalInstance* curr_instance();   // 当前调用帧；在根（没进调用）时 nullptr
-
 
     void apply_result(CIRInstructionRef target, const ResultDesc& result);
 
     // 批量落结果（含函数值可达性捕获），与 dispatch 应用 writes 的语义一致
-    void apply_writes(const Array<ResultWrite>& writes);
+    void apply_result(const AnalyzeResult& result);
 
     void capture_lcir_function(CIRInstResultRef fk);   // 把被引用的函数值登记进 lcir 工作表
 
@@ -264,9 +243,5 @@ public:
     // 本 interp 的求值实例
     EvalInstance eval_instance;
 
-    Array<CIRInstructionRef> inst_stack;  // 指令位置栈（块入口/跳转时压入保存，恢复时弹出）
-    Array<EvalMode> eval_mode_stack;
-
-    // 闲置：ValueMemory 体系的字节级栈内存
-    // ValueMemory stack_mem;
+    Array<BlockFrame> frames;
 };

@@ -191,48 +191,6 @@ isize CIRBlock::push_back_inst(CIRInstruction inst) {
 }
 
 
-CIRResultContext CIRResultContext::create(CIRPackageRef pkg) {
-    CIRResultContext ctx;
-    ctx._pkg = pkg;
-    return ctx;
-}
-
-void CIRResultContext::enter_call(FuncCallKey key, CIRResultInstanceRef parent) {
-    _call_key = key;
-    _call_instance = _pkg->get_or_init_result_instance(key, parent);
-}
-
-void CIRResultContext::enter_call_instance(CIRResultInstanceRef instance) {
-    _call_key = std::nullopt;
-    _call_instance = instance;
-}
-
-void CIRResultContext::exit_call() {
-    _call_key = std::nullopt;
-    _call_instance = {};
-}
-
-const FuncCallKey &CIRResultContext::call_key() const {
-    ASSERT(in_call());
-    return _call_key.value();
-}
-
-CIRInstResult &CIRResultContext::result_of(CIRInstructionRef ref) const {
-    if (_call_instance != CIRResultInstanceRef::INVALID_REF) {
-        return _pkg->result_of(ref, _call_instance);
-    }
-    return _pkg->result_of(ref);
-}
-
-const CIRInstResult *CIRResultContext::result_ptr_of(CIRInstructionRef ref) const {
-    return _pkg->find_result(ref, _call_instance);
-}
-
-const CIRInstResult *CIRResultContext::result_ptr_in_curr_instance_and_pkg(CIRInstructionRef ref) const {
-    return _pkg->find_result_in_curr_instance_and_pkg(ref, _call_instance);
-}
-
-
 // ─── is_pure_comptime_func ────────────────────────────────────────
 
 bool is_pure_comptime_func(const CIRFunctionDeclInfo& func, const CIRResultContext& ctx) {
