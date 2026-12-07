@@ -73,7 +73,7 @@ struct CIRBuilder {
     
     static CIRInstructionRef New_Instruction(CIRBuildContext& ctx, CIROperator op, Ast *ast);
     static CIRInstructionRef Alloc_Var(CIRBuildContext& ctx, GlobalStringIndex name, bool is_var_arg, bool no_zero_init, Ast *ast, bool is_param = false);
-    static CIRInstructionRef New_Break(CIRBuildContext& ctx, CIRInstructionRef break_block, CIRInstructionRef break_value_inst, Ast *ast);
+    static CIRInstructionRef New_Break(CIRBuildContext& ctx, CIRInstructionRef break_block, CIRInstructionRef break_value_inst, Ast *ast, bool is_return = false);
     static CIRInstruction& Instruction(CIRBuildContext& ctx, CIRInstructionRef ref);
     
     

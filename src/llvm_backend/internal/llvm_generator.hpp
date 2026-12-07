@@ -33,6 +33,9 @@ struct IRSymbolTable {
 LLVMValueRef look_up_local_vals(IRSymbolTable *ir_syms, SymbolInfoRef symbol_ref);
 LLVMValueRef *add_local_val(IRSymbolTable *ir_syms, SymbolInfoRef symbol_ref, LLVMValueRef val);
 
+// 逻辑字段号 -> LLVM 结构体实际字段号（语言布局可能插入 padding 数组字段）
+unsigned llvm_struct_field_index(LLVMTypeRef struct_type, isize source_index);
+
 
 struct LLVMState {
     LLVMValueRef curr_function;
@@ -77,7 +80,7 @@ struct LLVMGenerator {
     void gen_func_body_walk(CIRInstResultRef key, LLVMValueRef llvm_func);   // 体遍历核心（不含上下文切换/COMDAT）
 
     void gen_ir_inst_call(const CIRCallInfo& info, const CIRInstructionRef call_inst);
-    void gen_ir_inst_break(const CIRBreakInfo& info);
+    void gen_ir_inst_break(const CIRBreakInfo& info, bool is_return);
     void gen_ir_inst(CIRInstructionRef ref);
     void gen_ir_block_in_func_block(CIRInstructionRef blk_ref_inst, bool connect_to_parent = false);
     void gen_ir_loop(LLVMBasicBlockRef last_bb, LLVMBasicBlockRef first_bb, LLVMBasicBlockMapper& blk_mapper, CIRBlockRef parent_blk_ref);   // 循环收尾接线（回边 + break 目标 → 父 merge）

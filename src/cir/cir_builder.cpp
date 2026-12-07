@@ -758,7 +758,7 @@ void CIRBuilder::build_inst_for_return_stmt(CIRBuildContext& ctx, Ast *return_st
     }
 
 
-    New_Break(ctx, ctx.func_body_block, value_inst, return_stmt_ast);
+    New_Break(ctx, ctx.func_body_block, value_inst, return_stmt_ast, /*is_return=*/true);
 }
 
 
@@ -1479,7 +1479,7 @@ CIRInstructionRef CIRBuilder::Alloc_Var(CIRBuildContext& ctx, GlobalStringIndex 
     return vd;
 }
 
-CIRInstructionRef CIRBuilder::New_Break(CIRBuildContext& ctx, CIRInstructionRef break_block, CIRInstructionRef break_value_inst, Ast *ast) {
+CIRInstructionRef CIRBuilder::New_Break(CIRBuildContext& ctx, CIRInstructionRef break_block, CIRInstructionRef break_value_inst, Ast *ast, bool is_return) {
     ASSERT(break_block.is_block());
 
     expand_defered_stmts(ctx, ctx.pkg->block(break_block.block_ref).scope);
@@ -1488,6 +1488,9 @@ CIRInstructionRef CIRBuilder::New_Break(CIRBuildContext& ctx, CIRInstructionRef 
         .break_block = break_block,
         .break_value_inst = break_value_inst,
     });
+    if(is_return) {
+        Instruction(ctx, br).info<CIROperator::Break>().info_for_backend.is_return_break = true;
+    }
     return br;
 }
 

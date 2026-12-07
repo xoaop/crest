@@ -216,6 +216,10 @@ struct CIRBreakInfo {
 
     CIR_REFS(&CIRBreakInfo::break_block, &CIRBreakInfo::break_value_inst)
     CIR_TARGETS(&CIRBreakInfo::break_block)
+    
+    struct InfoForBackend {
+        bool is_return_break : 1;   // 这个 Break 同时是函数出口（目标是函数体块）
+    } info_for_backend;
 };
 
 struct CIRLoadLValToRValInfo {
@@ -563,7 +567,12 @@ struct CIRFormat {
     }
 };
 
-
+// 后端提示只影响代码生成，dump 时给个简写
+template<> struct CIRFormat<CIRBreakInfo::InfoForBackend> {
+    static std::string as_string(const CIRBreakInfo::InfoForBackend& v) {
+        return v.is_return_break ? "return" : "-";
+    }
+};
 
 // ── 值类型 ──────────────────────────────────────────────
 
