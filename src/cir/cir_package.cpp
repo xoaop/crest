@@ -215,7 +215,7 @@ bool is_pure_comptime_func(const CIRFunctionDeclInfo& func, const CIRResultConte
     return false;
 }
 
-#if defined(CREST_DEBUG)
+#ifndef NDEBUG
 
 // 子块字段取值：CIRBlockRef 直接用；裸块句柄（CIRInstructionRef）取它的块号
 static CIRBlockRef child_block_of(CIRBlockRef block) {
@@ -331,7 +331,7 @@ static void dump_cir_block(CIRPackage *pkg, CIRBlockRef block, isize depth) {
 
 
 void dump_cir_package(CIRPackage *pkg) {
-#if defined(CREST_DEBUG)
+#ifndef NDEBUG
     const isize block_count = pkg->blocks.count;
 
     isize total_insts = 0;

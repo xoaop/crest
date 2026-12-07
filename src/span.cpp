@@ -30,7 +30,7 @@ Span merge(Span a, Span b) {
 }
 
 
-#if defined(CREST_DEBUG)
+#ifndef NDEBUG
 void print_span(SourceCode src_code, Span span) {
     auto start = cal_line_column_index_of_byte_pos(src_code, span.start);
     auto end = cal_line_column_index_of_byte_pos(src_code, span.end);
@@ -41,7 +41,7 @@ void print_span(SourceCode src_code, Span span) {
         end.first, end.second
     );
 }
-#endif // CREST_DEBUG
+#endif // NDEBUG
 
 
 

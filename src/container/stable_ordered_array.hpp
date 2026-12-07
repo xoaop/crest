@@ -2,7 +2,7 @@
 
 #include "array.hpp"
 
-#ifdef CREST_DEBUG
+#ifndef NDEBUG
 #include <vector>
 #include <chrono>
 #include <print>
@@ -133,7 +133,7 @@ private:
 // ============================================================
 // 测试（Debug 专用，依赖 <chrono>/<print>）
 // ============================================================
-#ifdef CREST_DEBUG
+#ifndef NDEBUG
 static void test_stable_ordered_array() {
 
     // --- 空 ---
@@ -499,4 +499,4 @@ static void test_stable_ordered_array() {
     }
 }
 
-#endif // CREST_DEBUG
+#endif // NDEBUG

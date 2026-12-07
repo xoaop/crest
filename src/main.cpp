@@ -161,7 +161,7 @@ int main(int argc_raw, char** argv_raw) {
             return 0;
 
         } else if(strcmp(argv[i], "-trace") == 0) {
-#if defined(CREST_DEBUG)
+#ifndef NDEBUG
             g_trace_enabled = true;
 #endif
         } else if(strcmp(argv[i], "-cir_dump") == 0) {

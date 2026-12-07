@@ -240,7 +240,7 @@ void free(SlotMap<T, chunk_size> *m) {
     m->_count = 0;
 }
 
-#ifdef CREST_DEBUG
+#ifndef NDEBUG
 
 #include <print>
 #include <vector>
@@ -570,5 +570,5 @@ static void test_slot_map() {
     }
 }
 
-#endif // CREST_DEBUG
+#endif // NDEBUG
 

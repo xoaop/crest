@@ -6,8 +6,8 @@
 //   print_out/println_out = stdout —— 正常结果（帮助、构建产物路径等）
 //   print_err/println_err = stderr —— 一切诊断（错误/警告）与调试输出
 //
-// 编译期门控（Release 不定义 CREST_DEBUG → 全部编译掉）：
-//   DEBUG_LOG   —— 调试构建总是显示（仅 CREST_DEBUG 门控）
+// 编译期门控（Release 定义 NDEBUG → 全部编译掉）：
+//   DEBUG_LOG   —— 调试构建总是显示（仅 NDEBUG 门控）
 //   DEBUG_TRACE —— 调试构建 + -trace 才显示（另受 g_trace_enabled 门控）
 //   DEBUG_PANIC/ASSERT_MSG/ASSERT —— 调试构建总是生效，失败直接中止
 
@@ -36,7 +36,7 @@ void println_err(std::format_string<Args...> fmt, Args&&... args) {
 }
 
 
-#if defined(CREST_DEBUG)
+#ifndef NDEBUG
     #include <source_location>
     #include <cstdlib>
     #include "stacktrace.hpp"

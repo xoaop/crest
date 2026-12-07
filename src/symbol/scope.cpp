@@ -199,7 +199,7 @@ ScopeRef try_exit_scope(Scope *current) {
 
 
 void print_scope_tree(Scope *scope, int indent) {
-#if defined(CREST_DEBUG)
+#ifndef NDEBUG
     if (!scope) return;
 
     auto print_indent = [](int n) {

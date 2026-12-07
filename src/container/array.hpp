@@ -6,7 +6,7 @@
 #include <utility>
 #include <cstring>
 
-#ifdef CREST_DEBUG
+#ifndef NDEBUG
 #include <vector>
 #include <chrono>
 #include <print>
@@ -422,7 +422,7 @@ struct Slice {
 };
 
 
-#ifdef CREST_DEBUG
+#ifndef NDEBUG
 static void test_array_perf() {
     using namespace std::chrono;
     auto t = [](auto d) { return duration_cast<nanoseconds>(d).count() / 1e6; };

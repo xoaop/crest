@@ -139,7 +139,7 @@ Array<Token> tokenize(SourceCode *src_code) {
         }
     }
 
-    #ifdef CREST_DEBUG
+    #ifndef NDEBUG
     // std::println(stderr, "===== TOKEN LIST START =====");
     // for(isize i = 0; i < t.token_array.count; i++) {
     //     Token *token = &t.token_array[i];

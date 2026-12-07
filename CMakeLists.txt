@@ -60,7 +60,7 @@ target_compile_definitions(crest PRIVATE XOAOP_I128_SUPPORT)
 target_compile_options(crest PRIVATE $<$<CXX_COMPILER_ID:GNU>:-freflection>)
 
 # Debug / Release 区分：
-#   Debug   — 调试符号 + CREST_DEBUG 宏（DEBUG_LOG/ASSERT 等）
+#   Debug   — 调试符号（未定义 NDEBUG，DEBUG_LOG/ASSERT 等生效）
 #   Release — 优化，关调试宏，静态链 GCC 运行时
 if(CMAKE_BUILD_TYPE STREQUAL "Release")
     target_compile_options(crest PRIVATE -O2)
@@ -72,7 +72,7 @@ if(CMAKE_BUILD_TYPE STREQUAL "Release")
     endif()
 else()
     target_compile_options(crest PRIVATE -g)
-    target_compile_definitions(crest PRIVATE CREST_DEBUG XP_HEAP_RECORD_ENABLE)
+    target_compile_definitions(crest PRIVATE XP_HEAP_RECORD_ENABLE)
 endif()
 
 target_link_libraries(crest PRIVATE "${LLVM_C_LIB}")
