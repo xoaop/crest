@@ -1553,7 +1553,7 @@ AnalyzeResult Interpreter::analyze_FieldAccess(const CIRFieldAccessInfo& info, C
             return make_result(pc_ref, inst_error(pc_ref, "包成员 '{}' 不存在", get_global_string(info.field_name)));
         }
 
-        if(!analyze_symbol_of_package(field_sym)) {
+        if(!analyze_symbol_of_package(*this, field_sym)) {
             return make_result(pc_ref, inst_error(pc_ref, "循环依赖导致包成员 '{}' 无法求值", get_global_string(info.field_name)));
         }
 
@@ -1667,7 +1667,7 @@ AnalyzeResult Interpreter::analyze_FieldPtr(const CIRFieldPtrInfo& info, CIRInst
             return make_result(pc_ref, inst_error(pc_ref, "包成员 '{}' 不存在", get_global_string(info.field_name)));
         }
 
-        if(!analyze_symbol_of_package(field_sym)) {
+        if(!analyze_symbol_of_package(*this, field_sym)) {
             return make_result(pc_ref, inst_error(pc_ref, "循环依赖导致包成员 '{}' 无法求值", get_global_string(info.field_name)));
         }
 
@@ -3256,7 +3256,7 @@ AnalyzeResult Interpreter::analyze_IdentRef(const CIRIdentRefInfo& info, CIRInst
 
     if(!sym->is_var_decl() && !sym->is_const_decl_and_func()) {
         // 包符号无左值地址：透传包值，供 FieldPtr 解析成员（如 &foo.func）
-        if(analyze_symbol_of_package(sym)) {
+        if(analyze_symbol_of_package(*this, sym)) {
             auto pr = sym->result(curr_cache_key());
 
             if(pr.state == CIRResultState::WholeValue && is_package_type(pr.actual_val().type)) {
@@ -3267,7 +3267,7 @@ AnalyzeResult Interpreter::analyze_IdentRef(const CIRIdentRefInfo& info, CIRInst
         return make_result(pc_ref, inst_error(pc_ref, "标识符 '{}' 不是可寻址实体", get_global_string(sym->name)));
     }
 
-    if(!analyze_symbol_of_package(sym)) {
+    if(!analyze_symbol_of_package(*this, sym)) {
         return make_result(pc_ref, inst_error(pc_ref, "求值 '{}' 时检测到循环依赖", get_global_string(sym->name)));
     }
 
@@ -3337,7 +3337,7 @@ AnalyzeResult Interpreter::analyze_IdentVal(const CIRIdentValInfo& info, CIRInst
     }
 
     // 以支持顶层constDecl的顺序无关声明
-    if(!analyze_symbol_of_package(sym)) {
+    if(!analyze_symbol_of_package(*this, sym)) {
         return make_result(pc_ref, inst_error(pc_ref, "求值 '{}' 时检测到循环依赖", get_global_string(sym->name)));
     }
 
@@ -3389,8 +3389,16 @@ AnalyzeResult Interpreter::analyze_PublishReturnValue(const CIRPublishReturnValu
     return {};
 }
 
-bool Interpreter::analyze_symbol_of_package(SymbolInfoRef sym) {
+bool analyze_symbol_of_package(Interpreter &interp, SymbolInfoRef sym) {
     if(sym->state == SymbolState::Unsolved) {
+        // 声明还没解析：按需让 analyser 解析（解析期之外的触发点，
+        // 如 comptime-if 条件求值时引用的 const 尚未走常规顶层解析）
+        if(sym->ast != nullptr
+           && sym->ast->type == AstType_ConstDecl
+           && !sym->ast->ConstDecl.resolved) {
+            resolve_symbol_decl(sym);
+        }
+
         if(sym->value_store_type == ValueStoreType::Nothing
            && sym->ast != nullptr
            && sym->ast->type == AstType_ConstDecl
@@ -3405,11 +3413,11 @@ bool Interpreter::analyze_symbol_of_package(SymbolInfoRef sym) {
         }
 
         // 跨包：另起一个只看得见该符号所属包的 interpreter，结果落它自己的全局上下文
-        if(sym->inst_key.inst_ref.pkg != pkg) {
+        if(sym->inst_key.inst_ref.pkg != interp.pkg) {
             Interpreter sub(xp_heap_allocator(), sym->inst_key.inst_ref.pkg->package_ref,
                             EvalInstance::make(sym->inst_key.inst_ref.pkg, 0, permanent_allocator())
             );
-            sub.analyze_symbol_of_package(sym);
+            analyze_symbol_of_package(sub, sym);
 
             return sym->state != SymbolState::Solving;
         }
@@ -3420,13 +3428,13 @@ bool Interpreter::analyze_symbol_of_package(SymbolInfoRef sym) {
             .blk = sym_inst.block_ref,
             .pc = sym_inst,
             .end = sym_inst.inst_index + 1,
-            .mode = curr_eval_mode(),
-            .ctx_override = CIRResultContext::create(pkg),
+            .mode = interp.curr_eval_mode(),
+            .ctx_override = CIRResultContext::create(interp.pkg),
             .mark_done = false,
         };
-        const isize depth = frames.count;
-        frames.push_back(frame);
-        run_until(depth);
+        const isize depth = interp.frames.count;
+        interp.frames.push_back(frame);
+        interp.run_until(depth);
     } else if(sym->state == SymbolState::Solving) {
         // 循环依赖，让上层报错
         return false;

@@ -371,15 +371,7 @@ static bool comptime_if_condition_ready(Ast *expr, Analyser analyser, bool repor
             return AstVisit::Stop;
         }
 
-        SymbolInfo& info = *symbol;
-        if(info.ast != nullptr
-            && info.ast->type == AstType_ConstDecl
-            && !info.ast->ConstDecl.resolved) {
-            resolve_top_stmt(
-                info.ast,
-                make_analyser(info.file, info.package)
-            );
-        }
+        // 符号一旦出现即可：解析与求值交给解释器的按需路径（analyze_symbol_of_package）
         return AstVisit::Continue;
     };
 
@@ -576,37 +568,64 @@ void resolve_ast_file(AstFile *ast_file, Analyser analyser) {
 
 
 
+void resolve_top_level_const_decl(Ast *ast, Analyser analyser) {
+    if(ast->ConstDecl.resolved) {
+        return;
+    }
+
+    // 符号在 collect 阶段建好，ref 已经记在 ast_symbol 上，不按名字重找（同名遮蔽会找错那条）。
+    // 没建上说明 collect 已经报过错（重复定义 / 不可遮蔽），这里不再解析
+    if(ast->ast_symbol == SymbolInfoRef::INVALID_REF) {
+        return;
+    }
+
+    // #builtin：无值标记，仅 builtin 包合法
+    if(ast->ConstDecl.is_builtin) {
+        if(analyser.pkg != context()->global_blank_package) {
+            context()->reporter.report_error(ast->src_loc, "内建（#builtin）只能在 builtin 包声明");
+        }
+        return;
+    }
+
+    // @NOTE: import 的符号求解已移到 CIR 阶段（ImportPackage 指令），这里只收集符号
+    if(ast->ConstDecl.value_ast->type == AstType_Import) {
+        ast->ConstDecl.resolved = true;
+        return;
+    }
+
+    resolve_const_decl_local(ast, analyser);
+    ast->ConstDecl.resolved = true;
+}
+
+
+// 按需解析一条符号的声明：解释器遇到尚未解析的 const 时回调这里
+// （如 comptime-if 条件求值时，条件引用的 const 还没走常规顶层解析）。
+void resolve_symbol_decl(SymbolInfoRef symbol) {
+    if(symbol == SymbolInfoRef::INVALID_REF) {
+        return;
+    }
+
+    SymbolInfo &info = *symbol;
+    if(info.ast == nullptr || info.ast->type != AstType_ConstDecl) {
+        return;
+    }
+
+    // 局部 const 在 resolve_local_stmt 现场建符号，不走这条路径
+    const ScopeType decl_scope_type = symbol.scope->scope_type;
+    if(decl_scope_type != ScopeType::File && decl_scope_type != ScopeType::Package) {
+        return;
+    }
+
+    resolve_top_level_const_decl(info.ast, make_analyser(info.file, info.package));
+}
+
+
 void resolve_top_stmt(Ast *ast, Analyser analyser) {
 
     switch (ast->type) {
 
         case AstType_ConstDecl: {
-            if(ast->ConstDecl.resolved) {
-                break;
-            }
-
-            // 符号在 collect 阶段建好，ref 已经记在 ast_symbol 上，不按名字重找（同名遮蔽会找错那条）。
-            // 没建上说明 collect 已经报过错（重复定义 / 不可遮蔽），这里不再解析
-            if(ast->ast_symbol == SymbolInfoRef::INVALID_REF) {
-                break;
-            }
-
-            // #builtin：无值标记，仅 builtin 包合法
-            if(ast->ConstDecl.is_builtin) {
-                if(analyser.pkg != context()->global_blank_package) {
-                    context()->reporter.report_error(ast->src_loc, "内建（#builtin）只能在 builtin 包声明");
-                }
-                break;
-            }
-
-            // @NOTE: import 的符号求解已移到 CIR 阶段（ImportPackage 指令），这里只收集符号
-            if(ast->ConstDecl.value_ast->type == AstType_Import) {
-                ast->ConstDecl.resolved = true;
-                break;
-            }
-
-            resolve_const_decl_local(ast, analyser);
-            ast->ConstDecl.resolved = true;
+            resolve_top_level_const_decl(ast, analyser);
         } break;
         
         case AstType_UnderIsFileScope: {
@@ -750,7 +769,7 @@ void resolve_const_decl_local(Ast *const_decl_ast, Analyser analyser, TypeRef ta
 void resolve_function_decl(Ast *decl, Analyser analyser) {
     ASSERT(decl->type == AstType_FunctionDeclValue);
 
-    
+
     // // NOTE: 这是为了保证函数内定义的函数的父作用域不是函数, 而是外部, 毕竟函数不能访问别的函数的变量等
     ScopeRef parent_scope = analyser.current_scope;
 
@@ -1417,7 +1436,7 @@ void resolve_ident(Ast *ident_ast, Analyser analyser) {
     }
 
     ident_ast->ast_symbol = find_symbol_ref_until_global(analyser.current_scope, ident_str);
-    
+
     return;
 }
 

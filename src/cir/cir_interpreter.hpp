@@ -192,7 +192,6 @@ struct Interpreter {
 
     void analyze_block(CIRBlockRef blk, std::optional<EvalMode> force_eval_mode = std::nullopt);   // 压块帧并当场跑完
     void analyze_loop(CIRBlockRef blk);
-    bool analyze_symbol_of_package(SymbolInfoRef sym_ref);   // true=可读结果，false=循环依赖
 
     // 各内建 hook 的独立处理
     AnalyzeResult hook_typeof(const CIRHookInfo& info, CIRInstructionRef pc_ref);
@@ -245,3 +244,7 @@ public:
 
     Array<BlockFrame> frames;
 };
+
+
+// 按需分析一个符号：解析声明 → 建 CIR → 压单指令帧跑完。true=可读结果，false=循环依赖
+bool analyze_symbol_of_package(Interpreter &interp, SymbolInfoRef sym_ref);
