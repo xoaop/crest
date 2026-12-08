@@ -26,6 +26,6 @@ struct Path {
     Path(xpString raw_path_str, xpAllocator allocator);
     ~Path();
 
-  private:
+private:
     std::filesystem::path internal_path;
 };

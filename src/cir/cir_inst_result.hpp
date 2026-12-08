@@ -33,7 +33,7 @@ struct CIRInstResult {
     void set_val(Value new_val);
     void set_val_in_progress(Value new_val);
 
-  private:
+private:
     Value val;
     TypeRef outstanding_type = nullptr;
 };

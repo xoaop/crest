@@ -19,7 +19,7 @@ struct CIRResultInstance {
     // 沿词法父实例链查结果，找不到返回 null；根实例的 parent 为空
     const CIRInstResult *find_along_chain(CIRInstructionRef ref) const;
 
-  private:
+private:
     xpHashMap<CIRInstructionRef, CIRInstResult> results;
     CIRResultInstanceRef parent;
 };

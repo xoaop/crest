@@ -127,7 +127,7 @@ struct LLVMGenerator {
     void Set_Curr_Inst_Pos_At_End_Of_Basic_Block(LLVMBasicBlockRef blk);
     void Set_Curr_Inst_Pos_Before(LLVMValueRef inst);
 
-  public:
+public:
     LLVMModuleState unit; // 逐单元 LLVM 句柄（module + builder）
 
     PackageRef pkg;

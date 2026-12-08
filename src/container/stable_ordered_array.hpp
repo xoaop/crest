@@ -17,7 +17,7 @@
 //   insert_after(sub, v)  在身份标识 sub 的逻辑后面插入
 //   remove_at(pos) / remove(sub)
 template <typename T> struct StableOrderedArray {
-  private:
+private:
     struct Index {
         isize v;
         Index()
@@ -29,7 +29,7 @@ template <typename T> struct StableOrderedArray {
         friend bool operator==(Index, Index) = default;
     };
 
-  public:
+public:
     static StableOrderedArray make(xpAllocator allocator) {
         StableOrderedArray sa;
         sa.items = make_array<T>(allocator);
@@ -143,7 +143,7 @@ template <typename T> struct StableOrderedArray {
         return {this, order.count};
     }
 
-  private:
+private:
     Array<T> items;     // 只 push_back，永不移动。下标 == items 索引。
     Array<Index> order; // 逻辑顺序：order[logical_pos] = subscript
 

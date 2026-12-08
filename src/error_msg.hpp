@@ -23,7 +23,7 @@ struct ErrorMsg {
 };
 
 struct ErrorReporter {
-  private:
+private:
     // 详细输出（含源码行 + 光标）的错误条数上限，超出的只计数
     static constexpr isize MAX_REPORTED_MSGS = 60;
 
@@ -75,7 +75,7 @@ struct ErrorReporter {
         );
     }
 
-  public:
+public:
     bool has_error() const;
 
     template <typename... Args>

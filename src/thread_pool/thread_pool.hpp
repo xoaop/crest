@@ -34,7 +34,7 @@ struct ThreadPool {
         return fut;
     }
 
-  private:
+private:
     void worker_loop();
     void enqueue_task(std::function<void()> job);
     void request_stop(bool clear_pending_tasks);

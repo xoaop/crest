@@ -18,7 +18,7 @@ struct ValueArray {
 
     isize count() const;
 
-  private:
+private:
     xpAllocator allocator;
     isize _count;
 };

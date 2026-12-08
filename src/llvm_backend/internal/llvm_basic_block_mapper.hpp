@@ -24,7 +24,7 @@ struct LLVMBasicBlockMapper {
     Array<LLVMValueRef> break_vals;
     Array<LLVMBasicBlockRef> break_srcs; // 每个 break 所在的 LLVM BB（φ incoming block）
 
-  private:
+private:
     Array<LLVMBasicBlockRef> fragments;
     LLVMBasicBlockRef exit_block = nullptr;
 };

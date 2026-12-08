@@ -138,7 +138,7 @@ template <typename T, isize chunk_size = 256> struct SlotMap {
 
     template <typename U, isize N> friend void free(SlotMap<U, N> *m);
 
-  private:
+private:
     // 槽位元数据；next_free == INVALID_INDEX 表示该槽位正被占用
     struct SlotInfo {
         u32 version;

@@ -204,7 +204,7 @@ template <typename K> struct DAG {
         return result;
     }
 
-  private:
+private:
     // DFS: 从 from 到 to 是否已有路径
     bool has_path(K from, K to) const {
         if (from == to)

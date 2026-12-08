@@ -8,6 +8,8 @@ ContinuationIndentWidth: 4
 TabWidth: 4
 UseTab: Never
 ColumnLimit: 100
+# 访问修饰符（public/private/protected）回到行首
+AccessModifierOffset: -4
 
 # ---- 花括号同行 ----
 BreakBeforeBraces: Attach

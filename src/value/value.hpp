@@ -62,7 +62,7 @@ struct FuncValue {
 };
 
 struct Value {
-  public:
+public:
     Value();
     // 拷贝构造/赋值用编译器隐式生成的 trivial 拷贝（bitwise，同 memcpy）
     // 不再手写——否则 Value 被当作非平凡拷贝，连累含它的 union 无法 = default
@@ -111,7 +111,7 @@ struct Value {
 
     bool is_null = false;
 
-  private:
+private:
     ActualValueType actual_value_type = ActualValueType::Nothing;
     union {
         i128 integer_value;
@@ -131,7 +131,7 @@ struct Value {
         PackageRef package_value; // 包值（全局包表编号）
     };
 
-  public:
+public:
     friend Value clone_value(const Value& v, xpAllocator allocator);
 
     // 提供任意类型的 "零值"

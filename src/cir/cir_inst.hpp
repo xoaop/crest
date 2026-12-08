@@ -549,7 +549,7 @@ struct CIRInstruction {
 
     SourceLocation src_loc;
 
-  private:
+private:
     union {
 #define X(name) CIR##name##Info name##_info;
         CIR_OPERATORS

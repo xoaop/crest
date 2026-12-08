@@ -54,7 +54,7 @@ struct CIRResultContext {
     bool should_eval_for_lazy_eval(std::initializer_list<CIRInstructionRef> refs) const;
     bool should_eval_for_lazy_eval(const Array<CIRInstructionRef>& refs) const;
 
-  private:
+private:
     CIRPackageRef pkg_ref = CIRPackageRef::INVALID_REF;
     CIRResultInstanceRef instance_ref;
     std::optional<FuncCallKey> key_ref;

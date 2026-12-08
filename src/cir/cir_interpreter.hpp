@@ -105,7 +105,7 @@ struct ResultDesc {
         }
     }
 
-  private:
+private:
     Value val; // 临时值（WholeValue 携带；OnlyType 时 .type 作实际类型）
     TypeRef outstanding_type = nullptr;
 };
@@ -160,8 +160,6 @@ struct EvalInstance {
     CIRResultContext ctx;
     Array<Pointer> var_ptrs;
 };
-
-struct Interpreter;
 
 //
 //
@@ -233,7 +231,7 @@ struct Interpreter {
         Array<ResultWrite>& out_writes
     );
 
-  public:
+public:
     // 本 interp 只看得见这一个包：跨包一律另起一个 interp
     const PackageRef pkg_ref;
     const CIRPackageRef pkg;

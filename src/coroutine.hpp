@@ -65,7 +65,7 @@ class CoroutineManager {
 
     template <typename T> friend class CoroutineTask;
 
-  public:
+public:
     CoroutineManager() = default;
     CoroutineManager(const CoroutineManager&) = delete;
     CoroutineManager& operator=(const CoroutineManager&) = delete;
@@ -123,7 +123,7 @@ template <> struct CoroutineResultStorage<void> {
 };
 
 template <typename T> class CoroutineTask {
-  public:
+public:
     struct promise_type;
     using handle_type = std::coroutine_handle<promise_type>;
 
@@ -171,7 +171,7 @@ template <typename T> class CoroutineTask {
         handle_type handle{};
         CoroutineTaskControl *dependent = nullptr;
 
-      public:
+    public:
         explicit Awaiter(handle_type handle) noexcept
             : handle(handle) {
         }
@@ -221,7 +221,7 @@ template <typename T> class CoroutineTask {
         }
     };
 
-  private:
+private:
     handle_type handle{};
 
     explicit CoroutineTask(handle_type handle) noexcept
@@ -245,7 +245,7 @@ template <typename T> class CoroutineTask {
 
     friend class CoroutineManager;
 
-  public:
+public:
     CoroutineTask() = default;
     CoroutineTask(const CoroutineTask&) = delete;
     CoroutineTask& operator=(const CoroutineTask&) = delete;
