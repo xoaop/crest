@@ -1,17 +1,18 @@
 #include "thread_pool.hpp"
 
 namespace {
-    
+
 void clear_task_queue(std::queue<std::function<void()>>& tasks) {
     std::queue<std::function<void()>> empty;
     std::swap(tasks, empty);
 }
 
-}
+} // namespace
 
-ThreadPool::ThreadPool(size_t count_threads) : stopping(false) {
+ThreadPool::ThreadPool(size_t count_threads)
+    : stopping(false) {
     workers.reserve(count_threads);
-    for(size_t i = 0; i < count_threads; ++i) {
+    for (size_t i = 0; i < count_threads; ++i) {
         workers.emplace_back([this] {
             worker_loop();
         });
@@ -34,7 +35,7 @@ ThreadPool::~ThreadPool() {
 }
 
 void ThreadPool::worker_loop() {
-    for(;;) {
+    for (;;) {
         std::function<void()> job;
 
         {
@@ -43,7 +44,7 @@ void ThreadPool::worker_loop() {
                 return stopping || !tasks.empty();
             });
 
-            if(stopping && tasks.empty()) {
+            if (stopping && tasks.empty()) {
                 return;
             }
 
@@ -58,7 +59,7 @@ void ThreadPool::worker_loop() {
 void ThreadPool::enqueue_task(std::function<void()> job) {
     {
         std::lock_guard<std::mutex> lock(mtx);
-        if(stopping) {
+        if (stopping) {
             return;
         }
         tasks.emplace(std::move(job));
@@ -70,11 +71,11 @@ void ThreadPool::enqueue_task(std::function<void()> job) {
 void ThreadPool::request_stop(bool clear_pending_tasks) {
     {
         std::lock_guard<std::mutex> lock(mtx);
-        if(clear_pending_tasks) {
+        if (clear_pending_tasks) {
             clear_task_queue(tasks);
         }
 
-        if(stopping) {
+        if (stopping) {
             return;
         }
 
@@ -85,8 +86,8 @@ void ThreadPool::request_stop(bool clear_pending_tasks) {
 }
 
 void ThreadPool::join_all() {
-    for(auto& t : workers) {
-        if(t.joinable()) {
+    for (auto& t : workers) {
+        if (t.joinable()) {
             t.join();
         }
     }

@@ -1,12 +1,10 @@
 #pragma once
 
-
 #include "xoaop.h"
 #include "common.hpp"
 #include "array.hpp"
 #include "cir_instruction_ref.hpp"
 #include "package_ref.hpp"
-
 
 struct Value;
 struct Ast;
@@ -18,9 +16,6 @@ struct ValueArray;
 // 指向某个容器持有的 Value 槽（ValueArray 或 Array<Value> 的元素），不是随便一个 Value*
 using ValueRef = Value *;
 
-
-
-
 // comptime 指针：指向某个容器持有的 Value 槽
 struct Pointer {
     ValueRef slot = nullptr;
@@ -29,18 +24,12 @@ struct Pointer {
     static Pointer make_null();
     bool is_null() const;
 
-
     // 取指针指向的值。pointee_type 是指针声明指向的类型：
     // 声明指向单个 T 而槽实际握着 [N]T（连续元素）时，取的是首元素
     Value load(TypeRef pointee_type) const;
     void store(Value v) const;
-    void store(Value v, xpAllocator allocator) const;   // 先深拷再落，槽自己持有数据
+    void store(Value v, xpAllocator allocator) const; // 先深拷再落，槽自己持有数据
 };
-
-
-
-
-
 
 enum class ValueErrorKind {
     ErrorValue,
@@ -55,7 +44,6 @@ enum class ValueErrorKind {
 
 using ValueResult = xpResult<Value, ValueErrorKind>;
 
-
 enum class ActualValueType {
     Nothing,
     Integer,
@@ -64,20 +52,17 @@ enum class ActualValueType {
     Struct,
     Array,
     Function,
-    Pointer,   // comptime 指针：Pointer{Value* slot}，type 字段指向 *T
-    Type,      // 类型值：TypeRef 存储在 union 中
-    Package,   // 包值：Package* 存储在 union 中
+    Pointer, // comptime 指针：Pointer{Value* slot}，type 字段指向 *T
+    Type,    // 类型值：TypeRef 存储在 union 中
+    Package, // 包值：Package* 存储在 union 中
 };
 
-
-
 struct FuncValue {
-    CIRInstResultRef                func_key;
+    CIRInstResultRef func_key;
 };
 
 struct Value {
-public:
-
+  public:
     Value();
     // 拷贝构造/赋值用编译器隐式生成的 trivial 拷贝（bitwise，同 memcpy）
     // 不再手写——否则 Value 被当作非平凡拷贝，连累含它的 union 无法 = default
@@ -85,7 +70,6 @@ public:
     Value set_type(TypeRef new_type);
 
     TypeRef type;
-
 
     ActualValueType actual_type() const;
 
@@ -98,10 +82,9 @@ public:
     void array_element_values(Array<Value> elem_values);
     void func_val(CIRInstResultRef func_key);
     void func_val_key(CIRInstResultRef key);
-    void pointer_val(Pointer ptr);          // comptime 指针
+    void pointer_val(Pointer ptr); // comptime 指针
     void type_val(TypeRef type_ref);
     void package_val(PackageRef pkg);
-
 
     i128 integer_val() const;
     double float_val() const;
@@ -111,12 +94,12 @@ public:
     Value struct_field_val(xpString field_name) const;
     Array<Value> array_element_values() const;
     Value array_element_val(isize index) const;
-    ValueRef struct_field_ref(isize index);    // 字段槽的地址（Pointer 用）
-    ValueRef array_element_ref(isize index);   // 元素槽的地址（Pointer 用）
+    ValueRef struct_field_ref(isize index);  // 字段槽的地址（Pointer 用）
+    ValueRef array_element_ref(isize index); // 元素槽的地址（Pointer 用）
 
     // 元素槽的地址：值没握元素缓冲或索引越界给 nullptr（按元素扫描时当终止信号用）
     ValueRef element_ref(isize index);
-    Pointer pointer_val() const;           // comptime 指针
+    Pointer pointer_val() const; // comptime 指针
     TypeRef type_val() const;
     PackageRef package_val() const;
     FuncValue func_val() const;
@@ -126,11 +109,9 @@ public:
     bool is_unresolved_func_val() const;
     FuncValue unresolved_func_val() const;
 
-
-
-
     bool is_null = false;
-private:
+
+  private:
     ActualValueType actual_value_type = ActualValueType::Nothing;
     union {
         i128 integer_value;
@@ -143,14 +124,14 @@ private:
 
         FuncValue func_value;
 
-        Pointer pointer_value;         // comptime 指针
+        Pointer pointer_value; // comptime 指针
 
-        TypeRef type_value;        // 类型值
+        TypeRef type_value; // 类型值
 
-        PackageRef package_value;    // 包值（全局包表编号）
+        PackageRef package_value; // 包值（全局包表编号）
     };
 
-public:
+  public:
     friend Value clone_value(const Value& v, xpAllocator allocator);
 
     // 提供任意类型的 "零值"
@@ -160,58 +141,55 @@ public:
     explicit operator bool() const;
 };
 
-
-template<>
-struct std::hash<Value> {
+template <> struct std::hash<Value> {
     usize operator()(const Value& v) const {
         const auto kind = v.actual_type();
         u64 h = static_cast<u64>(kind);
-        switch(kind) {
-        case ActualValueType::Nothing:
-            break;
-        case ActualValueType::Integer: {
-            const auto n = v.integer_val();
-            h = xp_hash_combine_u64(h, static_cast<u64>(n));
-            h = xp_hash_combine_u64(h, static_cast<u64>(n >> 64));
-        } break;
-        case ActualValueType::Float:
-            h = xp_hash_combine_u64(h, std::hash<double>{}(v.float_val()));
-            break;
-        case ActualValueType::Bool:
-            h = xp_hash_combine_u64(h, std::hash<bool>{}(v.bool_val()));
-            break;
-        case ActualValueType::Type:
-            h = xp_hash_combine_u64(h, std::hash<TypeRef>{}(v.type_val()));
-            break;
-        case ActualValueType::Pointer:
-            h = xp_hash_combine_u64(h, std::hash<ValueRef>{}(v.pointer_val().slot));
-            break;
-        case ActualValueType::Function: {
-            const auto fv = v.is_unresolved_func_val() ? v.unresolved_func_val() : v.func_val();
-            h = xp_hash_combine_u64(h, std::hash<CIRInstResultRef>{}(fv.func_key));
-        } break;
-        case ActualValueType::Package:
-            h = xp_hash_combine_u64(h, std::hash<PackageRef>{}(v.package_val()));
-            break;
-        case ActualValueType::Struct: {
-            const auto fields = v.struct_fields_val();
-            h = xp_hash_combine_u64(h, static_cast<u64>(fields.count));
-            FOR(fields) {
-                h = xp_hash_combine_u64(h, std::hash<Value>{}(it));
-            }
-        } break;
-        case ActualValueType::Array: {
-            const auto elems = v.array_element_values();
-            h = xp_hash_combine_u64(h, static_cast<u64>(elems.count));
-            FOR(elems) {
-                h = xp_hash_combine_u64(h, std::hash<Value>{}(it));
-            }
-        } break;
+        switch (kind) {
+            case ActualValueType::Nothing:
+                break;
+            case ActualValueType::Integer: {
+                const auto n = v.integer_val();
+                h = xp_hash_combine_u64(h, static_cast<u64>(n));
+                h = xp_hash_combine_u64(h, static_cast<u64>(n >> 64));
+            } break;
+            case ActualValueType::Float:
+                h = xp_hash_combine_u64(h, std::hash<double>{}(v.float_val()));
+                break;
+            case ActualValueType::Bool:
+                h = xp_hash_combine_u64(h, std::hash<bool>{}(v.bool_val()));
+                break;
+            case ActualValueType::Type:
+                h = xp_hash_combine_u64(h, std::hash<TypeRef>{}(v.type_val()));
+                break;
+            case ActualValueType::Pointer:
+                h = xp_hash_combine_u64(h, std::hash<ValueRef>{}(v.pointer_val().slot));
+                break;
+            case ActualValueType::Function: {
+                const auto fv = v.is_unresolved_func_val() ? v.unresolved_func_val() : v.func_val();
+                h = xp_hash_combine_u64(h, std::hash<CIRInstResultRef>{}(fv.func_key));
+            } break;
+            case ActualValueType::Package:
+                h = xp_hash_combine_u64(h, std::hash<PackageRef>{}(v.package_val()));
+                break;
+            case ActualValueType::Struct: {
+                const auto fields = v.struct_fields_val();
+                h = xp_hash_combine_u64(h, static_cast<u64>(fields.count));
+                FOR(fields) {
+                    h = xp_hash_combine_u64(h, std::hash<Value>{}(it));
+                }
+            } break;
+            case ActualValueType::Array: {
+                const auto elems = v.array_element_values();
+                h = xp_hash_combine_u64(h, static_cast<u64>(elems.count));
+                FOR(elems) {
+                    h = xp_hash_combine_u64(h, std::hash<Value>{}(it));
+                }
+            } break;
         }
         return static_cast<usize>(h);
     }
 };
-
 
 //
 // Value Makers
@@ -229,11 +207,6 @@ Value clone_value(const Value& v, xpAllocator allocator);
 // 切片结构体 {data, count} 的 data 字段（值层布局：字段 0）
 Pointer slice_data_val(const Value& slice_value);
 
-
-
-
-
-
 enum class ProgressType {
     Undefined,
     InProgress,
@@ -241,20 +214,12 @@ enum class ProgressType {
 };
 
 struct TypeProgress {
-
     static Value Undefined();
     static Value InProgress();
     static Value Finished();
 };
 
-
-
-
-
-
-
-template<>
-struct std::formatter<Value> {
+template <> struct std::formatter<Value> {
     constexpr auto parse(std::format_parse_context& ctx) {
         return ctx.begin();
     }

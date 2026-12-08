@@ -2,7 +2,6 @@
 
 #include "print.hpp"
 
-
 CIRResultInstance CIRResultInstance::init(xpAllocator allocator, CIRResultInstanceRef parent) {
     ASSERT(parent != CIRResultInstanceRef::INVALID_REF);
 
@@ -18,7 +17,7 @@ CIRResultInstance CIRResultInstance::init_root(xpAllocator allocator) {
     return inst;
 }
 
-const CIRInstResult* CIRResultInstance::result_ptr_of(CIRInstructionRef ref) const {
+const CIRInstResult *CIRResultInstance::result_ptr_of(CIRInstructionRef ref) const {
     return xp_hash_map_get(results, ref);
 }
 
@@ -26,12 +25,13 @@ CIRInstResult& CIRResultInstance::result_of(CIRInstructionRef ref) {
     return results.get(ref);
 }
 
-const CIRInstResult* CIRResultInstance::find_along_chain(CIRInstructionRef ref) const {
-    if(const CIRInstResult *r = result_ptr_of(ref)) {
+const CIRInstResult *CIRResultInstance::find_along_chain(CIRInstructionRef ref) const {
+    if (const CIRInstResult *r = result_ptr_of(ref)) {
         return r;
     }
-    for(CIRResultInstanceRef it = parent; it != CIRResultInstanceRef::INVALID_REF; it = it->parent) {
-        if(const CIRInstResult *r = it->result_ptr_of(ref)) {
+    for (CIRResultInstanceRef it = parent; it != CIRResultInstanceRef::INVALID_REF;
+         it = it->parent) {
+        if (const CIRInstResult *r = it->result_ptr_of(ref)) {
             return r;
         }
     }

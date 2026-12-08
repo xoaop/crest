@@ -22,13 +22,10 @@ bool is_existing_file(xpString path);
 
 bool is_existing_directory(xpString path);
 
-
 struct Path {
-
     Path(xpString raw_path_str, xpAllocator allocator);
     ~Path();
 
-private:
+  private:
     std::filesystem::path internal_path;
-
 };

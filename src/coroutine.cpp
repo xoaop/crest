@@ -8,22 +8,20 @@ CoroutineManager::~CoroutineManager() {
     assert(live_frame_count == 0);
 }
 
-void* CoroutineManager::allocate_frame(std::size_t size) {
-    auto* header = static_cast<FrameHeader*>(
-        ::operator new(sizeof(FrameHeader) + size)
-    );
+void *CoroutineManager::allocate_frame(std::size_t size) {
+    auto *header = static_cast<FrameHeader *>(::operator new(sizeof(FrameHeader) + size));
     ::new (header) FrameHeader{this, size};
     ++live_frame_count;
     ++allocation_count;
     return header + 1;
 }
 
-void CoroutineManager::deallocate_frame(void* frame) noexcept {
+void CoroutineManager::deallocate_frame(void *frame) noexcept {
     if (frame == nullptr) {
         return;
     }
 
-    auto* header = static_cast<FrameHeader*>(frame) - 1;
+    auto *header = static_cast<FrameHeader *>(frame) - 1;
     assert(header->manager->live_frame_count > 0);
     --header->manager->live_frame_count;
     header->~FrameHeader();
@@ -34,8 +32,7 @@ bool CoroutineManager::schedule(CoroutineTaskControl& control) {
     if (control.manager != this) {
         return false;
     }
-    if (control.state != CoroutineState::Created
-        && control.state != CoroutineState::Suspended) {
+    if (control.state != CoroutineState::Created && control.state != CoroutineState::Suspended) {
         return false;
     }
 
@@ -44,10 +41,7 @@ bool CoroutineManager::schedule(CoroutineTaskControl& control) {
     return true;
 }
 
-bool CoroutineManager::wait_for(
-    CoroutineTaskControl& dependent,
-    CoroutineTaskControl& dependency
-) {
+bool CoroutineManager::wait_for(CoroutineTaskControl& dependent, CoroutineTaskControl& dependency) {
     assert(dependent.manager == this);
     assert(dependent.state == CoroutineState::Running);
     assert(dependent.waiting_for == nullptr);
@@ -72,8 +66,7 @@ bool CoroutineManager::wait_for(
         return false;
     }
 
-    for (CoroutineTaskControl* current = &dependency;
-         current != nullptr;
+    for (CoroutineTaskControl *current = &dependency; current != nullptr;
          current = current->waiting_for) {
         if (current == &dependent) {
             fail(dependent, CoroutineError::DependencyCycle);
@@ -100,7 +93,7 @@ void CoroutineManager::complete(CoroutineTaskControl& control) noexcept {
     control.state = CoroutineState::Completed;
     control.error = CoroutineError::None;
 
-    for (CoroutineTaskControl* dependent : control.dependents) {
+    for (CoroutineTaskControl *dependent : control.dependents) {
         assert(dependent->waiting_for == &control);
         assert(dependent->state == CoroutineState::Waiting);
         dependent->state = CoroutineState::Queued;
@@ -108,12 +101,8 @@ void CoroutineManager::complete(CoroutineTaskControl& control) noexcept {
     }
 }
 
-void CoroutineManager::fail(
-    CoroutineTaskControl& control,
-    CoroutineError error
-) noexcept {
-    if (control.state == CoroutineState::Empty
-        || control.state == CoroutineState::Completed
+void CoroutineManager::fail(CoroutineTaskControl& control, CoroutineError error) noexcept {
+    if (control.state == CoroutineState::Empty || control.state == CoroutineState::Completed
         || control.state == CoroutineState::Failed) {
         return;
     }
@@ -124,7 +113,7 @@ void CoroutineManager::fail(
     control.error = error;
 
     while (!control.dependents.empty()) {
-        CoroutineTaskControl* dependent = control.dependents.back();
+        CoroutineTaskControl *dependent = control.dependents.back();
         control.dependents.pop_back();
         assert(dependent->waiting_for == &control);
         dependent->waiting_for = nullptr;
@@ -139,7 +128,7 @@ void CoroutineManager::cancel(CoroutineTaskControl& control) noexcept {
     detach_dependency(control);
 
     while (!control.dependents.empty()) {
-        CoroutineTaskControl* dependent = control.dependents.back();
+        CoroutineTaskControl *dependent = control.dependents.back();
         control.dependents.pop_back();
         assert(dependent->waiting_for == &control);
         dependent->waiting_for = nullptr;
@@ -149,17 +138,13 @@ void CoroutineManager::cancel(CoroutineTaskControl& control) noexcept {
     control.state = CoroutineState::Empty;
 }
 
-void CoroutineManager::detach_dependency(
-    CoroutineTaskControl& dependent
-) noexcept {
-    CoroutineTaskControl* dependency = dependent.waiting_for;
+void CoroutineManager::detach_dependency(CoroutineTaskControl& dependent) noexcept {
+    CoroutineTaskControl *dependency = dependent.waiting_for;
     if (dependency == nullptr) {
         return;
     }
 
-    for (auto it = dependency->dependents.begin();
-         it != dependency->dependents.end();
-         ++it) {
+    for (auto it = dependency->dependents.begin(); it != dependency->dependents.end(); ++it) {
         if (*it == &dependent) {
             dependency->dependents.erase(it);
             dependent.waiting_for = nullptr;
@@ -169,9 +154,7 @@ void CoroutineManager::detach_dependency(
     assert(false);
 }
 
-void CoroutineManager::remove_from_queue(
-    CoroutineTaskControl& control
-) noexcept {
+void CoroutineManager::remove_from_queue(CoroutineTaskControl& control) noexcept {
     if (control.state != CoroutineState::Queued) {
         return;
     }
@@ -190,7 +173,7 @@ bool CoroutineManager::run_one() {
         return false;
     }
 
-    CoroutineTaskControl* control = queue.front();
+    CoroutineTaskControl *control = queue.front();
     queue.pop_front();
 
     assert(control->state == CoroutineState::Queued);
@@ -204,16 +187,17 @@ bool CoroutineManager::run_one() {
     } else if (control->state == CoroutineState::Running) {
         control->state = CoroutineState::Suspended;
     } else {
-        assert(control->state == CoroutineState::Waiting
-            || control->state == CoroutineState::Failed);
+        assert(
+            control->state == CoroutineState::Waiting || control->state == CoroutineState::Failed
+        );
     }
     return true;
 }
 
 void CoroutineManager::run() {
-    while (run_one()) {}
+    while (run_one()) {
+    }
 }
-
 
 static CoroutineTask<int> value_task(CoroutineManager& manager, int value) {
     co_return value;
@@ -224,27 +208,19 @@ static CoroutineTask<int> add_temporary(CoroutineManager& manager) {
     co_return value + 1;
 }
 
-static CoroutineTask<int> add_one(
-    CoroutineManager& manager,
-    CoroutineTask<int>& dependency
-) {
+static CoroutineTask<int> add_one(CoroutineManager& manager, CoroutineTask<int>& dependency) {
     int value = co_await dependency;
     co_return value + 1;
 }
 
-static CoroutineTask<int> indirect_dependency(
-    CoroutineManager& manager,
-    CoroutineTask<int>** dependency
-) {
+static CoroutineTask<int>
+indirect_dependency(CoroutineManager& manager, CoroutineTask<int> **dependency) {
     int value = co_await **dependency;
     co_return value;
 }
 
-static CoroutineTask<void> consume_value(
-    CoroutineManager& manager,
-    CoroutineTask<int>& dependency,
-    int& output
-) {
+static CoroutineTask<void>
+consume_value(CoroutineManager& manager, CoroutineTask<int>& dependency, int& output) {
     output = co_await dependency;
     co_return;
 }
@@ -260,9 +236,8 @@ void test_co() {
         assert(task.done());
         assert(task.result() == 42);
         assert(manager.get_live_frame_count() == 1);
-        std::println("temporary: result={}, live_frames={}",
-            task.result(),
-            manager.get_live_frame_count()
+        std::println(
+            "temporary: result={}, live_frames={}", task.result(), manager.get_live_frame_count()
         );
     }
     assert(manager.get_live_frame_count() == 0);
@@ -278,10 +253,7 @@ void test_co() {
         assert(leaf.result() == 40);
         assert(middle.result() == 41);
         assert(root.result() == 42);
-        std::println("chain: root={}, state={}",
-            root.result(),
-            to_string(root.state())
-        );
+        std::println("chain: root={}, state={}", root.result(), to_string(root.state()));
     }
 
     {
@@ -313,15 +285,13 @@ void test_co() {
 
         assert(parent.failed());
         assert(parent.error() == CoroutineError::DependencyDestroyed);
-        std::println("destroyed dependency: error={}",
-            to_string(parent.error())
-        );
+        std::println("destroyed dependency: error={}", to_string(parent.error()));
     }
 
     {
-        CoroutineTask<int>* second_pointer = nullptr;
+        CoroutineTask<int> *second_pointer = nullptr;
         auto first = indirect_dependency(manager, &second_pointer);
-        CoroutineTask<int>* first_pointer = &first;
+        CoroutineTask<int> *first_pointer = &first;
         auto second = indirect_dependency(manager, &first_pointer);
         second_pointer = &second;
 
@@ -332,9 +302,8 @@ void test_co() {
         assert(second.failed());
         assert(first.error() == CoroutineError::AwaitedTaskFailed);
         assert(second.error() == CoroutineError::DependencyCycle);
-        std::println("cycle: first={}, second={}",
-            to_string(first.error()),
-            to_string(second.error())
+        std::println(
+            "cycle: first={}, second={}", to_string(first.error()), to_string(second.error())
         );
     }
 
@@ -350,14 +319,13 @@ void test_co() {
         assert(parent.error() == CoroutineError::ManagerMismatch);
         assert(child.state() == CoroutineState::Created);
         assert(other_manager.get_queued_task_count() == 0);
-        std::println("manager mismatch: error={}",
-            to_string(parent.error())
-        );
+        std::println("manager mismatch: error={}", to_string(parent.error()));
     }
 
     assert(manager.get_queued_task_count() == 0);
     assert(manager.get_live_frame_count() == 0);
-    std::println("destroyed: live_frames={}, allocations={}",
+    std::println(
+        "destroyed: live_frames={}, allocations={}",
         manager.get_live_frame_count(),
         manager.get_allocation_count()
     );

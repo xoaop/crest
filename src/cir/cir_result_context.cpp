@@ -3,7 +3,6 @@
 #include "cir_package.hpp"
 #include "print.hpp"
 
-
 CIRResultContext CIRResultContext::create(CIRPackageRef pkg) {
     CIRResultContext ctx;
     ctx.pkg_ref = pkg;
@@ -41,13 +40,13 @@ CIRResultInstanceRef CIRResultContext::call_instance() const {
     return instance_ref;
 }
 
-const FuncCallKey &CIRResultContext::call_key() const {
+const FuncCallKey& CIRResultContext::call_key() const {
     ASSERT(in_call());
     return key_ref.value();
 }
 
-CIRInstResult &CIRResultContext::result_of(CIRInstructionRef ref) const {
-    if(instance_ref != CIRResultInstanceRef::INVALID_REF) {
+CIRInstResult& CIRResultContext::result_of(CIRInstructionRef ref) const {
+    if (instance_ref != CIRResultInstanceRef::INVALID_REF) {
         return pkg_ref->result_of(ref, instance_ref);
     }
     return pkg_ref->result_of(ref);
@@ -57,13 +56,13 @@ const CIRInstResult *CIRResultContext::result_ptr_of(CIRInstructionRef ref) cons
     return pkg_ref->find_result(ref, instance_ref);
 }
 
-const CIRInstResult *CIRResultContext::result_ptr_in_curr_instance_and_pkg(CIRInstructionRef ref) const {
+const CIRInstResult *
+CIRResultContext::result_ptr_in_curr_instance_and_pkg(CIRInstructionRef ref) const {
     return pkg_ref->find_result_in_curr_instance_and_pkg(ref, instance_ref);
 }
 
-
 CIRResultState CIRResultContext::result_state(CIRInstructionRef ref) const {
-    if(const CIRInstResult *res = result_ptr_of(ref)) {
+    if (const CIRInstResult *res = result_ptr_of(ref)) {
         return res->state;
     }
     return CIRResultState::NothingYet;
@@ -75,7 +74,9 @@ void CIRResultContext::set_result_state(CIRInstructionRef ref, CIRResultState st
 
 std::optional<TypeRef> CIRResultContext::result_type_opt(CIRInstructionRef ref) const {
     const CIRInstResult *res = result_ptr_of(ref);
-    if(res != nullptr && (res->state == CIRResultState::OnlyType || res->state == CIRResultState::WholeValue || res->state == CIRResultState::InProgress)) {
+    if (res != nullptr
+        && (res->state == CIRResultState::OnlyType || res->state == CIRResultState::WholeValue
+            || res->state == CIRResultState::InProgress)) {
         return res->type();
     }
     return std::nullopt;
@@ -84,8 +85,12 @@ std::optional<TypeRef> CIRResultContext::result_type_opt(CIRInstructionRef ref) 
 std::optional<Value> CIRResultContext::result_value_opt(CIRInstructionRef ref) const {
     const CIRInstResult *res = result_ptr_of(ref);
 
-    if(res == nullptr || res->state != CIRResultState::WholeValue) {
-        DEBUG_TRACE("result_value_opt: ref: {}, state: {}", ref, res ? (int)res->state : (int)CIRResultState::NothingYet);
+    if (res == nullptr || res->state != CIRResultState::WholeValue) {
+        DEBUG_TRACE(
+            "result_value_opt: ref: {}, state: {}",
+            ref,
+            res ? (int)res->state : (int)CIRResultState::NothingYet
+        );
         return std::nullopt;
     }
 
@@ -117,8 +122,8 @@ bool CIRResultContext::has_result_val_in_curr_instance_and_pkg(CIRInstructionRef
 }
 
 bool CIRResultContext::has_result_val(std::initializer_list<CIRInstructionRef> refs) const {
-    for(auto ref: refs) {
-        if(!has_result_val(ref)) {
+    for (auto ref : refs) {
+        if (!has_result_val(ref)) {
             return false;
         }
     }
@@ -126,8 +131,8 @@ bool CIRResultContext::has_result_val(std::initializer_list<CIRInstructionRef> r
 }
 
 bool CIRResultContext::has_result_val(const Array<CIRInstructionRef>& refs) const {
-    for(auto& ref: refs) {
-        if(!has_result_val(ref)) {
+    for (auto& ref : refs) {
+        if (!has_result_val(ref)) {
             return false;
         }
     }
@@ -144,8 +149,8 @@ bool CIRResultContext::has_error(CIRInstructionRef ref) const {
 }
 
 bool CIRResultContext::has_error(std::initializer_list<CIRInstructionRef> refs) const {
-    for(auto ref: refs) {
-        if(has_error(ref)) {
+    for (auto ref : refs) {
+        if (has_error(ref)) {
             return true;
         }
     }
@@ -160,9 +165,11 @@ void CIRResultContext::set_lvalue(CIRInstructionRef ref) {
     result_of(ref).value_kind = CIRValueKind::LValue;
 }
 
-bool CIRResultContext::should_eval_for_lazy_eval(std::initializer_list<CIRInstructionRef> refs) const {
-    for(auto& ref: refs) {
-        if(!has_result_val(ref)) {
+bool CIRResultContext::should_eval_for_lazy_eval(
+    std::initializer_list<CIRInstructionRef> refs
+) const {
+    for (auto& ref : refs) {
+        if (!has_result_val(ref)) {
             return false;
         }
     }
@@ -170,8 +177,8 @@ bool CIRResultContext::should_eval_for_lazy_eval(std::initializer_list<CIRInstru
 }
 
 bool CIRResultContext::should_eval_for_lazy_eval(const Array<CIRInstructionRef>& refs) const {
-    for(auto& ref: refs) {
-        if(!has_result_val(ref)) {
+    for (auto& ref : refs) {
+        if (!has_result_val(ref)) {
             return false;
         }
     }

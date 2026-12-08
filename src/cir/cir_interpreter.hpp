@@ -11,10 +11,6 @@
 //
 void analyze_package(PackageRef pkg, xpAllocator allocator);
 
-
-
-
-
 //
 //
 //
@@ -62,31 +58,40 @@ struct ResultDesc {
     }
 
     static ResultDesc from(const CIRInstResult& src) {
-        ASSERT(src.state == CIRResultState::WholeValue || src.state == CIRResultState::OnlyType || src.state == CIRResultState::Error);
-        
+        ASSERT(
+            src.state == CIRResultState::WholeValue || src.state == CIRResultState::OnlyType
+            || src.state == CIRResultState::Error
+        );
+
         ResultDesc r;
         r.state = src.state;
         r.value_kind = src.value_kind;
         r.implicit_type = src.implicit_type;
-        
+
         r.outstanding_type = src.type();
-        if(src.state == CIRResultState::OnlyType) {
+        if (src.state == CIRResultState::OnlyType) {
             r.val.type = src.actual_type();
-        } else if(src.state == CIRResultState::WholeValue) {
+        } else if (src.state == CIRResultState::WholeValue) {
             r.val = src.actual_val();
         }
 
         return r;
     }
 
-    TypeRef type() const { return outstanding_type; }
-    TypeRef actual_type() const { return val.type; }
-    const Value& val_ref() const { return val; }
+    TypeRef type() const {
+        return outstanding_type;
+    }
+    TypeRef actual_type() const {
+        return val.type;
+    }
+    const Value& val_ref() const {
+        return val;
+    }
 
     void set_type(TypeRef new_type) {
         outstanding_type = new_type;
         val.type = new_type;
-        if(state == CIRResultState::NothingYet) {
+        if (state == CIRResultState::NothingYet) {
             state = CIRResultState::OnlyType;
         }
     }
@@ -95,13 +100,13 @@ struct ResultDesc {
     }
     void set_val(Value new_val) {
         val = new_val;
-        if(state == CIRResultState::NothingYet || state == CIRResultState::OnlyType) {
+        if (state == CIRResultState::NothingYet || state == CIRResultState::OnlyType) {
             state = CIRResultState::WholeValue;
         }
     }
 
-private:
-    Value val;                     // 临时值（WholeValue 携带；OnlyType 时 .type 作实际类型）
+  private:
+    Value val; // 临时值（WholeValue 携带；OnlyType 时 .type 作实际类型）
     TypeRef outstanding_type = nullptr;
 };
 
@@ -117,8 +122,8 @@ struct AnalyzeResult {
     AnalyzeResult(ResultDesc result, CIRInstructionRef ref);
 
     inline bool has_error() const {
-        for(const auto& w: writes) {
-            if(w.result.state == CIRResultState::Error) {
+        for (const auto& w : writes) {
+            if (w.result.state == CIRResultState::Error) {
                 return true;
             }
         }
@@ -135,24 +140,19 @@ struct AnalyzeParams {
     std::optional<EvalMode> block_eval_mode = std::nullopt;
 };
 
-
 // 块分析状态：pc 是当前指令位置，end 是扫描上界，mode 是求值模式
 struct BlockFrame {
     CIRBlockRef blk;
     CIRInstructionRef pc;
     isize end;
     EvalMode mode;
-    std::optional<CIRResultContext> ctx_override;   // 包全局上下文切换（按需符号分析）
-    bool mark_done;   // 跑完时给块补 void 标记；按需求值单条指令的帧为 false
-    bool done = false;   // 块执行结束（Break 置位）
+    std::optional<CIRResultContext> ctx_override; // 包全局上下文切换（按需符号分析）
+    bool mark_done;    // 跑完时给块补 void 标记；按需求值单条指令的帧为 false
+    bool done = false; // 块执行结束（Break 置位）
 };
-
-
-
 
 // 求值实例 — 每个 interp 一个，随 interp 生灭
 struct EvalInstance {
-
     static EvalInstance make(CIRPackageRef callee_pkg, isize var_count, xpAllocator allocator);
 
     static void free(EvalInstance *inst);
@@ -161,12 +161,7 @@ struct EvalInstance {
     Array<Pointer> var_ptrs;
 };
 
-
 struct Interpreter;
-
-
-
-
 
 //
 //
@@ -178,19 +173,21 @@ struct Interpreter {
 
     Interpreter(const Interpreter&) = delete;
 
-
-
-
     void collect_lcir_globals();
 
-    void run();   // 顶层的唯一执行循环：处理帧栈直到空
-    void run_until(isize depth);   // 执行到帧栈回落到 depth
+    void run();                  // 顶层的唯一执行循环：处理帧栈直到空
+    void run_until(isize depth); // 执行到帧栈回落到 depth
 
-    bool analyze_instruction(std::optional<CIROperator> expected_op = std::nullopt, AnalyzeParams params = {});
-    bool analyze_instruction_at(CIRInstructionRef at_ref, std::optional<EvalMode> mode = std::nullopt);   // 压单指令帧并当场跑完
+    bool analyze_instruction(
+        std::optional<CIROperator> expected_op = std::nullopt, AnalyzeParams params = {}
+    );
+    bool analyze_instruction_at(
+        CIRInstructionRef at_ref, std::optional<EvalMode> mode = std::nullopt
+    ); // 压单指令帧并当场跑完
 
-
-    void analyze_block(CIRBlockRef blk, std::optional<EvalMode> force_eval_mode = std::nullopt);   // 压块帧并当场跑完
+    void analyze_block(
+        CIRBlockRef blk, std::optional<EvalMode> force_eval_mode = std::nullopt
+    ); // 压块帧并当场跑完
     void analyze_loop(CIRBlockRef blk);
 
     // 各内建 hook 的独立处理
@@ -213,28 +210,30 @@ struct Interpreter {
 
     CIRResultContext result_context() const;
 
-    EvalInstance* curr_instance();   // 当前调用帧；在根（没进调用）时 nullptr
+    EvalInstance *curr_instance(); // 当前调用帧；在根（没进调用）时 nullptr
 
     void apply_result(CIRInstructionRef target, const ResultDesc& result);
 
     // 批量落结果（含函数值可达性捕获），与 dispatch 应用 writes 的语义一致
     void apply_result(const AnalyzeResult& result);
 
-    void capture_lcir_function(CIRInstResultRef fk);   // 把被引用的函数值登记进 lcir 工作表
+    void capture_lcir_function(CIRInstResultRef fk); // 把被引用的函数值登记进 lcir 工作表
 
-
-
-#define X(name) AnalyzeResult analyze_##name(const CIR##name##Info& info, CIRInstructionRef pc_ref, const AnalyzeParams& params);
+#define X(name)                                                                                    \
+    AnalyzeResult analyze_##name(                                                                  \
+        const CIR##name##Info& info, CIRInstructionRef pc_ref, const AnalyzeParams& params         \
+    );
     CIR_OPERATORS
 #undef X
 
-    TypeRef determine_type_of(CIRInstructionRef determined_inst,
-                              std::optional<TypeRef> expected_type,
-                              CIRInstructionRef error_inst,
-                              Array<ResultWrite>& out_writes);
+    TypeRef determine_type_of(
+        CIRInstructionRef determined_inst,
+        std::optional<TypeRef> expected_type,
+        CIRInstructionRef error_inst,
+        Array<ResultWrite>& out_writes
+    );
 
-public:
-
+  public:
     // 本 interp 只看得见这一个包：跨包一律另起一个 interp
     const PackageRef pkg_ref;
     const CIRPackageRef pkg;
@@ -245,6 +244,5 @@ public:
     Array<BlockFrame> frames;
 };
 
-
 // 按需分析一个符号：解析声明 → 建 CIR → 压单指令帧跑完。true=可读结果，false=循环依赖
-bool analyze_symbol_of_package(Interpreter &interp, SymbolInfoRef sym_ref);
+bool analyze_symbol_of_package(Interpreter& interp, SymbolInfoRef sym_ref);

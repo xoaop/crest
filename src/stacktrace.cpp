@@ -31,11 +31,11 @@ std::vector<std::string> xp_capture_stacktrace(int skip) {
     sym->SizeOfStruct = sizeof(SYMBOL_INFO);
     sym->MaxNameLen = 255;
 
-    for(USHORT i = 0; i < count; i++) {
+    for (USHORT i = 0; i < count; i++) {
         DWORD64 addr = reinterpret_cast<DWORD64>(addrs[i]);
         DWORD64 disp = 0;
 
-        if(!SymFromAddr(process, addr, &disp, sym)) {
+        if (!SymFromAddr(process, addr, &disp, sym)) {
             frames.push_back(std::format("0x{:016x}", addr));
             continue;
         }
@@ -45,7 +45,7 @@ std::vector<std::string> xp_capture_stacktrace(int skip) {
         IMAGEHLP_LINE64 line = {};
         line.SizeOfStruct = sizeof(IMAGEHLP_LINE64);
         DWORD line_disp = 0;
-        if(SymGetLineFromAddr64(process, addr, &line_disp, &line)) {
+        if (SymGetLineFromAddr64(process, addr, &line_disp, &line)) {
             frame += std::format(" ({}:{})", line.FileName, line.LineNumber);
         }
 
@@ -65,14 +65,14 @@ std::vector<std::string> xp_capture_stacktrace(int skip) {
 static std::string demangle_in(std::string raw) {
     std::size_t open = raw.find('(');
     std::size_t plus = raw.find('+', open == std::string::npos ? 0 : open);
-    if(open == std::string::npos || plus == std::string::npos || plus <= open + 1) {
+    if (open == std::string::npos || plus == std::string::npos || plus <= open + 1) {
         return raw;
     }
 
     std::string mangled = raw.substr(open + 1, plus - open - 1);
     int status = 0;
     char *demangled = abi::__cxa_demangle(mangled.c_str(), nullptr, nullptr, &status);
-    if(demangled == nullptr) {
+    if (demangled == nullptr) {
         return raw;
     }
 
@@ -89,7 +89,7 @@ std::vector<std::string> xp_capture_stacktrace(int skip) {
     int count = backtrace(addrs, MAX_FRAMES);
     char **syms = backtrace_symbols(addrs, count);
 
-    for(int i = skip; i < count; i++) {
+    for (int i = skip; i < count; i++) {
         frames.push_back(syms ? demangle_in(syms[i]) : std::string("?"));
     }
 

@@ -7,7 +7,6 @@
 #include "type_check.hpp"
 #include <functional>
 
-
 struct Parser {
     isize curr_token_index;
     Array<Token> tokens;
@@ -22,25 +21,24 @@ struct Parser {
     } type_var_info;
 };
 
-
 struct ParsedParams {
-    Array<Ast*> params;   // 位置参数为裸 type AST，命名参数为 ParamDecl
+    Array<Ast *> params; // 位置参数为裸 type AST，命名参数为 ParamDecl
     bool is_named;
     bool must_be_c_fn;
     Token rb;
 
     std::optional<Array<Ast *>> type_var_asts_opt; // 泛型参数类型, 如果有的话
-    Array<isize> type_var_param_indices;           // 与 type_var_asts_opt 等长: 各类型变量首次出现在第几个参数上
+    Array<isize>
+        type_var_param_indices; // 与 type_var_asts_opt 等长: 各类型变量首次出现在第几个参数上
 };
 
 struct FunctionTail {
-    Ast *return_type_ast;   // '-> ?' 时为 nullptr
+    Ast *return_type_ast; // '-> ?' 时为 nullptr
     bool infer_return_type;
     bool is_extern_c;
     bool is_builtin;
-    Token last_token;   // 尾部最右消费的 token（? / 类型 / extern_C / #builtin）
+    Token last_token; // 尾部最右消费的 token（? / 类型 / extern_C / #builtin）
 };
-
 
 void report_unexpected(Parser *p, const char *expected_string);
 void report_unexpected(Parser *p, Token token, const char *expected_string);
@@ -56,18 +54,16 @@ Token expect(Parser *p, TokenType type);
 xpPair<Token, bool> expect2(Parser *p, TokenType type);
 Token expect_assert(Parser *p, TokenType type);
 
-
 void advance_to_next_top_level(Parser *p);
-
-
 
 ParsedParams parse_param_list(Parser *p);
 bool parse_function_tail(Parser *p, FunctionTail *out);
-Ast *parse_function_decl(Parser *p, Token lb, ParsedParams pre, FunctionTail tail, bool is_comptime_func);
+Ast *parse_function_decl(
+    Parser *p, Token lb, ParsedParams pre, FunctionTail tail, bool is_comptime_func
+);
 Ast *parse_function_type(Parser *p, Token lb, ParsedParams pre, FunctionTail tail);
 
 Ast *parse_block(Parser *p);
-
 
 Ast *parse_if(Parser *p);
 Ast *parse_for(Parser *p);
@@ -82,7 +78,6 @@ Ast *parse_comptime_if(Parser *p, bool is_after_else = false);
 Ast *parse_unary_expr_or_neg_num(Parser *p, Token op_token);
 Ast *parse_expr_factor(Parser *p, bool allow_struct_init = true);
 Ast *parse_expr(Parser *p, isize min_prec = 0, bool allow_struct_init = true);
-
 
 Ast *parse_constant(Parser *p, bool negative = false);
 void parse_integer(const char *str, TypeKind type_kind, Ast *a);
@@ -99,7 +94,6 @@ Ast *parse_stmt(Parser *p);
 
 Ast *parse_const_decl(Parser *p);
 
-
 Parser parser_make(Array<Token> tokens) {
     Parser p;
     p.curr_token_index = 0;
@@ -113,12 +107,12 @@ Array<Ast *> parse(Array<Token> tokens, SourceCode *src_code) {
     Parser p = parser_make(tokens);
     p.src_code = src_code;
 
-    for(;;) {
-        if(reach_end(&p)) {
+    for (;;) {
+        if (reach_end(&p)) {
             break;
         }
 
-        if(curr_token(&p).type == TokenType::Semicolon) {   // 可选/多余的 ;（含空语句）
+        if (curr_token(&p).type == TokenType::Semicolon) { // 可选/多余的 ;（含空语句）
             advance_token(&p);
             continue;
         }
@@ -126,8 +120,8 @@ Array<Ast *> parse(Array<Token> tokens, SourceCode *src_code) {
         Ast *top_level = nullptr;
 
         // #under_is_file_scope：它下面的顶层声明落文件作用域
-        if(curr_token(&p).type == TokenType::Hash && next_token(&p).type == TokenType::Ident
-           && next_token(&p).token_str == context()->known_global_strings.under_is_file_scope) {
+        if (curr_token(&p).type == TokenType::Hash && next_token(&p).type == TokenType::Ident
+            && next_token(&p).token_str == context()->known_global_strings.under_is_file_scope) {
             const auto hash_token = curr_token(&p);
             const auto name_token = next_token(&p);
 
@@ -135,7 +129,9 @@ Array<Ast *> parse(Array<Token> tokens, SourceCode *src_code) {
             advance_token(&p);
 
             // 留个标记节点，analyser 靠它数重复、定下面的声明落哪
-            top_level = ast_alloc(AstType_UnderIsFileScope, hash_token, merge(hash_token.src_loc, name_token.src_loc));
+            top_level = ast_alloc(
+                AstType_UnderIsFileScope, hash_token, merge(hash_token.src_loc, name_token.src_loc)
+            );
         } else {
             top_level = parse_stmt(&p);
         }
@@ -143,74 +139,72 @@ Array<Ast *> parse(Array<Token> tokens, SourceCode *src_code) {
         p.top_levels.push_back(top_level);
     }
 
-    if(context()->ast_dump) {
+    if (context()->ast_dump) {
         print_ast(p.top_levels);
     }
 
     return p.top_levels;
 }
 
-
 Ast *parse_type(Parser *p) {
     return parse_expr(p, 0);
 }
-
 
 Ast *parse_import(Parser *p) {
     Token import_token = expect_assert(p, TokenType::KW_import);
 
     auto path_succ = expect2(p, TokenType::StringLiteral);
-    if(!path_succ.second) {
+    if (!path_succ.second) {
         advance_to_next_top_level(p);
         return ast_alloc(AstType_BadDecl, import_token);
     }
-    
-    xpString raw_with_quotes = context()->global_strings.strings[path_succ.first.token_str];
-    xpString raw_path = xp_make_string_count(ast_allocator(), raw_with_quotes + 1, xp_string_count(raw_with_quotes) - 2); // 去掉前后的引号
 
-    if(!is_valid_utf8(raw_path)) {
+    xpString raw_with_quotes = context()->global_strings.strings[path_succ.first.token_str];
+    xpString raw_path = xp_make_string_count(
+        ast_allocator(), raw_with_quotes + 1, xp_string_count(raw_with_quotes) - 2
+    ); // 去掉前后的引号
+
+    if (!is_valid_utf8(raw_path)) {
         context()->reporter.report_error(path_succ.first.src_loc, "import 路径不是合法 UTF-8");
         return ast_alloc(AstType_BadDecl, import_token);
     }
 
-    Ast *a = ast_alloc(AstType_Import, import_token, merge(import_token.src_loc, path_succ.first.src_loc));
+    Ast *a = ast_alloc(
+        AstType_Import, import_token, merge(import_token.src_loc, path_succ.first.src_loc)
+    );
     a->Import.path = get_or_insert_global_string(normalize_path(raw_path, ast_allocator()));
-    
 
     return a;
 }
-
 
 Ast *parse_enum_decl(Parser *p) {
     auto name_succ = expect2(p, TokenType::KW_enum);
 
     Ast *type = nullptr;
-    if(curr_token(p).type != TokenType::LeftCurlyBracket) {
+    if (curr_token(p).type != TokenType::LeftCurlyBracket) {
         type = parse_type(p);
     }
-
 
     expect(p, TokenType::LeftCurlyBracket);
 
     Array<Ast *> fields = make_array<Ast *>(ast_allocator());
-    while(!reach_end(p)) {
-        if(curr_token(p).type == TokenType::RightCurlyBracket) {
+    while (!reach_end(p)) {
+        if (curr_token(p).type == TokenType::RightCurlyBracket) {
             break;
         }
 
         Token curr = curr_token(p);
         Token next = next_token(p);
 
-
         Ast *field = nullptr;
-        if(curr.type == TokenType::Ident && next.type == TokenType::DoubleColon) {
+        if (curr.type == TokenType::Ident && next.type == TokenType::DoubleColon) {
             field = parse_const_decl(p);
         } else {
             // TODO: 错误恢复
 
             field = parse_ident(p);
         }
-        
+
         fields.push_back(field);
         expect(p, TokenType::Semicolon);
     }
@@ -225,15 +219,14 @@ Ast *parse_enum_decl(Parser *p) {
     return a;
 }
 
-
 Ast *parse_union_decl(Parser *p) {
     auto name_succ = expect2(p, TokenType::KW_union);
 
     expect(p, TokenType::LeftCurlyBracket);
 
     Array<Ast *> field_types = make_array<Ast *>(ast_allocator());
-    while(!reach_end(p)) {
-        if(curr_token(p).type == TokenType::RightCurlyBracket) {
+    while (!reach_end(p)) {
+        if (curr_token(p).type == TokenType::RightCurlyBracket) {
             break;
         }
 
@@ -241,8 +234,8 @@ Ast *parse_union_decl(Parser *p) {
         expect(p, TokenType::Colon);
         Ast *type_ast = parse_type(p);
 
-        
-        // TODO: 换掉StructField这个名字, 因为它现在不仅仅用于struct了, union的字段也复用了这个AST节点, 但是StructField这个名字又不太合适, 先暂时这样吧
+        // TODO: 换掉StructField这个名字, 因为它现在不仅仅用于struct了,
+        // union的字段也复用了这个AST节点, 但是StructField这个名字又不太合适, 先暂时这样吧
         Ast *field_ast = ast_alloc(AstType_StructField, field_name_token);
         field_ast->StructField.name = field_name_token.token_str;
         field_ast->StructField.type_ast = type_ast;
@@ -261,15 +254,14 @@ Ast *parse_union_decl(Parser *p) {
     return a;
 }
 
-
 Ast *parse_struct_decl(Parser *p) {
     auto name_succ = expect2(p, TokenType::KW_struct);
 
     Ast *align_ast = nullptr;
-    if(curr_token(p).type == TokenType::Hash) {
+    if (curr_token(p).type == TokenType::Hash) {
         expect(p, TokenType::Hash);
         Token directive = expect(p, TokenType::Ident);
-        if(directive.token_str != context()->known_global_strings.align) {
+        if (directive.token_str != context()->known_global_strings.align) {
             context()->reporter.report_error(directive.src_loc, "struct 只支持 #align 指令");
         }
         expect(p, TokenType::LeftBracket);
@@ -280,8 +272,8 @@ Ast *parse_struct_decl(Parser *p) {
     expect(p, TokenType::LeftCurlyBracket);
 
     Array<Ast *> field_types = make_array<Ast *>(ast_allocator());
-    while(!reach_end(p)) {
-        if(curr_token(p).type == TokenType::RightCurlyBracket) {
+    while (!reach_end(p)) {
+        if (curr_token(p).type == TokenType::RightCurlyBracket) {
             break;
         }
 
@@ -289,7 +281,6 @@ Ast *parse_struct_decl(Parser *p) {
         expect(p, TokenType::Colon);
         Ast *type_ast = parse_type(p);
 
-        
         Ast *field_ast = ast_alloc(AstType_StructField, field_name_token);
         field_ast->StructField.name = field_name_token.token_str;
         field_ast->StructField.type_ast = type_ast;
@@ -301,7 +292,6 @@ Ast *parse_struct_decl(Parser *p) {
 
     Token rcb = expect(p, TokenType::RightCurlyBracket);
 
-
     Ast *a = ast_alloc(AstType_StructDeclValue, name_succ.first);
     a->StructDeclValue.fields = field_types;
     a->StructDeclValue.align_ast = align_ast;
@@ -312,13 +302,14 @@ Ast *parse_struct_decl(Parser *p) {
 
 ParsedParams parse_param_list(Parser *p) {
     ParsedParams out = {};
-    out.params = make_array<Ast*>(ast_allocator());
+    out.params = make_array<Ast *>(ast_allocator());
     out.type_var_asts_opt = std::nullopt;
     out.type_var_param_indices = make_array<isize>(ast_allocator());
 
-    if(curr_token(p).type != TokenType::RightBracket && curr_token(p).type != TokenType::ThreeDots) {
+    if (curr_token(p).type != TokenType::RightBracket
+        && curr_token(p).type != TokenType::ThreeDots) {
         Token first = curr_token(p);
-        if(first.type == TokenType::Ident && peek_token(p, 1).type == TokenType::Colon) {
+        if (first.type == TokenType::Ident && peek_token(p, 1).type == TokenType::Colon) {
             out.is_named = true;
         }
     }
@@ -326,9 +317,9 @@ ParsedParams parse_param_list(Parser *p) {
     // TODO: 状态机不好
     p->type_var_info.is_parsing_param_list = true;
     defer(p->type_var_info.is_parsing_param_list = false);
-    
-    while(!reach_end(p) && curr_token(p).type != TokenType::RightBracket) {
-        if(curr_token(p).type == TokenType::ThreeDots) {
+
+    while (!reach_end(p) && curr_token(p).type != TokenType::RightBracket) {
+        if (curr_token(p).type == TokenType::ThreeDots) {
             Token dots = expect(p, TokenType::ThreeDots);
             Ast *param = ast_alloc(AstType_ParamDecl, dots);
             param->ParamDecl.name = dots.token_str;
@@ -339,18 +330,18 @@ ParsedParams parse_param_list(Parser *p) {
             break;
         }
 
-        if(out.is_named) {
+        if (out.is_named) {
             Token name = expect(p, TokenType::Ident);
             expect(p, TokenType::Colon);
             Ast *type_ast = parse_type(p);
 
             // !NOTE: 这里一定得消费掉 type_var_info.is_encountered, 否则把状态带到后面
             // 所以说为什么状态机不好, 这里的逻辑很容易出错
-            if(p->type_var_info.is_encountered) {
+            if (p->type_var_info.is_encountered) {
                 auto& type_var_info = p->type_var_info;
 
-                if(!out.type_var_asts_opt) {
-                    out.type_var_asts_opt = make_array<Ast*>(ast_allocator());
+                if (!out.type_var_asts_opt) {
+                    out.type_var_asts_opt = make_array<Ast *>(ast_allocator());
                 }
 
                 out.type_var_asts_opt->push_back(type_var_info.type_var_ast);
@@ -370,7 +361,7 @@ ParsedParams parse_param_list(Parser *p) {
             out.params.push_back(parse_type(p));
         }
 
-        if(curr_token(p).type != TokenType::RightBracket) {
+        if (curr_token(p).type != TokenType::RightBracket) {
             expect(p, TokenType::Comma);
         }
     }
@@ -380,14 +371,14 @@ ParsedParams parse_param_list(Parser *p) {
 }
 
 bool parse_function_tail(Parser *p, FunctionTail *out) {
-    if(curr_token(p).type != TokenType::Arrow) {
+    if (curr_token(p).type != TokenType::Arrow) {
         return false;
     }
     advance_token(p);
 
     out->return_type_ast = nullptr;
     out->infer_return_type = false;
-    if(curr_token(p).type == TokenType::Question) {
+    if (curr_token(p).type == TokenType::Question) {
         out->infer_return_type = true;
         advance_token(p);
     } else {
@@ -395,15 +386,15 @@ bool parse_function_tail(Parser *p, FunctionTail *out) {
     }
 
     out->is_extern_c = false;
-    if(curr_token(p).type == TokenType::KW_extern_C) {
+    if (curr_token(p).type == TokenType::KW_extern_C) {
         out->is_extern_c = true;
         advance_token(p);
     }
 
     out->is_builtin = false;
-    if(curr_token(p).type == TokenType::Hash && next_token(p).type == TokenType::Ident) {
+    if (curr_token(p).type == TokenType::Hash && next_token(p).type == TokenType::Ident) {
         Token directive_token = next_token(p);
-        if(directive_token.token_str == context()->known_global_strings.builtin) {
+        if (directive_token.token_str == context()->known_global_strings.builtin) {
             advance_token(p);
             advance_token(p);
             out->is_builtin = true;
@@ -420,17 +411,21 @@ bool parse_function_tail(Parser *p, FunctionTail *out) {
     return true;
 }
 
-Ast *parse_function_decl(Parser *p, Token lb, ParsedParams pre, FunctionTail tail, bool is_comptime_func) {
-    if(tail.infer_return_type && tail.is_extern_c) {
-        context()->reporter.report_error(pre.rb.src_loc, "extern \"C\" function cannot use '-> ?' to infer return type");
+Ast *parse_function_decl(
+    Parser *p, Token lb, ParsedParams pre, FunctionTail tail, bool is_comptime_func
+) {
+    if (tail.infer_return_type && tail.is_extern_c) {
+        context()->reporter.report_error(
+            pre.rb.src_loc, "extern \"C\" function cannot use '-> ?' to infer return type"
+        );
         Ast *a = ast_alloc(AstType_BadExpr, pre.rb);
         a->src_loc = pre.rb.src_loc;
         return a;
     }
 
-    if(!pre.is_named) {
-        for(auto&& it : pre.params) {
-            if(it->type != AstType_ParamDecl) {
+    if (!pre.is_named) {
+        for (auto&& it : pre.params) {
+            if (it->type != AstType_ParamDecl) {
                 Ast *pd = ast_alloc(AstType_ParamDecl, pre.rb);
                 pd->ParamDecl.name = context()->known_global_strings.empty;
                 pd->ParamDecl.type_ast = it;
@@ -445,7 +440,8 @@ Ast *parse_function_decl(Parser *p, Token lb, ParsedParams pre, FunctionTail tai
     SourceLocation loc;
     // extern "C" 只标记 ABI 边界，不再等同于“没有函数体”：
     // 后面紧跟 '{' 就是带体的定义，否则是纯声明（libc 那一批）。
-    if(tail.is_builtin || (tail.is_extern_c && curr_token(p).type != TokenType::LeftCurlyBracket)) {
+    if (tail.is_builtin
+        || (tail.is_extern_c && curr_token(p).type != TokenType::LeftCurlyBracket)) {
         loc = merge(lb.src_loc, tail.last_token.src_loc);
     } else {
         body = parse_block(p);
@@ -466,7 +462,7 @@ Ast *parse_function_decl(Parser *p, Token lb, ParsedParams pre, FunctionTail tai
     a->FunctionDeclValue.has_generic_param_type = false;
     a->FunctionDeclValue.type_var_asts = {};
     a->FunctionDeclValue.type_var_param_indices = {};
-    if(pre.type_var_asts_opt) {
+    if (pre.type_var_asts_opt) {
         a->FunctionDeclValue.has_generic_param_type = true;
         a->FunctionDeclValue.type_var_asts = pre.type_var_asts_opt.value();
         a->FunctionDeclValue.type_var_param_indices = pre.type_var_param_indices;
@@ -476,15 +472,17 @@ Ast *parse_function_decl(Parser *p, Token lb, ParsedParams pre, FunctionTail tai
 }
 
 Ast *parse_function_type(Parser *p, Token lb, ParsedParams pre, FunctionTail tail) {
-    if(tail.infer_return_type) {
-        context()->reporter.report_error(pre.rb.src_loc, "pure function type cannot use '-> ?' to infer return type");
+    if (tail.infer_return_type) {
+        context()->reporter.report_error(
+            pre.rb.src_loc, "pure function type cannot use '-> ?' to infer return type"
+        );
         Ast *a = ast_alloc(AstType_BadExpr, pre.rb);
         a->src_loc = pre.rb.src_loc;
         return a;
     }
 
-    Array<Ast*> param_types = make_array<Ast*>(ast_allocator());
-    if(pre.is_named) {
+    Array<Ast *> param_types = make_array<Ast *>(ast_allocator());
+    if (pre.is_named) {
         FOR(pre.params) {
             param_types.push_back(it->ParamDecl.type_ast);
         }
@@ -503,7 +501,7 @@ Ast *parse_function_type(Parser *p, Token lb, ParsedParams pre, FunctionTail tai
 Ast *parse_assignment_or_expr(Parser *p) {
     Ast *left = parse_expr(p, 0);
 
-    if(curr_token(p).type == TokenType::Equal) {
+    if (curr_token(p).type == TokenType::Equal) {
         Token equal_token = expect(p, TokenType::Equal);
         Ast *right = parse_expr(p, 0);
 
@@ -518,7 +516,6 @@ Ast *parse_assignment_or_expr(Parser *p) {
     }
 }
 
-
 Ast *parse_const_decl(Parser *p) {
     Token name_token;
     auto name_succ = expect2(p, TokenType::Ident);
@@ -526,22 +523,20 @@ Ast *parse_const_decl(Parser *p) {
 
     // 有类型注解的常量声明
     Ast *type_ast = nullptr;
-    if(curr_token(p).type == TokenType::Colon) {
+    if (curr_token(p).type == TokenType::Colon) {
         expect(p, TokenType::Colon);
         type_ast = parse_type(p);
     }
 
-
     expect(p, TokenType::DoubleColon);
-
 
     Ast *value_ast = nullptr;
     Token curr = curr_token(p);
 
     // `name :: #builtin`：内建标记（非值），仅 builtin 包合法（在分析期校验）
     bool is_builtin = false;
-    if(curr.type == TokenType::Hash && next_token(p).type == TokenType::Ident
-       && next_token(p).token_str == context()->known_global_strings.builtin) {
+    if (curr.type == TokenType::Hash && next_token(p).type == TokenType::Ident
+        && next_token(p).token_str == context()->known_global_strings.builtin) {
         expect(p, TokenType::Hash);
         expect(p, TokenType::Ident);
         is_builtin = true;
@@ -549,29 +544,25 @@ Ast *parse_const_decl(Parser *p) {
         value_ast = parse_expr(p, 0);
     }
 
-
     Ast *const_decl = ast_alloc(AstType_ConstDecl, name_token);
     const_decl->ConstDecl.name = name_token.token_str;
     const_decl->ConstDecl.type_ast = type_ast;
     const_decl->ConstDecl.value_ast = value_ast;
     const_decl->ConstDecl.is_builtin = is_builtin;
-    const_decl->src_loc = is_builtin ? name_token.src_loc : merge(name_token.src_loc, value_ast->src_loc);
+    const_decl->src_loc =
+        is_builtin ? name_token.src_loc : merge(name_token.src_loc, value_ast->src_loc);
 
     return const_decl;
 }
 
-
-
-
 Ast *parse_var_decl(Parser *p) {
-
     Token name_token;
     auto name_succ = expect2(p, TokenType::Ident);
     name_token = name_succ.first;
 
     Ast *a = nullptr;
     Token curr = curr_token(p);
-    switch(curr.type) {
+    switch (curr.type) {
         case TokenType::ColonEqual: {
             // VariableDecl without type annotation
 
@@ -582,7 +573,7 @@ Ast *parse_var_decl(Parser *p) {
             a->VariableDecl.var_name = name_token.token_str;
 
             Token curr = curr_token(p);
-            if(curr.type == TokenType::TripleMinus) {
+            if (curr.type == TokenType::TripleMinus) {
                 // 无初始化
 
                 Token tm = expect(p, TokenType::TripleMinus);
@@ -604,21 +595,21 @@ Ast *parse_var_decl(Parser *p) {
 
         case TokenType::Colon: {
             // VariableDecl with type annotation
-            
+
             expect(p, Colon);
-            
+
             a = ast_alloc(AstType_VariableDecl, name_token);
 
             a->VariableDecl.var_name = name_token.token_str;
 
             a->VariableDecl.type_ast = parse_type(p);
-            
+
             Token curr = curr_token(p);
-            if(curr.type == TokenType::Equal) {
+            if (curr.type == TokenType::Equal) {
                 expect(p, TokenType::Equal);
 
                 Token curr = curr_token(p);
-                if(curr.type == TokenType::TripleMinus) {
+                if (curr.type == TokenType::TripleMinus) {
                     // 无初始化
 
                     Token tm = expect(p, TokenType::TripleMinus);
@@ -635,7 +626,7 @@ Ast *parse_var_decl(Parser *p) {
 
                     a->src_loc = merge(a->token.src_loc, a->VariableDecl.expr->src_loc);
                 }
-                
+
             } else {
                 // 零初始化
 
@@ -650,122 +641,115 @@ Ast *parse_var_decl(Parser *p) {
         default: {
             UNREACHABLE();
         } break;
-
     }
 
     return a;
 }
-
 
 Ast *parse_stmt(Parser *p) {
     Token curr = curr_token(p);
     Token next = next_token(p);
 
     Ast *a = nullptr;
-    switch(curr.type) {
-    case TokenType::KW_if:
-        a = parse_if(p);
-        break;
+    switch (curr.type) {
+        case TokenType::KW_if:
+            a = parse_if(p);
+            break;
 
-    case TokenType::KW_for:
-        a = parse_for(p);
-        break;
+        case TokenType::KW_for:
+            a = parse_for(p);
+            break;
 
+        case TokenType::LeftCurlyBracket:
+            a = parse_block(p);
+            break;
 
-    case TokenType::LeftCurlyBracket:
-        a = parse_block(p);
-        break;
+        case TokenType::KW_return:
+            a = ast_alloc(AstType_ReturnStmt, curr);
+            advance_token(p);
 
-    case TokenType::KW_return:
-        a = ast_alloc(AstType_ReturnStmt, curr);
-        advance_token(p);
+            if (curr_token(p).type != TokenType::Semicolon) {
+                a->ReturnStmt.expr = parse_expr(p, 0);
+                a->src_loc = merge(a->token.src_loc, a->ReturnStmt.expr->src_loc);
+            } else {
+                a->ReturnStmt.expr = nullptr;
+                a->src_loc = a->token.src_loc;
+            }
 
-        if(curr_token(p).type != TokenType::Semicolon) {
-            a->ReturnStmt.expr = parse_expr(p, 0);
-            a->src_loc = merge(a->token.src_loc, a->ReturnStmt.expr->src_loc);
-        } else {
-            a->ReturnStmt.expr = nullptr;
+            break;
+
+        case TokenType::KW_break:
+            a = ast_alloc(AstType_Break);
+            a->token = expect(p, TokenType::KW_break);
             a->src_loc = a->token.src_loc;
-        }
+            break;
 
-        break;
+        case TokenType::KW_continue:
+            a = ast_alloc(AstType_Continue);
+            a->token = expect(p, TokenType::KW_continue);
+            a->src_loc = a->token.src_loc;
+            break;
 
-    case TokenType::KW_break:
-        a = ast_alloc(AstType_Break);
-        a->token = expect(p, TokenType::KW_break);
-        a->src_loc = a->token.src_loc;
-        break;
+        case TokenType::Ident:
+            if (next.type == TokenType::ColonEqual || next.type == TokenType::Colon) {
+                a = parse_var_decl(p);
 
-    case TokenType::KW_continue:
-        a = ast_alloc(AstType_Continue);
-        a->token = expect(p, TokenType::KW_continue);
-        a->src_loc = a->token.src_loc;
-        break;
+            } else if (next.type == TokenType::DoubleColon) {
+                a = parse_const_decl(p);
+            } else {
+                a = parse_assignment_or_expr(p);
+            }
+            break;
 
-    case TokenType::Ident:
-        if(next.type == TokenType::ColonEqual || next.type == TokenType::Colon) {
-            a = parse_var_decl(p);
+        // TODO: 放到parse_const_decl里去处理
+        case TokenType::KW_import:
+            a = parse_import(p);
 
-        } else if(next.type == TokenType::DoubleColon) {
-            a = parse_const_decl(p);
-        } else {
+            // 特殊处理, 包装成ConstDecl, 这样就不需要在顶层语义分析阶段单独处理import了
+            {
+                Ast *import_ast = a;
+                a = ast_alloc(AstType_ConstDecl, import_ast->token);
+                a->ConstDecl.name = get_or_insert_global_string(get_last_component_of_path(
+                    get_global_string(import_ast->Import.path), ast_allocator()
+                ));
+                a->ConstDecl.value_ast = import_ast;
+                a->src_loc = import_ast->src_loc;
+            }
+
+            break;
+
+        case TokenType::Hash:
+            if (next.type == TokenType::KW_if) {
+                a = parse_comptime_if(p);
+            } else {
+                a = parse_assignment_or_expr(p);
+            }
+
+            break;
+
+        case TokenType::KW_defer:
+            a = ast_alloc(AstType_DeferStmt);
+            a->token = expect(p, TokenType::KW_defer);
+
+            a->DeferStmt.defered_statement = parse_stmt(p);
+            a->src_loc = merge(a->token.src_loc, a->DeferStmt.defered_statement->src_loc);
+
+            break;
+
+        default:
             a = parse_assignment_or_expr(p);
-
-        }
-        break;
-    
-    // TODO: 放到parse_const_decl里去处理
-    case TokenType::KW_import:
-        a = parse_import(p);
-
-        // 特殊处理, 包装成ConstDecl, 这样就不需要在顶层语义分析阶段单独处理import了
-        {
-            Ast *import_ast = a;
-            a = ast_alloc(AstType_ConstDecl, import_ast->token);
-            a->ConstDecl.name = get_or_insert_global_string(get_last_component_of_path(get_global_string(import_ast->Import.path), ast_allocator()));
-            a->ConstDecl.value_ast = import_ast;
-            a->src_loc = import_ast->src_loc;
-        }
-
-
-        break;
-
-    case TokenType::Hash:
-        if(next.type == TokenType::KW_if) {
-            a = parse_comptime_if(p);
-        } else {
-            a = parse_assignment_or_expr(p);
-        }
-
-        break;
-
-    case TokenType::KW_defer:
-        a = ast_alloc(AstType_DeferStmt);
-        a->token = expect(p, TokenType::KW_defer);
-
-        a->DeferStmt.defered_statement = parse_stmt(p);
-        a->src_loc = merge(a->token.src_loc, a->DeferStmt.defered_statement->src_loc);
-
-        break;
-    
-    default:
-        a = parse_assignment_or_expr(p);
-        break;
+            break;
     }
 
     return a;
 }
 
-
-
-
 Ast *parse_block(Parser *p) {
     Ast *a = ast_alloc(AstType_Block, expect(p, TokenType::LeftCurlyBracket));
     auto stmts = make_array<Ast *>(ast_allocator());
 
-
     while (curr_token(p).type != TokenType::RightCurlyBracket && !reach_end(p)) {
-        if(curr_token(p).type == TokenType::Semicolon) {   // 可选/多余的 ;（含空语句）
+        if (curr_token(p).type == TokenType::Semicolon) { // 可选/多余的 ;（含空语句）
             advance_token(p);
             continue;
         }
@@ -781,15 +765,13 @@ Ast *parse_block(Parser *p) {
     return a;
 }
 
-
-
 Ast *parse_if(Parser *p) {
     Token if_token = expect(p, TokenType::KW_if);
 
     Ast *condition = parse_expr(p, 0);
 
     // if ... then ... else ... 是表达式，if ... { } 是语句
-    if(curr_token(p).type == TokenType::KW_then) {
+    if (curr_token(p).type == TokenType::KW_then) {
         return parse_if_tail(p, if_token, condition);
     }
 
@@ -799,10 +781,13 @@ Ast *parse_if(Parser *p) {
     a->IfStmt.then_block = parse_block(p);
 
     a->IfStmt.else_block = nullptr;
-    if(curr_token(p).type == TokenType::KW_else) {
+    if (curr_token(p).type == TokenType::KW_else) {
         expect(p, TokenType::KW_else);
-        if(curr_token(p).type == TokenType::KW_if) {
-            a->IfStmt.else_block = ast_alloc(AstType_Block, curr_token(p)); // 虚拟的Block节点, 只是为了else if的情况, 让else if的条件和then块都成为这个Block节点的子节点, 这样就能统一else if和else的处理了
+        if (curr_token(p).type == TokenType::KW_if) {
+            a->IfStmt.else_block = ast_alloc(
+                AstType_Block, curr_token(p)
+            ); // 虚拟的Block节点, 只是为了else if的情况, 让else
+               // if的条件和then块都成为这个Block节点的子节点, 这样就能统一else if和else的处理了
             a->IfStmt.else_block->Block.statements = make_array<Ast *>(ast_allocator());
             a->IfStmt.else_block->Block.statements.push_back(parse_if(p));
 
@@ -812,7 +797,7 @@ Ast *parse_if(Parser *p) {
         }
     }
 
-    if(a->IfStmt.else_block != nullptr) {
+    if (a->IfStmt.else_block != nullptr) {
         a->src_loc = merge(a->token.src_loc, a->IfStmt.else_block->src_loc);
     } else {
         a->src_loc = merge(a->token.src_loc, a->IfStmt.then_block->src_loc);
@@ -824,8 +809,7 @@ Ast *parse_if(Parser *p) {
 Ast *parse_comptime_if(Parser *p, bool is_after_else) {
     const auto& first_token = curr_token(p);
 
-
-    if(!is_after_else) {
+    if (!is_after_else) {
         expect(p, TokenType::Hash);
     }
     expect(p, TokenType::KW_if);
@@ -836,10 +820,13 @@ Ast *parse_comptime_if(Parser *p, bool is_after_else) {
     auto *then_block = parse_block(p);
 
     Ast *else_block = nullptr;
-    if(curr_token(p).type == TokenType::KW_else) {
+    if (curr_token(p).type == TokenType::KW_else) {
         expect(p, TokenType::KW_else);
-        if(curr_token(p).type == TokenType::KW_if) {
-            else_block = ast_alloc(AstType_Block, curr_token(p)); // 虚拟的Block节点, 只是为了else if的情况, 让else if的条件和then块都成为这个Block节点的子节点, 这样就能统一else if和else的处理了
+        if (curr_token(p).type == TokenType::KW_if) {
+            else_block = ast_alloc(
+                AstType_Block, curr_token(p)
+            ); // 虚拟的Block节点, 只是为了else if的情况, 让else
+               // if的条件和then块都成为这个Block节点的子节点, 这样就能统一else if和else的处理了
             else_block->Block.statements = make_array<Ast *>(ast_allocator());
             else_block->Block.statements.push_back(parse_comptime_if(p, true));
 
@@ -849,14 +836,15 @@ Ast *parse_comptime_if(Parser *p, bool is_after_else) {
         }
     }
 
-    const auto loc = merge(first_token.src_loc, else_block ? else_block->src_loc : then_block->src_loc);
+    const auto loc =
+        merge(first_token.src_loc, else_block ? else_block->src_loc : then_block->src_loc);
 
     a.ComptimeIf.condition = cond_ast;
     a.ComptimeIf.true_branch = then_block;
     a.ComptimeIf.false_branch = else_block;
     a.src_loc = loc;
 
-    auto* ast = ast_alloc(AstType_ComptimeIf);
+    auto *ast = ast_alloc(AstType_ComptimeIf);
     *ast = a;
 
     return ast;
@@ -879,13 +867,12 @@ Ast *parse_if_tail(Parser *p, Token if_token, Ast *condition) {
     return a;
 }
 
-
 Ast *parse_for(Parser *p) {
     Ast *a = ast_alloc(AstType_ForStmt);
     a->token = expect(p, TokenType::KW_for);
 
     // 1. Infinite loop: for { ... }
-    if(curr_token(p).type == TokenType::LeftCurlyBracket) {
+    if (curr_token(p).type == TokenType::LeftCurlyBracket) {
         a->ForStmt.body = parse_block(p);
         a->src_loc = merge(a->token.src_loc, a->ForStmt.body->src_loc);
         return a;
@@ -897,32 +884,32 @@ Ast *parse_for(Parser *p) {
     bool has_index = false;
     isize offset = 0;
 
-    if(peek_token(p, offset).type == TokenType::Star) {
+    if (peek_token(p, offset).type == TokenType::Star) {
         is_ptr_iter = true;
         offset++;
     }
 
     auto t0 = peek_token(p, offset).type;
-    if(t0 == TokenType::Ident) {
+    if (t0 == TokenType::Ident) {
         auto t1 = peek_token(p, offset + 1).type;
-        if(t1 == TokenType::Colon || t1 == TokenType::KW_in) {
+        if (t1 == TokenType::Colon || t1 == TokenType::KW_in) {
             is_for_in = true;
-        } else if(t1 == TokenType::Comma) {
+        } else if (t1 == TokenType::Comma) {
             auto t2 = peek_token(p, offset + 2).type;
-            if(t2 == TokenType::Ident) {
+            if (t2 == TokenType::Ident) {
                 has_index = true;
                 auto t3 = peek_token(p, offset + 3).type;
-                if(t3 == TokenType::Colon || t3 == TokenType::KW_in) {
+                if (t3 == TokenType::Colon || t3 == TokenType::KW_in) {
                     is_for_in = true;
                 }
             }
         }
     }
 
-    if(is_for_in) {
+    if (is_for_in) {
         a->ForStmt.iter_by_ptr = is_ptr_iter;
 
-        if(is_ptr_iter) {
+        if (is_ptr_iter) {
             expect(p, TokenType::Star);
         }
         Token item_tok = expect(p, TokenType::Ident);
@@ -932,14 +919,14 @@ Ast *parse_for(Parser *p) {
         var_decl->VariableDecl.expr = nullptr;
         var_decl->VariableDecl.no_zero_init = false;
 
-        if(curr_token(p).type == TokenType::Colon) {
+        if (curr_token(p).type == TokenType::Colon) {
             advance_token(p);
             var_decl->VariableDecl.type_ast = parse_type(p);
         }
 
         a->ForStmt.iter_var = var_decl;
 
-        if(has_index) {
+        if (has_index) {
             expect(p, TokenType::Comma);
             Token idx_tok = expect(p, TokenType::Ident);
             Ast *idx_decl = ast_alloc(AstType_VariableDecl, idx_tok);
@@ -947,7 +934,7 @@ Ast *parse_for(Parser *p) {
             idx_decl->VariableDecl.expr = nullptr;
             idx_decl->VariableDecl.no_zero_init = false;
 
-            if(curr_token(p).type == TokenType::Colon) {
+            if (curr_token(p).type == TokenType::Colon) {
                 advance_token(p);
                 idx_decl->VariableDecl.type_ast = parse_type(p);
             }
@@ -958,12 +945,16 @@ Ast *parse_for(Parser *p) {
         expect(p, TokenType::KW_in);
 
         a->ForStmt.iterable = parse_expr(p, 0);
-        if(curr_token(p).type == TokenType::DotDot) {
+        if (curr_token(p).type == TokenType::DotDot) {
             advance_token(p);
             a->ForStmt.iterable_end = parse_expr(p, 0);
         }
 
-        var_decl->src_loc = merge(item_tok.src_loc, a->ForStmt.iterable_end ? a->ForStmt.iterable_end->src_loc : a->ForStmt.iterable->src_loc);
+        var_decl->src_loc = merge(
+            item_tok.src_loc,
+            a->ForStmt.iterable_end ? a->ForStmt.iterable_end->src_loc
+                                    : a->ForStmt.iterable->src_loc
+        );
 
     } else {
         a->ForStmt.condition = parse_expr(p, 0);
@@ -974,8 +965,6 @@ Ast *parse_for(Parser *p) {
     return a;
 }
 
-
-
 Ast *parse_string_literal(Parser *p) {
     ASSERT(curr_token(p).type == TokenType::StringLiteral);
 
@@ -985,21 +974,20 @@ Ast *parse_string_literal(Parser *p) {
     const isize raw_str_length = xp_string_count(raw_str_with_quotes);
     ASSERT(raw_str_with_quotes[0] == '"' && raw_str_with_quotes[raw_str_length - 1] == '"');
 
-
     isize raw_str_count = raw_str_length - 2; // 去掉前后的引号
-    char *iter = raw_str_with_quotes + 1; // 跳过开头的引号
+    char *iter = raw_str_with_quotes + 1;     // 跳过开头的引号
 
-    xpString parsed_str = xp_make_string(ast_allocator(), ""); // 先创建一个空字符串, 后面逐个字符追加
-
+    xpString parsed_str =
+        xp_make_string(ast_allocator(), ""); // 先创建一个空字符串, 后面逐个字符追加
 
     isize curr_index = 0;
-    while(curr_index < raw_str_count) {
-        if(iter[curr_index] == '\\') {
+    while (curr_index < raw_str_count) {
+        if (iter[curr_index] == '\\') {
             // 处理转义字符
 
             curr_index += 1; // 跳过反斜杠
 
-            if(curr_index >= raw_str_count) {
+            if (curr_index >= raw_str_count) {
                 context()->reporter.report(
                     ErrorLevel::Error,
                     str_token.src_loc,
@@ -1008,7 +996,7 @@ Ast *parse_string_literal(Parser *p) {
                 break;
             }
 
-            switch(iter[curr_index]) {
+            switch (iter[curr_index]) {
                 case 'n':
                     xp_string_append_char(&parsed_str, '\n');
                     curr_index += 1;
@@ -1029,7 +1017,7 @@ Ast *parse_string_literal(Parser *p) {
                     xp_string_append_char(&parsed_str, '"');
                     curr_index += 1;
                     break;
-                case '\'': 
+                case '\'':
                     xp_string_append_char(&parsed_str, '\'');
                     curr_index += 1;
                     break;
@@ -1050,17 +1038,23 @@ Ast *parse_string_literal(Parser *p) {
                     curr_index += 1;
                     break;
 
-                case '0': case '1': case '2': case '3': 
-                case '4': case '5': case '6': case '7': {
+                case '0':
+                case '1':
+                case '2':
+                case '3':
+                case '4':
+                case '5':
+                case '6':
+                case '7': {
                     // 八进制转义, 最多三位八进制数
 
                     u32 value = 0;
                     isize count = 0;
 
-                    while(curr_index < raw_str_count && count < 3) {
+                    while (curr_index < raw_str_count && count < 3) {
                         char curr_char = iter[curr_index];
 
-                        if(curr_char >= '0' && curr_char <= '7') {
+                        if (curr_char >= '0' && curr_char <= '7') {
                             value = value * 8 + (curr_char - '0');
                             curr_index += 1;
                             count += 1;
@@ -1069,9 +1063,9 @@ Ast *parse_string_literal(Parser *p) {
                         }
                     }
 
-                    xp_string_append_char(&parsed_str, cast(char)value);
+                    xp_string_append_char(&parsed_str, cast(char) value);
                 } break;
-                
+
                 case 'x': {
                     // 十进制
                     u32 value = 0;
@@ -1079,51 +1073,49 @@ Ast *parse_string_literal(Parser *p) {
 
                     curr_index += 1; // 跳过 'x'
 
-                    while(curr_index < raw_str_count) {
+                    while (curr_index < raw_str_count) {
                         char curr_char = iter[curr_index];
                         int digit = -1;
 
-                        if(curr_char >= '0' && curr_char <= '9') {
+                        if (curr_char >= '0' && curr_char <= '9') {
                             digit = curr_char - '0';
-                        } else if(curr_char >= 'a' && curr_char <= 'f') {
+                        } else if (curr_char >= 'a' && curr_char <= 'f') {
                             digit = curr_char - 'a' + 10;
-                        } else if(curr_char >= 'A' && curr_char <= 'F') {
+                        } else if (curr_char >= 'A' && curr_char <= 'F') {
                             digit = curr_char - 'A' + 10;
                         } else {
                             break;
                         }
 
-                        if(digit != -1) {
+                        if (digit != -1) {
                             value = (value << 4) | digit;
                             has_digits = true;
                             curr_index += 1;
                         } else {
                             break;
                         }
-
                     }
 
-                    if(!has_digits) {
+                    if (!has_digits) {
                         context()->reporter.report(
                             ErrorLevel::Error,
                             str_token.src_loc,
                             "invalid escape sequence in string literal: \\x must be followed by at least one hexadecimal digit"
                         );
                     } else {
-                        xp_string_append_char(&parsed_str, cast(char)value);
+                        xp_string_append_char(&parsed_str, cast(char) value);
                     }
                 } break;
 
-
-                
                 default:
                     context()->reporter.report(
                         ErrorLevel::Error,
-                        SourceLocation(*p->src_code, Span{str_token.src_loc.span.start + 1 + curr_index, 1}),
+                        SourceLocation(
+                            *p->src_code, Span{str_token.src_loc.span.start + 1 + curr_index, 1}
+                        ),
                         "invalid escape sequence in string literal: unrecognized escape character"
                     );
             }
-
 
         } else {
             // 非转义字符, 直接追加
@@ -1133,8 +1125,7 @@ Ast *parse_string_literal(Parser *p) {
         }
     }
 
-    
-    if(curr_index == raw_str_count) {
+    if (curr_index == raw_str_count) {
         // 代表解析成功
 
         Ast *a = ast_alloc(AstType_StringLiteralExpr, str_token, str_token.src_loc);
@@ -1150,7 +1141,7 @@ Ast *parse_string_literal(Parser *p) {
 
 Ast *parse_expr_factor(Parser *p, bool allow_struct_init) {
     RecursionGuard depth_guard;
-    if(depth_guard.exceeded) {
+    if (depth_guard.exceeded) {
         Ast *bad = ast_alloc(AstType_BadExpr, curr_token(p));
         bad->src_loc = curr_token(p).src_loc;
         return bad;
@@ -1161,209 +1152,199 @@ Ast *parse_expr_factor(Parser *p, bool allow_struct_init) {
 
     Token curr = curr_token(p);
 
-
-    if(is_unary_op(curr.type)) {
+    if (is_unary_op(curr.type)) {
         advance_token(p);
         a = parse_unary_expr_or_neg_num(p, curr);
     } else {
-        switch (curr.type)
-        {
+        switch (curr.type) {
+            // 字面量
+            case TokenType::Integer:
+            case TokenType::Float:
+            case TokenType::KW_true:
+            case TokenType::KW_false:
+                a = parse_constant(p);
+                break;
 
-        // 字面量
-        case TokenType::Integer:
-        case TokenType::Float:
-        case TokenType::KW_true:
-        case TokenType::KW_false:
-            a = parse_constant(p);
-            break;
+            // 关键字常量
+            case TokenType::KW_null: {
+                a = ast_alloc(AstType_Constant);
 
-        // 关键字常量
-        case TokenType::KW_null: {
-            a = ast_alloc(AstType_Constant);
+                Value null_val = make_value(pointer_type(easy_type(Type_void)));
+                null_val.is_null = true;
 
-            Value null_val = make_value(pointer_type(easy_type(Type_void)));
-            null_val.is_null = true;
+                a->Constant.value = null_val;
 
-            a->Constant.value = null_val;
+                a->token = expect(p, curr.type);
+                a->src_loc = a->token.src_loc;
 
-            a->token = expect(p, curr.type);
-            a->src_loc = a->token.src_loc;
+            } break;
 
-        } break;
-        
+            // (expr)
+            // (params...) -> type
+            // $(params...) -> type { ... }
+            // $T
+            case TokenType::LeftBracket:
+            case TokenType::Dollar: {
+                bool is_comptime_func = false;
 
-        // (expr)
-        // (params...) -> type
-        // $(params...) -> type { ... }
-        // $T
-        case TokenType::LeftBracket:
-        case TokenType::Dollar: {
-            bool is_comptime_func = false;
+                if (curr.type == TokenType::Dollar) {
+                    expect(p, TokenType::Dollar);
 
-            if(curr.type == TokenType::Dollar) {
-                expect(p, TokenType::Dollar);
+                    auto curr_tk = curr_token(p);
 
-                auto curr_tk = curr_token(p);
+                    // $(...) ... or $T
+                    if (curr_tk.type == TokenType::LeftBracket) {
+                        is_comptime_func = true;
 
-                // $(...) ... or $T
-                if(curr_tk.type == TokenType::LeftBracket) {
+                    } else if (curr_tk.type == TokenType::Ident) {
+                        expect(p, TokenType::Ident);
 
-                    is_comptime_func = true;
+                        a = ast_alloc(AstType_TypeVariableDeclInParam, curr_tk);
+                        a->TypeVariableDeclInParam.name = curr_tk.token_str;
+                        a->src_loc = merge(curr.src_loc, curr_tk.src_loc);
 
-                } else if(curr_tk.type == TokenType::Ident) {
-                    expect(p, TokenType::Ident);
+                        // TODO: 状态机不好
+                        p->type_var_info.is_encountered = true;
+                        p->type_var_info.type_var_ast = a;
 
-                    a = ast_alloc(AstType_TypeVariableDeclInParam, curr_tk);
-                    a->TypeVariableDeclInParam.name = curr_tk.token_str;
-                    a->src_loc = merge(curr.src_loc, curr_tk.src_loc);
-                    
-                    // TODO: 状态机不好
-                    p->type_var_info.is_encountered = true;
-                    p->type_var_info.type_var_ast = a;
+                        break;
+                    } else {
+                        // @todo: 不太准
+                        report_unexpected(p, "'(' after '$'");
 
-                    break;
+                        a = ast_alloc(AstType_BadExpr, curr_tk);
+                        break;
+                    }
+                }
+
+                Token lb = expect(p, TokenType::LeftBracket);
+
+                ParsedParams pre = parse_param_list(p);
+
+                FunctionTail tail = {};
+                bool has_arrow = parse_function_tail(p, &tail);
+
+                if (!has_arrow) {
+                    if (pre.params.count == 1 && !pre.must_be_c_fn && !pre.is_named) {
+                        a = pre.params[0]; // (expr)
+                    } else {
+                        report_unexpected(p, "-> (function type) or single expression");
+                        a = ast_alloc(AstType_BadExpr, pre.rb);
+                        a->src_loc = pre.rb.src_loc;
+                    }
                 } else {
+                    if (pre.must_be_c_fn && !tail.is_extern_c) {
+                        context()->reporter.report_error(
+                            merge(pre.rb.src_loc, tail.last_token.src_loc),
+                            "functions with variable arguments must be declared as extern C"
+                        );
+                    }
 
-                    // @todo: 不太准
-                    report_unexpected(p, "'(' after '$'");
-
-                    a = ast_alloc(AstType_BadExpr, curr_tk);
-                    break;
+                    if (tail.is_extern_c || tail.is_builtin
+                        || curr_token(p).type == TokenType::LeftCurlyBracket) {
+                        a = parse_function_decl(p, lb, pre, tail, is_comptime_func);
+                    } else {
+                        a = parse_function_type(p, lb, pre, tail);
+                    }
                 }
+            } break;
 
-            }
+            case TokenType::KW_import: {
+                a = parse_import(p);
+            } break;
 
-            Token lb = expect(p, TokenType::LeftBracket);
+            // 指针类型 / 数组类型 / 切片类型
+            case TokenType::Star: {
+                a = ast_alloc(AstType_PointerType, expect(p, TokenType::Star));
+                Ast *pointed = parse_expr(p, 0, allow_struct_init);
+                a->PointerType.pointed_type_ast = pointed;
+                a->src_loc = merge(a->token.src_loc, pointed->src_loc);
+            } break;
 
-            ParsedParams pre = parse_param_list(p);
-
-            FunctionTail tail = {};
-            bool has_arrow = parse_function_tail(p, &tail);
-
-            if(!has_arrow) {
-                if(pre.params.count == 1 && !pre.must_be_c_fn && !pre.is_named) {
-                    a = pre.params[0];  // (expr)
+            case TokenType::LeftSquareBracket: {
+                if (next_token(p).type == TokenType::RightSquareBracket) {
+                    // Slice type
+                    a = ast_alloc(AstType_SliceType, curr_token(p));
+                    expect(p, TokenType::LeftSquareBracket);
+                    expect(p, TokenType::RightSquareBracket);
+                    Ast *elem = parse_expr(p, 0, false);
+                    a->SliceType.element_type_ast = elem;
+                    a->src_loc = merge(a->token.src_loc, elem->src_loc);
                 } else {
-                    report_unexpected(p, "-> (function type) or single expression");
-                    a = ast_alloc(AstType_BadExpr, pre.rb);
-                    a->src_loc = pre.rb.src_loc;
+                    // Array type
+                    a = ast_alloc(AstType_ArrayType, expect(p, TokenType::LeftSquareBracket));
+                    Ast *count = parse_expr(p, 0);
+                    a->ArrayType.count_expr = count;
+                    expect(p, TokenType::RightSquareBracket);
+                    Ast *elem = parse_expr(p, 0, false);
+                    a->ArrayType.element_type_ast = elem;
+                    a->src_loc = merge(a->token.src_loc, elem->src_loc);
                 }
-            } else {
-                if(pre.must_be_c_fn && !tail.is_extern_c) {
-                    context()->reporter.report_error(
-                        merge(pre.rb.src_loc, tail.last_token.src_loc),
-                        "functions with variable arguments must be declared as extern C"
-                    );
+            } break;
+
+            case TokenType::Ident: {
+                a = parse_ident(p);
+
+            } break;
+
+            case TokenType::KW_if: {
+                Token if_token = curr_token(p);
+
+                a = parse_if(p);
+                if (a->type != AstType_IfExpr) {
+                    context()->reporter.report_error(if_token.src_loc, "'if' 作表达式时缺 'then'");
+                    a = ast_alloc(AstType_BadExpr, if_token);
                 }
+            } break;
 
-                if(tail.is_extern_c || tail.is_builtin || curr_token(p).type == TokenType::LeftCurlyBracket) {
-                    a = parse_function_decl(p, lb, pre, tail, is_comptime_func);
-                } else {
-                    a = parse_function_type(p, lb, pre, tail);
-                }
-            }
-        } break;
+            case TokenType::KW_cast:
 
-        case TokenType::KW_import: {
-            a = parse_import(p);
-        } break;
-        
-        
+                a = ast_alloc(AstType_Undefined);
+                a->token = expect(p, TokenType::KW_cast);
+                expect(p, TokenType::LeftBracket);
 
-        // 指针类型 / 数组类型 / 切片类型
-        case TokenType::Star: {
-            a = ast_alloc(AstType_PointerType, expect(p, TokenType::Star));
-            Ast *pointed = parse_expr(p, 0, allow_struct_init);
-            a->PointerType.pointed_type_ast = pointed;
-            a->src_loc = merge(a->token.src_loc, pointed->src_loc);
-        } break;
+                a->type = AstType_CastExpr;
 
-        case TokenType::LeftSquareBracket: {
-            if (next_token(p).type == TokenType::RightSquareBracket) {
-                // Slice type
-                a = ast_alloc(AstType_SliceType, curr_token(p));
-                expect(p, TokenType::LeftSquareBracket);
-                expect(p, TokenType::RightSquareBracket);
-                Ast *elem = parse_expr(p, 0, false);
-                a->SliceType.element_type_ast = elem;
-                a->src_loc = merge(a->token.src_loc, elem->src_loc);
-            } else {
-                // Array type
-                a = ast_alloc(AstType_ArrayType, expect(p, TokenType::LeftSquareBracket));
-                Ast *count = parse_expr(p, 0);
-                a->ArrayType.count_expr = count;
-                expect(p, TokenType::RightSquareBracket);
-                Ast *elem = parse_expr(p, 0, false);
-                a->ArrayType.element_type_ast = elem;
-                a->src_loc = merge(a->token.src_loc, elem->src_loc);
-            }
-        } break;
+                a->CastExpr.target_type_ast = parse_type(p);
 
-        case TokenType::Ident: {
+                expect(p, TokenType::RightBracket);
+                a->CastExpr.expr = parse_expr(p, UNARY_OP_PRECEDENCE);
 
-            a = parse_ident(p);
+                a->src_loc = merge(a->token.src_loc, a->CastExpr.expr->src_loc);
+                break;
 
-        } break;
+            case TokenType::LeftCurlyBracket:
+                // 数组字面量
 
-        case TokenType::KW_if: {
-            Token if_token = curr_token(p);
+                a = parse_array_init_expr(p);
+                break;
 
-            a = parse_if(p);
-            if(a->type != AstType_IfExpr) {
-                context()->reporter.report_error(if_token.src_loc, "'if' 作表达式时缺 'then'");
-                a = ast_alloc(AstType_BadExpr, if_token);
-            }
-        } break;
+            case TokenType::StringLiteral: {
+                // 字符串字面量
+                a = parse_string_literal(p);
 
-        case TokenType::KW_cast:
+            } break;
 
-            a = ast_alloc(AstType_Undefined);
-            a->token = expect(p, TokenType::KW_cast);
-            expect(p, TokenType::LeftBracket);
+            case TokenType::KW_struct:
+                a = parse_struct_decl(p);
+                break;
+            case TokenType::KW_enum:
+                a = parse_enum_decl(p);
+                break;
+            case TokenType::KW_union:
+                a = parse_union_decl(p);
+                break;
 
-            a->type = AstType_CastExpr;
+            default:
+                report_unexpected(p, "factor (literal, ident, (expr), etc.)");
 
-            a->CastExpr.target_type_ast = parse_type(p);
+                a = ast_alloc(AstType_BadExpr, curr_token(p));
+                a->src_loc = curr_token(p).src_loc;
 
-            expect(p, TokenType::RightBracket);
-            a->CastExpr.expr = parse_expr(p, UNARY_OP_PRECEDENCE);
+                advance_token(p);
 
-            a->src_loc = merge(a->token.src_loc, a->CastExpr.expr->src_loc);
-            break;
-
-        case TokenType::LeftCurlyBracket:
-            // 数组字面量
-
-            a = parse_array_init_expr(p);
-            break;
-
-        case TokenType::StringLiteral: {
-            
-            // 字符串字面量
-            a = parse_string_literal(p);
-
-        } break;
-
-        case TokenType::KW_struct:
-            a = parse_struct_decl(p);
-            break;
-        case TokenType::KW_enum:
-            a = parse_enum_decl(p);
-            break;
-        case TokenType::KW_union:
-            a = parse_union_decl(p);
-            break;
-
-        default:
-            report_unexpected(p, "factor (literal, ident, (expr), etc.)");
-
-            a = ast_alloc(AstType_BadExpr, curr_token(p));
-            a->src_loc = curr_token(p).src_loc;
-
-            advance_token(p);
-
-            // ASSERT(0);
-            break;
+                // ASSERT(0);
+                break;
         }
     }
 
@@ -1372,8 +1353,8 @@ Ast *parse_expr_factor(Parser *p, bool allow_struct_init) {
 
 // 一元表达式：负号紧邻数字字面量时合并为常量，保留带后缀类型的溢出检查（-128i8 合法）
 Ast *parse_unary_expr_or_neg_num(Parser *p, Token op_token) {
-    if(op_token.type == TokenType::Minus
-       && (curr_token(p).type == TokenType::Integer || curr_token(p).type == TokenType::Float)) {
+    if (op_token.type == TokenType::Minus
+        && (curr_token(p).type == TokenType::Integer || curr_token(p).type == TokenType::Float)) {
         return parse_constant(p, true);
     }
 
@@ -1390,46 +1371,46 @@ isize precedence(TokenType op, bool is_unary_op = false) {
     isize prec = 13;
 
     switch (op) {
-    case TokenType::Star:
-    case TokenType::ForwardSlash:
-    case TokenType::Percent:
-        prec = 3;
-        break;
-    case TokenType::Add:
-    case TokenType::Minus:
-        prec = 4;
-        break;
-    case TokenType::GreaterThan:
-    case TokenType::GreaterEqual:
-    case TokenType::LessThan:
-    case TokenType::LessEqual:
-        prec = 6;
-        break;
-    case TokenType::ShiftLeft:
-    case TokenType::ShiftRight:
-        prec = 5;
-        break;
-    case TokenType::DoubleEqual:
-    case TokenType::ExclamationEqual:
-        prec = 7;
-        break;
-    case TokenType::And:
-        prec = 8;
-        break;
-    case TokenType::Caret:
-        prec = 9;
-        break;
-    case TokenType::Pipe:
-        prec = 10;
-        break;
-    case TokenType::DoubleAnd:
-        prec = 11;
-        break;
-    case TokenType::DoubleOr:
-        prec = 12;
-        break;
-    default:
-        ASSERT_MSG(0, "Unknown operator precedence for {}\n", token_strings[cast(i32) op]);
+        case TokenType::Star:
+        case TokenType::ForwardSlash:
+        case TokenType::Percent:
+            prec = 3;
+            break;
+        case TokenType::Add:
+        case TokenType::Minus:
+            prec = 4;
+            break;
+        case TokenType::GreaterThan:
+        case TokenType::GreaterEqual:
+        case TokenType::LessThan:
+        case TokenType::LessEqual:
+            prec = 6;
+            break;
+        case TokenType::ShiftLeft:
+        case TokenType::ShiftRight:
+            prec = 5;
+            break;
+        case TokenType::DoubleEqual:
+        case TokenType::ExclamationEqual:
+            prec = 7;
+            break;
+        case TokenType::And:
+            prec = 8;
+            break;
+        case TokenType::Caret:
+            prec = 9;
+            break;
+        case TokenType::Pipe:
+            prec = 10;
+            break;
+        case TokenType::DoubleAnd:
+            prec = 11;
+            break;
+        case TokenType::DoubleOr:
+            prec = 12;
+            break;
+        default:
+            ASSERT_MSG(0, "Unknown operator precedence for {}\n", token_strings[cast(i32) op]);
     }
 
     return 13 - prec;
@@ -1437,7 +1418,7 @@ isize precedence(TokenType op, bool is_unary_op = false) {
 
 Ast *parse_expr(Parser *p, isize min_prec, bool allow_struct_init) {
     RecursionGuard depth_guard;
-    if(depth_guard.exceeded) {
+    if (depth_guard.exceeded) {
         Ast *bad = ast_alloc(AstType_BadExpr, curr_token(p));
         bad->src_loc = curr_token(p).src_loc;
         return bad;
@@ -1455,13 +1436,14 @@ Ast *parse_expr(Parser *p, isize min_prec, bool allow_struct_init) {
         expect(p, TokenType::Dot);
         expect(p, TokenType::LeftCurlyBracket);
 
-        for(;;) {
-            if(reach_end(p) || curr_token(p).type == TokenType::RightCurlyBracket) {
+        for (;;) {
+            if (reach_end(p) || curr_token(p).type == TokenType::RightCurlyBracket) {
                 break;
             }
 
             GlobalStringIndex field_name = GLOBAL_STRING_NONE;
-            if(curr_token(p).type == TokenType::Ident && peek_token(p, 1).type == TokenType::Equal) {
+            if (curr_token(p).type == TokenType::Ident
+                && peek_token(p, 1).type == TokenType::Equal) {
                 field_name = curr_token(p).token_str;
                 expect(p, TokenType::Ident);
                 expect(p, TokenType::Equal);
@@ -1471,37 +1453,37 @@ Ast *parse_expr(Parser *p, isize min_prec, bool allow_struct_init) {
             a->StructInitExpr.field_inits.push_back(field_init_expr);
             a->StructInitExpr.field_names.push_back(field_name);
 
-            if(curr_token(p).type != TokenType::RightCurlyBracket) {
+            if (curr_token(p).type != TokenType::RightCurlyBracket) {
                 expect(p, TokenType::Comma);
             }
         }
 
         Token rcb = expect(p, TokenType::RightCurlyBracket);
-        a->src_loc = merge(type_ident != nullptr ? type_ident->src_loc : dot_token.src_loc, rcb.src_loc);
+        a->src_loc =
+            merge(type_ident != nullptr ? type_ident->src_loc : dot_token.src_loc, rcb.src_loc);
 
         return a;
     };
 
     Ast *left = nullptr;
-    if(curr_token(p).type == TokenType::Dot && next_token(p).type == TokenType::LeftCurlyBracket) {
+    if (curr_token(p).type == TokenType::Dot && next_token(p).type == TokenType::LeftCurlyBracket) {
         left = parse_struct_init(nullptr);
     } else {
         left = parse_expr_factor(p, allow_struct_init);
     }
 
     Token curr;
-    
 
     // TODO 检查
-    for(;;) {
+    for (;;) {
         curr = curr_token(p);
-        if(curr.type == TokenType::LeftSquareBracket) {
+        if (curr.type == TokenType::LeftSquareBracket) {
             // 下标访问表达式
 
             expect(p, TokenType::LeftSquareBracket);
             Ast *index_expr = parse_expr(p, 0);
             Token rsb = expect(p, TokenType::RightSquareBracket);
-            
+
             Ast *new_left = ast_alloc(AstType_IndexExpr, curr);
             new_left->IndexExpr.array_var_expr = left;
             new_left->IndexExpr.index_expr = index_expr;
@@ -1509,7 +1491,7 @@ Ast *parse_expr(Parser *p, isize min_prec, bool allow_struct_init) {
 
             left = new_left;
 
-        } else if(curr.type == TokenType::LeftBracket) {
+        } else if (curr.type == TokenType::LeftBracket) {
             // 函数调用表达式
 
             Ast *a = ast_alloc(AstType_FunctionCallExpr, curr);
@@ -1517,15 +1499,15 @@ Ast *parse_expr(Parser *p, isize min_prec, bool allow_struct_init) {
             expect(p, TokenType::LeftBracket);
 
             a->FunctionCallExpr.args = make_array<Ast *>(ast_allocator());
-            for(;;) {
-                if(reach_end(p) || curr_token(p).type == TokenType::RightBracket) {
+            for (;;) {
+                if (reach_end(p) || curr_token(p).type == TokenType::RightBracket) {
                     break;
                 }
 
                 Ast *arg = parse_expr(p, 0);
                 a->FunctionCallExpr.args.push_back(arg);
 
-                if(curr_token(p).type != TokenType::RightBracket) {
+                if (curr_token(p).type != TokenType::RightBracket) {
                     expect(p, TokenType::Comma);
                 }
             }
@@ -1534,14 +1516,14 @@ Ast *parse_expr(Parser *p, isize min_prec, bool allow_struct_init) {
             a->src_loc = merge(left->src_loc, rb.src_loc);
 
             left = a;
-        } else if(curr.type == TokenType::Dot) {
+        } else if (curr.type == TokenType::Dot) {
             // 成员访问表达式 or  结构体初始化表达式
 
             Token next = next_token(p);
 
-            if(next.type == TokenType::LeftCurlyBracket) {
+            if (next.type == TokenType::LeftCurlyBracket) {
                 // 类型位置遇到 .{...}：属于外层（如 []T.{...}），不归元素类型
-                if(!allow_struct_init) {
+                if (!allow_struct_init) {
                     break;
                 }
 
@@ -1554,7 +1536,7 @@ Ast *parse_expr(Parser *p, isize min_prec, bool allow_struct_init) {
                 new_left->FieldAccess.parent = left;
                 Token field_name_token = expect(p, TokenType::Ident);
                 new_left->FieldAccess.field_name = field_name_token.token_str;
-                
+
                 new_left->src_loc = merge(left->src_loc, field_name_token.src_loc);
 
                 left = new_left;
@@ -1565,11 +1547,10 @@ Ast *parse_expr(Parser *p, isize min_prec, bool allow_struct_init) {
         }
     }
 
-
-    for(;;) {
+    for (;;) {
         curr = curr_token(p);
-        
-        if(is_binary_op(curr.type) && precedence(curr.type) > min_prec) {
+
+        if (is_binary_op(curr.type) && precedence(curr.type) > min_prec) {
             advance_token(p);
             Ast *right = parse_expr(p, precedence(curr.type));
             Ast *new_left = ast_alloc(AstType_BinaryExpr, curr);
@@ -1585,39 +1566,36 @@ Ast *parse_expr(Parser *p, isize min_prec, bool allow_struct_init) {
         } else {
             break;
         }
-
     }
 
     return left;
 }
-
 
 Ast *parse_constant(Parser *p, bool negative) {
     Ast *a = ast_alloc(AstType_Constant);
     a->token = curr_token(p);
 
     Token curr = curr_token(p);
-    
-    
-    if(curr.type == TokenType::Integer) {
+
+    if (curr.type == TokenType::Integer) {
         std::string num = static_cast<const char *>(get_global_string(curr.number_info.number_str));
-        if(negative) {
+        if (negative) {
             num.insert(0, "-");
         }
         parse_integer(num.c_str(), curr.number_info.type_kind_of_number, a);
         expect(p, TokenType::Integer);
     }
 
-    if(curr.type == TokenType::Float) {
+    if (curr.type == TokenType::Float) {
         std::string num = static_cast<const char *>(get_global_string(curr.number_info.number_str));
-        if(negative) {
+        if (negative) {
             num.insert(0, "-");
         }
         parse_float(num.c_str(), curr.number_info.type_kind_of_number, a);
         expect(p, TokenType::Float);
     }
 
-    if(curr.type == TokenType::KW_true || curr.type == TokenType::KW_false) {
+    if (curr.type == TokenType::KW_true || curr.type == TokenType::KW_false) {
         a->type = AstType_Constant;
 
         Value value = make_value();
@@ -1633,7 +1611,6 @@ Ast *parse_constant(Parser *p, bool negative) {
     return a;
 }
 
-
 #include <errno.h>
 #include <inttypes.h>
 
@@ -1641,7 +1618,7 @@ void parse_integer(const char *str, TypeKind type_kind, Ast *a) {
     ASSERT(str != nullptr && a != nullptr);
 
     bool has_minus = false;
-    if(str[0] == '-') {
+    if (str[0] == '-') {
         has_minus = true;
         str++;
     }
@@ -1650,7 +1627,7 @@ void parse_integer(const char *str, TypeKind type_kind, Ast *a) {
     char *end = nullptr;
     errno = 0;
     i128 val = 0;
-    if(str[0] == '0' && str[1] == 'b') {
+    if (str[0] == '0' && str[1] == 'b') {
         // C 的 strtoumax(base 0) 不认 0b 二进制前缀，手动 base 2
         val = strtoumax(str + 2, &end, 2);
     } else {
@@ -1658,29 +1635,25 @@ void parse_integer(const char *str, TypeKind type_kind, Ast *a) {
     }
 
     // 检查解析完成
-    if(end == str) {
+    if (end == str) {
         UNREACHABLE();
     }
 
     // 检查溢出(字面量)
-    if(errno == ERANGE) {
+    if (errno == ERANGE) {
         context()->reporter.report(
-            ErrorLevel::Error,
-            a->token.src_loc,
-            "integer literal '{}' is too large",
-            str
+            ErrorLevel::Error, a->token.src_loc, "integer literal '{}' is too large", str
         );
     }
 
-
-    if(has_minus) {
+    if (has_minus) {
         val = -val;
     }
 
     // TODO: 统一
     // 检查溢出(类型)
-    if(type_kind != Type_Undefined) {
-        if(check_integer_overflow(val, easy_type(type_kind))) {
+    if (type_kind != Type_Undefined) {
+        if (check_integer_overflow(val, easy_type(type_kind))) {
             context()->reporter.report(
                 ErrorLevel::Error,
                 a->token.src_loc,
@@ -1695,7 +1668,7 @@ void parse_integer(const char *str, TypeKind type_kind, Ast *a) {
 
     Value value = make_value();
     value.integer_val(val);
-    if(type_kind != Type_Undefined) {
+    if (type_kind != Type_Undefined) {
         value.set_type(easy_type(type_kind));
     } else {
         value.set_type(easy_type(Type_untyped_int));
@@ -1712,46 +1685,36 @@ void parse_float(const char *str, TypeKind type_kind, Ast *a) {
     double val = strtod(str, &end);
 
     // 检查解析完成
-    if(end == str) {
+    if (end == str) {
         UNREACHABLE();
     }
 
     // 检查溢出(字面量)
-    if(errno == ERANGE) {
-        if(val == HUGE_VAL) {
+    if (errno == ERANGE) {
+        if (val == HUGE_VAL) {
             context()->reporter.report(
-                ErrorLevel::Error,
-                a->token.src_loc,
-                "float literal '{}' is too large",
-                str
+                ErrorLevel::Error, a->token.src_loc, "float literal '{}' is too large", str
             );
-        } else if(val == -HUGE_VAL) {
+        } else if (val == -HUGE_VAL) {
             context()->reporter.report(
-                ErrorLevel::Error,
-                a->token.src_loc,
-                "float literal '{}' is too small",
-                str
+                ErrorLevel::Error, a->token.src_loc, "float literal '{}' is too small", str
             );
         }
-
 
         // underflow (如1e-400) -> 返回0.0, 不算溢出
     }
 
     // 拒绝 NaN 和 Inf
-    if(!isfinite(val)) {
+    if (!isfinite(val)) {
         context()->reporter.report(
-            ErrorLevel::Error,
-            a->token.src_loc,
-            "float literal '{}' is not a finite number",
-            str
+            ErrorLevel::Error, a->token.src_loc, "float literal '{}' is not a finite number", str
         );
     }
 
     // TODO: 统一
     // 检查溢出(类型)
-    if(type_kind != Type_Undefined) {
-        if(check_float_overflow(val, easy_type(type_kind))) {
+    if (type_kind != Type_Undefined) {
+        if (check_float_overflow(val, easy_type(type_kind))) {
             context()->reporter.report(
                 ErrorLevel::Error,
                 a->token.src_loc,
@@ -1763,25 +1726,25 @@ void parse_float(const char *str, TypeKind type_kind, Ast *a) {
     }
 
     a->type = AstType_Constant;
-    
+
     Value value = make_value();
-    value.set_type(type_kind != Type_Undefined ? easy_type(type_kind) : easy_type(Type_untyped_float));
+    value.set_type(
+        type_kind != Type_Undefined ? easy_type(type_kind) : easy_type(Type_untyped_float)
+    );
     value.float_val(val);
 
     a->Constant.value = value;
-    
+
     return;
 }
-
-
 
 Ast *parse_array_init_expr(Parser *p) {
     Ast *a = ast_alloc(AstType_ArrayInitExpr);
     a->ArrayInitExpr.elements = make_array<Ast *>(ast_allocator());
 
     a->token = expect(p, TokenType::LeftCurlyBracket);
-    for(;;) {
-        if(reach_end(p) || curr_token(p).type == TokenType::RightCurlyBracket) {
+    for (;;) {
+        if (reach_end(p) || curr_token(p).type == TokenType::RightCurlyBracket) {
             break;
         }
 
@@ -1789,7 +1752,7 @@ Ast *parse_array_init_expr(Parser *p) {
 
         a->ArrayInitExpr.elements.push_back(element_expr);
 
-        if(curr_token(p).type != TokenType::RightCurlyBracket) {
+        if (curr_token(p).type != TokenType::RightCurlyBracket) {
             expect(p, TokenType::Comma);
         }
     }
@@ -1801,14 +1764,12 @@ Ast *parse_array_init_expr(Parser *p) {
     return a;
 }
 
-
 Ast *parse_ident(Parser *p) {
     Ast *a = ast_alloc(AstType_Ident, expect(p, TokenType::Ident));
     a->Ident.name = a->token.token_str;
     a->src_loc = a->token.src_loc;
     return a;
 }
-
 
 Ast *parse_single_ident_or_field_access_with_pure_ident(Parser *p) {
     Ast *a = nullptr;
@@ -1819,10 +1780,10 @@ Ast *parse_single_ident_or_field_access_with_pure_ident(Parser *p) {
         Token dot_t = expect(p, TokenType::Dot);
 
         auto field_token = expect2(p, TokenType::Ident);
-        if(!field_token.second) {
+        if (!field_token.second) {
             break;
         }
-        
+
         Ast *new_a = ast_alloc(AstType_FieldAccess, dot_t);
         new_a->FieldAccess.parent = a;
         new_a->src_loc = merge(a->src_loc, field_token.first.src_loc);
@@ -1833,13 +1794,11 @@ Ast *parse_single_ident_or_field_access_with_pure_ident(Parser *p) {
     return a;
 }
 
-
-
 //  Utils
 bool reach_end(Parser *p) {
-    return p->tokens[p->curr_token_index].type == TokenType::EndOfTokens && p->curr_token_index >= p->tokens.count - 1;
+    return p->tokens[p->curr_token_index].type == TokenType::EndOfTokens
+           && p->curr_token_index >= p->tokens.count - 1;
 }
-
 
 Token curr_token(Parser *p) {
     return p->tokens[p->curr_token_index];
@@ -1852,7 +1811,7 @@ Token next_token(Parser *p) {
 }
 
 Token peek_token(Parser *p, isize offset) {
-    if(p->curr_token_index + offset >= p->tokens.count) {
+    if (p->curr_token_index + offset >= p->tokens.count) {
         return p->tokens[p->tokens.count - 1]; // EndOfTokens
     }
 
@@ -1860,7 +1819,7 @@ Token peek_token(Parser *p, isize offset) {
 }
 
 void advance_token(Parser *p) {
-    if(!reach_end(p)) {
+    if (!reach_end(p)) {
         p->curr_token_index += 1;
     }
     return;
@@ -1871,7 +1830,7 @@ void report_unexpected(Parser *p, const char *expected_string) {
 }
 
 void report_unexpected(Parser *p, Token token, const char *expected_string) {
-    if(token.type == TokenType::EndOfTokens) {
+    if (token.type == TokenType::EndOfTokens) {
         context()->reporter.report(
             ErrorLevel::Error,
             token.src_loc,
@@ -1895,13 +1854,12 @@ void report_unexpected(Parser *p, TokenType expected) {
 
 void report_unexpected(Parser *p, Token token, TokenType expected) {
     report_unexpected(p, token, token_strings[cast(i32) expected]);
-} 
-
+}
 
 Token expect(Parser *p, TokenType type) {
     Token curr = curr_token(p);
 
-    if(curr.type != type) {
+    if (curr.type != type) {
         report_unexpected(p, type);
     }
     // 无论如何都要前进, 否则错误恢复会陷入死循环
@@ -1911,56 +1869,55 @@ Token expect(Parser *p, TokenType type) {
     return curr;
 }
 
-
 xpPair<Token, bool> expect2(Parser *p, TokenType type) {
     Token curr = curr_token(p);
-    
+
     // 无论如何都要前进, 否则错误恢复会陷入死循环
     advance_token(p);
 
-    if(curr.type != type) {
+    if (curr.type != type) {
         report_unexpected(p, curr, type);
         return xp_make_pair(curr, false);
     } else {
         return xp_make_pair(curr, true);
     }
-
 }
-
 
 Token expect_assert(Parser *p, TokenType type) {
     Token expected = expect(p, type);
-    ASSERT_MSG(expected.type == type, "Expected token type {}, but got {}", token_strings[cast(i32)type], token_strings[cast(i32)expected.type]);
+    ASSERT_MSG(
+        expected.type == type,
+        "Expected token type {}, but got {}",
+        token_strings[cast(i32) type],
+        token_strings[cast(i32) expected.type]
+    );
     return expected;
 }
 
-
-
 void advance_to_next_top_level(Parser *p) {
-
-    for(;;) {
-        if(reach_end(p)) {
+    for (;;) {
+        if (reach_end(p)) {
             break;
         }
 
         Token curr = curr_token(p);
 
         // toplevel开头肯定得是Ident
-        if(curr.type == TokenType::Ident) {
+        if (curr.type == TokenType::Ident) {
             Token next_1 = peek_token(p, 1);
             Token next_2 = peek_token(p, 2);
 
             // Ident后面接着 "::", 才可能是函数声明或者结构体声明
-            if(next_1.type == TokenType::DoubleColon) {
-
+            if (next_1.type == TokenType::DoubleColon) {
                 // 如果接着是 "(" 或者 "struct" 就说明是函数声明或者结构体声明, 否则就继续往下找
-                // if(next_2.type == TokenType::LeftBracket || next_2.type == TokenType::KW_struct) {
+                // if(next_2.type == TokenType::LeftBracket || next_2.type == TokenType::KW_struct)
+                // {
                 break;
             }
         }
 
         // 或import
-        if(curr.type == TokenType::KW_import) {
+        if (curr.type == TokenType::KW_import) {
             break;
         }
 
@@ -1968,17 +1925,16 @@ void advance_to_next_top_level(Parser *p) {
     }
 }
 
-
 void advance_to_next_stmt(Parser *p) {
-    for(;;) {
-        if(reach_end(p)) {
+    for (;;) {
+        if (reach_end(p)) {
             break;
         }
 
         Token curr = curr_token(p);
 
         // 语句结尾肯定是分号或者右大括号
-        if(curr.type == TokenType::Semicolon || curr.type == TokenType::RightCurlyBracket) {
+        if (curr.type == TokenType::Semicolon || curr.type == TokenType::RightCurlyBracket) {
             advance_token(p);
             break;
         }

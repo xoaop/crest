@@ -16,8 +16,14 @@ ti_int __divti3(ti_int a, ti_int b) {
     }
     // 记录符号
     bool neg = false;
-    if (a < 0) { a = -a; neg = !neg; }
-    if (b < 0) { b = -b; neg = !neg; }
+    if (a < 0) {
+        a = -a;
+        neg = !neg;
+    }
+    if (b < 0) {
+        b = -b;
+        neg = !neg;
+    }
 
     ti_int res = 0;
     ti_int rem = 0;
@@ -32,12 +38,10 @@ ti_int __divti3(ti_int a, ti_int b) {
 }
 
 // 有符号取模
-ti_int __modti3(ti_int a, ti_int b) { 
+ti_int __modti3(ti_int a, ti_int b) {
     ti_int q = __divti3(a, b);
     return a - q * b;
 }
-
-
 
 float __floattisf(__int128 a) {
     return (float)(long long)a;
@@ -45,10 +49,6 @@ float __floattisf(__int128 a) {
 double __floattidf(__int128 a) {
     return (double)(long long)a;
 }
-
-
-
-
 
 // double转__int128
 __int128 __fixdfti(double a) {

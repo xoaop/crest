@@ -3,14 +3,12 @@
 #include "xoaop.h"
 #include "array.hpp"
 
-
 // ─── 通用 DAG（有向无环图），不耦合任何业务类型 ───
 
-template<typename K>
-struct DAG {
+template <typename K> struct DAG {
     xpAllocator allocator;
     xpHashMap<K, xpHashSet<K>> deps;       // node → 我依赖的
-    xpHashMap<K, xpHashSet<K>> dependents;  // node → 依赖我的
+    xpHashMap<K, xpHashSet<K>> dependents; // node → 依赖我的
 
     // ── 内部辅助 ──
 
@@ -46,8 +44,10 @@ struct DAG {
 
     // 添加边 parent → child。如果产生环则返回 false。
     bool add_edge(K parent, K child) {
-        if (parent == child) return false;
-        if (has_path(child, parent)) return false;
+        if (parent == child)
+            return false;
+        if (has_path(child, parent))
+            return false;
 
         xp_hash_set_insert(get_deps_or_create(parent), child);
         xp_hash_set_insert(get_dependents_or_create(child), parent);
@@ -105,8 +105,8 @@ struct DAG {
     // ── 查询 ──
 
     bool has_node(K node) const {
-        return xp_hash_map_get(deps, node) != nullptr ||
-               xp_hash_map_get(dependents, node) != nullptr;
+        return xp_hash_map_get(deps, node) != nullptr
+               || xp_hash_map_get(dependents, node) != nullptr;
     }
 
     bool has_dependents(K node) const {
@@ -119,11 +119,10 @@ struct DAG {
         return set != nullptr && set->count > 0;
     }
 
-
     // ── 孤立节点 ──
 
-    void collect_isolated(Array<K> &out, const Array<K> &candidates) const {
-        for(auto&& it : candidates) {
+    void collect_isolated(Array<K>& out, const Array<K>& candidates) const {
+        for (auto&& it : candidates) {
             K node = it;
             if (!has_node(node)) {
                 out.push_back(node);
@@ -132,13 +131,13 @@ struct DAG {
     }
 
     // ── 传递闭包：所有下游节点 ──
-    void transitive_dependents(K root, Array<K> &out) const {
+    void transitive_dependents(K root, Array<K>& out) const {
         xpHashSet<K> visited = xp_hash_set_make<K>(allocator);
         collect_downstream(root, &visited, out);
         xp_hash_set_free(visited);
     }
 
-    void transitive_dependencies(K root, Array<K> &out) const {
+    void transitive_dependencies(K root, Array<K>& out) const {
         xpHashSet<K> visited = xp_hash_set_make<K>(allocator);
         collect_upstream(root, &visited, out);
         xp_hash_set_free(visited);
@@ -167,7 +166,7 @@ struct DAG {
 
         // 确保所有节点都在 out_degree 中（包括只在 dependents 中的）
         for (const auto& dep_entry : dependents) {
-            if(!xp_hash_map_get(out_degree, dep_entry.key)) {
+            if (!xp_hash_map_get(out_degree, dep_entry.key)) {
                 xp_hash_map_insert(&out_degree, dep_entry.key, (u32)0);
             }
         }
@@ -175,25 +174,26 @@ struct DAG {
         // 收集出度为 0 的节点（不依赖任何人的，可以最先求值）
         Array<K> queue = make_array<K>(xp_heap_allocator());
         for (const auto& deg_entry : out_degree) {
-            if(deg_entry.value == 0) {
+            if (deg_entry.value == 0) {
                 queue.push_back(deg_entry.key);
             }
         }
 
-        while(queue.count > 0) {
+        while (queue.count > 0) {
             K node = queue.back();
             queue.pop_back();
             result.push_back(node);
 
             // 处理依赖 node 的节点：它们少了一个依赖项
             const xpHashSet<K> *deps_of = get_dependents(node);
-            if(deps_of) {
+            if (deps_of) {
                 for (const auto& set_entry : *deps_of) {
                     K depender = set_entry.key;
                     u32 *deg = xp_hash_map_get(out_degree, depender);
-                    if(deg && *deg > 0) {
+                    if (deg && *deg > 0) {
                         (*deg)--;
-                        if(*deg == 0) queue.push_back(depender);
+                        if (*deg == 0)
+                            queue.push_back(depender);
                     }
                 }
             }
@@ -204,10 +204,11 @@ struct DAG {
         return result;
     }
 
-private:
+  private:
     // DFS: 从 from 到 to 是否已有路径
     bool has_path(K from, K to) const {
-        if (from == to) return true;
+        if (from == to)
+            return true;
         xpHashSet<K> visited = xp_hash_set_make<K>(allocator);
         Array<K> stack = make_array<K>(allocator);
         stack.push_back(from);
@@ -215,11 +216,13 @@ private:
         while (stack.count > 0) {
             K cur = stack.back();
             stack.pop_back();
-            if (xp_hash_set_find(&visited, cur)) continue;
+            if (xp_hash_set_find(&visited, cur))
+                continue;
             xp_hash_set_insert(&visited, cur);
 
             const xpHashSet<K> *children = get_deps(cur);
-            if (!children) continue;
+            if (!children)
+                continue;
             for (const auto& child_entry : *children) {
                 K next = child_entry.key;
                 if (next == to) {
@@ -236,9 +239,10 @@ private:
         return false;
     }
 
-    void collect_downstream(K node, xpHashSet<K> *visited, Array<K> &out) const {
+    void collect_downstream(K node, xpHashSet<K> *visited, Array<K>& out) const {
         const xpHashSet<K> *deps_of = get_dependents(node);
-        if (!deps_of) return;
+        if (!deps_of)
+            return;
         for (const auto& set_entry : *deps_of) {
             K dep = set_entry.key;
             if (xp_hash_set_insert(visited, dep)) {
@@ -248,9 +252,10 @@ private:
         }
     }
 
-    void collect_upstream(K node, xpHashSet<K> *visited, Array<K> &out) const {
+    void collect_upstream(K node, xpHashSet<K> *visited, Array<K>& out) const {
         const xpHashSet<K> *deps_of = get_deps(node);
-        if (!deps_of) return;
+        if (!deps_of)
+            return;
         for (const auto& set_entry : *deps_of) {
             K dep = set_entry.key;
             if (xp_hash_set_insert(visited, dep)) {
@@ -261,17 +266,15 @@ private:
     }
 };
 
-template<typename K>
-DAG<K> make_dag(xpAllocator allocator) {
+template <typename K> DAG<K> make_dag(xpAllocator allocator) {
     DAG<K> dag;
     dag.allocator = allocator;
-    dag.deps       = xp_hash_map_make<K, xpHashSet<K>>(allocator);
+    dag.deps = xp_hash_map_make<K, xpHashSet<K>>(allocator);
     dag.dependents = xp_hash_map_make<K, xpHashSet<K>>(allocator);
     return dag;
 }
 
-template<typename K>
-void dag_free(DAG<K> *dag) {
+template <typename K> void dag_free(DAG<K> *dag) {
     // 释放 deps 中所有嵌套的 hash set
     for (auto& entry : dag->deps) {
         xp_hash_set_free(entry.value);

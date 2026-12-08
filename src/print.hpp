@@ -14,89 +14,91 @@
 #include <print>
 #include <format>
 
-
-template <typename... Args>
-void print_out(std::format_string<Args...> fmt, Args&&... args) {
+template <typename... Args> void print_out(std::format_string<Args...> fmt, Args&&...args) {
     std::print(fmt, std::forward<Args>(args)...);
 }
 
-template <typename... Args>
-void println_out(std::format_string<Args...> fmt, Args&&... args) {
+template <typename... Args> void println_out(std::format_string<Args...> fmt, Args&&...args) {
     std::println(fmt, std::forward<Args>(args)...);
 }
 
-template <typename... Args>
-void print_err(std::format_string<Args...> fmt, Args&&... args) {
+template <typename... Args> void print_err(std::format_string<Args...> fmt, Args&&...args) {
     std::print(stderr, fmt, std::forward<Args>(args)...);
 }
 
-template <typename... Args>
-void println_err(std::format_string<Args...> fmt, Args&&... args) {
+template <typename... Args> void println_err(std::format_string<Args...> fmt, Args&&...args) {
     std::println(stderr, fmt, std::forward<Args>(args)...);
 }
 
-
 #ifndef NDEBUG
-    #include <source_location>
-    #include <cstdlib>
-    #include "stacktrace.hpp"
+#include <source_location>
+#include <cstdlib>
+#include "stacktrace.hpp"
 
-    inline bool g_trace_enabled = false;
+inline bool g_trace_enabled = false;
 
-
-    inline void dump_stacktrace() {
-        std::vector<std::string> frames = xp_capture_stacktrace(/*skip=*/2);
-        println_err("--- stacktrace ({} frames) ---", frames.size());
-        for (std::size_t i = 0; i < frames.size(); i++) {
-            println_err("  #{} {}", i, frames[i]);
-        }
+inline void dump_stacktrace() {
+    std::vector<std::string> frames = xp_capture_stacktrace(/*skip=*/2);
+    println_err("--- stacktrace ({} frames) ---", frames.size());
+    for (std::size_t i = 0; i < frames.size(); i++) {
+        println_err("  #{} {}", i, frames[i]);
     }
+}
 
-    template <typename... Args>
-    inline void debug_impl(
-        const char *tag,
-        std::source_location loc,
-        std::format_string<Args...> fmt, Args&&... args
-    ) {
-        println_err("[{}] {}:{}: {}",
-            tag, loc.file_name(), loc.line(),
-            std::format(fmt, std::forward<Args>(args)...));
-    }
+template <typename... Args>
+inline void debug_impl(
+    const char *tag, std::source_location loc, std::format_string<Args...> fmt, Args&&...args
+) {
+    println_err(
+        "[{}] {}:{}: {}",
+        tag,
+        loc.file_name(),
+        loc.line(),
+        std::format(fmt, std::forward<Args>(args)...)
+    );
+}
 
-    #define DEBUG_LOG(fmt, ...)  \
-        do { ::debug_impl("DEBUG", std::source_location::current(), fmt, ##__VA_ARGS__); } while(0)
-    #define DEBUG_TRACE(fmt, ...) \
-        do { if(::g_trace_enabled) ::debug_impl("TRACE", std::source_location::current(), fmt, ##__VA_ARGS__); } while(0)
+#define DEBUG_LOG(fmt, ...)                                                                        \
+    do {                                                                                           \
+        ::debug_impl("DEBUG", std::source_location::current(), fmt, ##__VA_ARGS__);                \
+    } while (0)
+#define DEBUG_TRACE(fmt, ...)                                                                      \
+    do {                                                                                           \
+        if (::g_trace_enabled)                                                                     \
+            ::debug_impl("TRACE", std::source_location::current(), fmt, ##__VA_ARGS__);            \
+    } while (0)
 
-    #define DEBUG_PANIC(fmt, ...) \
-        do { \
-            ::debug_impl("PANIC", std::source_location::current(), fmt, ##__VA_ARGS__); \
-            ::dump_stacktrace(); \
-            std::abort(); \
-        } while(0)
+#define DEBUG_PANIC(fmt, ...)                                                                      \
+    do {                                                                                           \
+        ::debug_impl("PANIC", std::source_location::current(), fmt, ##__VA_ARGS__);                \
+        ::dump_stacktrace();                                                                       \
+        std::abort();                                                                              \
+    } while (0)
 
-    #define ASSERT_MSG(cond, fmt, ...) \
-        do { \
-            if (!(cond)) { \
-                ::debug_impl("ASSERT_MSG", std::source_location::current(), fmt, ##__VA_ARGS__); \
-                ::dump_stacktrace(); \
-                std::abort(); \
-            } \
-        } while(0)
+#define ASSERT_MSG(cond, fmt, ...)                                                                 \
+    do {                                                                                           \
+        if (!(cond)) {                                                                             \
+            ::debug_impl("ASSERT_MSG", std::source_location::current(), fmt, ##__VA_ARGS__);       \
+            ::dump_stacktrace();                                                                   \
+            std::abort();                                                                          \
+        }                                                                                          \
+    } while (0)
 
-    #define ASSERT(cond) \
-        do { \
-            if (!(cond)) { \
-                ::debug_impl("ASSERT", std::source_location::current(), "Assertion failed: {}", #cond); \
-                ::dump_stacktrace(); \
-                std::abort(); \
-            } \
-        } while(0)
+#define ASSERT(cond)                                                                               \
+    do {                                                                                           \
+        if (!(cond)) {                                                                             \
+            ::debug_impl(                                                                          \
+                "ASSERT", std::source_location::current(), "Assertion failed: {}", #cond           \
+            );                                                                                     \
+            ::dump_stacktrace();                                                                   \
+            std::abort();                                                                          \
+        }                                                                                          \
+    } while (0)
 
 #else
-    #define DEBUG_LOG(...)    ((void)0)
-    #define DEBUG_TRACE(...)  ((void)0)
-    #define DEBUG_PANIC(...)  ((void)0)
-    #define ASSERT_MSG(cond, fmt, ...) ((void)0)
-    #define ASSERT(cond) ((void)0)
+#define DEBUG_LOG(...) ((void)0)
+#define DEBUG_TRACE(...) ((void)0)
+#define DEBUG_PANIC(...) ((void)0)
+#define ASSERT_MSG(cond, fmt, ...) ((void)0)
+#define ASSERT(cond) ((void)0)
 #endif

@@ -9,9 +9,7 @@
 #include "package_ref.hpp"
 #include "cir_package_ref.hpp"
 
-
 struct CIRPackage;
-
 
 struct Package {
     GlobalStringIndex path;
@@ -27,7 +25,6 @@ struct Package {
     //
     Array<AstFile> ast_files;
     ScopeRef package_scope;
-
 
     //
     // cir build

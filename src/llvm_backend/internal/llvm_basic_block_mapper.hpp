@@ -6,7 +6,9 @@
 
 struct LLVMBasicBlockMapper {
     LLVMBasicBlockMapper() = default;
-    LLVMBasicBlockMapper(xpAllocator allocator, LLVMValueRef curr_func, bool create_exit_block = true);
+    LLVMBasicBlockMapper(
+        xpAllocator allocator, LLVMValueRef curr_func, bool create_exit_block = true
+    );
 
     LLVMBasicBlockRef add_frag_blk(const char *name);
     LLVMBasicBlockRef first_frag_blk();
@@ -16,13 +18,13 @@ struct LLVMBasicBlockMapper {
     LLVMBasicBlockRef frag_at(isize i);
     isize frag_count();
 
-    LLVMValueRef owner_func;  // 该 mapper 所属的 LLVM 函数
+    LLVMValueRef owner_func; // 该 mapper 所属的 LLVM 函数
 
     // break φ：收集到达该 block 的带值 break
     Array<LLVMValueRef> break_vals;
-    Array<LLVMBasicBlockRef> break_srcs;  // 每个 break 所在的 LLVM BB（φ incoming block）
+    Array<LLVMBasicBlockRef> break_srcs; // 每个 break 所在的 LLVM BB（φ incoming block）
 
-private:
+  private:
     Array<LLVMBasicBlockRef> fragments;
     LLVMBasicBlockRef exit_block = nullptr;
 };

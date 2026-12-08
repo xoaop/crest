@@ -27,7 +27,6 @@
 
 struct ThreadPool;
 
-
 struct Context {
     std::filesystem::path compiler_path;
     std::filesystem::path current_working_directory;
@@ -35,14 +34,13 @@ struct Context {
     bool cir_dump = false;
     bool scope_dump = false;
     bool ast_dump = false;
-    std::string target_triple;   // 选项解析阶段定好：-target 生成，未指定则用宿主 triple
+    std::string target_triple; // 选项解析阶段定好：-target 生成，未指定则用宿主 triple
     TargetInfo target;
     const char *target_cpu = nullptr;      // -cpu 显式指定；null → generic
     const char *target_features = nullptr; // -features 显式指定；null → 用 cpu 自带特性
     LinkSubsystem link_subsystem = LinkSubsystem::Console;
     LinkCrt link_crt = LinkCrt::Static;
-    std::vector<std::string> linker_args;     // -linker，原样透传给链接器，可重复
-
+    std::vector<std::string> linker_args; // -linker，原样透传给链接器，可重复
 
     xpString main_src_dir_path;
 
@@ -60,7 +58,6 @@ struct Context {
     SlotMap<CIRPackage> all_cir_packages;
     xpHashMap<PackageRef, lcir::Module> lcir_modules;
 
-
     // 编译期产出的 Value 槽（字面量字节、变量槽）：permanent，不回收
     ValueArray static_values;
 
@@ -71,11 +68,9 @@ struct Context {
     ThreadPool *thread_pool;
 };
 
-
 CIRPackageRef get_cir_package(PackageRef pkg);
 
 PackageRef add_package(Context *ctx, Package pkg);
-
 
 const CIRInstruction& inst(CIRInstructionRef ref);
 

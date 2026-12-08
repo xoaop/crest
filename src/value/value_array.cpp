@@ -1,6 +1,5 @@
 #include "value_array.hpp"
 
-
 static ValueRef alloc_value(xpAllocator allocator);
 
 ValueArray ValueArray::init(xpAllocator allocator) {
@@ -35,13 +34,9 @@ ValueRef ValueArray::alloc_value(const Value& v) {
     return vr;
 }
 
-
-
 isize ValueArray::count() const {
     return this->_count;
 }
-
-
 
 static ValueRef alloc_value(xpAllocator allocator) {
     ValueRef vr = xp_alloc<Value>(allocator);

@@ -9,7 +9,6 @@
 #include <utility>
 #include <new>
 
-
 // SlotMap —— 稳定句柄容器
 //
 //   SlotIndex{index, version} 是永久句柄：删除后槽位进空闲链复用，
@@ -24,30 +23,28 @@ struct SlotIndex {
     i32 index = -1;
     u32 version = 0;
 
-    bool is_valid() const { return index >= 0; }
+    bool is_valid() const {
+        return index >= 0;
+    }
     friend bool operator==(SlotIndex a, SlotIndex b) = default;
 };
 
-template<>
-struct std::hash<SlotIndex> {
+template <> struct std::hash<SlotIndex> {
     usize operator()(SlotIndex k) const {
         return xp_hash_combine_u64((u64)k.version, (u64)k.index);
     }
 };
 
-
-template<typename T, isize chunk_size = 256>
-struct SlotMap {
-
+template <typename T, isize chunk_size = 256> struct SlotMap {
     // 让编译器把 chunk_of 的 div/mod 优化成移位/掩码
-    static_assert(chunk_size > 0 && (chunk_size & (chunk_size - 1)) == 0,
-                  "chunk_size 必须是 2 的幂");
+    static_assert(
+        chunk_size > 0 && (chunk_size & (chunk_size - 1)) == 0, "chunk_size 必须是 2 的幂"
+    );
 
     // 槽位从未分配过 / 已分配但已归还
     static constexpr i32 INVALID_INDEX = -1;
     // 空闲链尾（空闲链用 next_free 串，尾端是这个值）
     static constexpr i32 FREE_LIST_END = -2;
-
 
     static SlotMap init(xpAllocator allocator) {
         return SlotMap(allocator);
@@ -55,8 +52,7 @@ struct SlotMap {
 
     SlotMap() = default;
 
-    template<typename... Args>
-    SlotIndex emplace(Args&&... args) {
+    template <typename... Args> SlotIndex emplace(Args&&...args) {
         const auto idx = this->_free_head != FREE_LIST_END ? this->pop_free() : this->append_slot();
 
         new (&this->chunk_of(idx)[idx % chunk_size]) T(std::forward<Args>(args)...);
@@ -84,42 +80,47 @@ struct SlotMap {
 
     bool contains(SlotIndex key) const {
         return key.index >= 0 && isize(key.index) < this->slots.count
-            && this->slot_version(key.index) == key.version;
+               && this->slot_version(key.index) == key.version;
     }
 
     // 取元素，句柄失效返回 nullptr
     T *try_get(SlotIndex key) {
-        if (!this->contains(key)) return nullptr;
+        if (!this->contains(key))
+            return nullptr;
         return &this->chunk_of(key.index)[key.index % chunk_size];
     }
 
     const T *try_get(SlotIndex key) const {
-        if (!this->contains(key)) return nullptr;
+        if (!this->contains(key))
+            return nullptr;
         return &this->chunk_of(key.index)[key.index % chunk_size];
     }
 
     // 取元素，句柄失效直接断言崩溃
-    T &operator[](SlotIndex key) {
+    T& operator[](SlotIndex key) {
         auto *p = this->try_get(key);
         XP_ASSERT_MSG(p != nullptr, "SlotMap: dangling or invalid SlotIndex (%d)\n", key.index);
         return *p;
     }
 
-    const T &operator[](SlotIndex key) const {
+    const T& operator[](SlotIndex key) const {
         auto *p = this->try_get(key);
         XP_ASSERT_MSG(p != nullptr, "SlotMap: dangling or invalid SlotIndex (%d)\n", key.index);
         return *p;
     }
 
     // 存活元素数
-    isize count() const { return this->_count; }
+    isize count() const {
+        return this->_count;
+    }
 
     // 已分配过的槽位数（含已删除未复用的空洞），即任意合法 SlotIndex 的 index 上界
-    isize slot_count() const { return this->slots.count; }
+    isize slot_count() const {
+        return this->slots.count;
+    }
 
     // 遍历所有存活元素
-    template<typename F>
-    void for_each(F &&f) {
+    template <typename F> void for_each(F&& f) {
         FOR_0_TO(this->slots.count) {
             if (this->is_occupied(it)) {
                 f(this->chunk_of(it)[it % chunk_size], SlotIndex{i32(it), this->slot_version(it)});
@@ -127,8 +128,7 @@ struct SlotMap {
         }
     }
 
-    template<typename F>
-    void for_each(F &&f) const {
+    template <typename F> void for_each(F&& f) const {
         FOR_0_TO(this->slots.count) {
             if (this->is_occupied(it)) {
                 f(this->chunk_of(it)[it % chunk_size], SlotIndex{i32(it), this->slot_version(it)});
@@ -136,10 +136,9 @@ struct SlotMap {
         }
     }
 
-    template<typename U, isize N> friend void free(SlotMap<U, N> *m);
+    template <typename U, isize N> friend void free(SlotMap<U, N> *m);
 
-private:
-
+  private:
     // 槽位元数据；next_free == INVALID_INDEX 表示该槽位正被占用
     struct SlotInfo {
         u32 version;
@@ -152,12 +151,12 @@ private:
     };
 
     SlotMap(xpAllocator allocator)
-        : allocator(allocator)
-        , chunks(make_array<Chunk>(allocator))
-        , slots(make_array<SlotInfo>(allocator))
-        , _free_head(FREE_LIST_END)
-        , _count(0)
-    {}
+        : allocator(allocator),
+          chunks(make_array<Chunk>(allocator)),
+          slots(make_array<SlotInfo>(allocator)),
+          _free_head(FREE_LIST_END),
+          _count(0) {
+    }
 
     T *chunk_of(isize idx) {
         return (T *)this->chunks[idx / chunk_size].bytes;
@@ -167,7 +166,7 @@ private:
         return (const T *)this->chunks[idx / chunk_size].bytes;
     }
 
-    u32 &slot_version(isize idx) {
+    u32& slot_version(isize idx) {
         return this->slots[idx].version;
     }
 
@@ -175,7 +174,7 @@ private:
         return this->slots[idx].version;
     }
 
-    i32 &slot_next_free(isize idx) {
+    i32& slot_next_free(isize idx) {
         return this->slots[idx].next_free;
     }
 
@@ -209,7 +208,7 @@ private:
 
     void append_chunk() {
         // 裸字节分配：元素在 emplace 时按需构造，这里只算大小
-        this->chunks.push_back(Chunk{cast(u8 *)xp_alloc(this->allocator, sizeof(T) * chunk_size)});
+        this->chunks.push_back(Chunk{cast(u8 *) xp_alloc(this->allocator, sizeof(T) * chunk_size)});
     }
 
     xpAllocator allocator = {};
@@ -220,9 +219,7 @@ private:
     isize _count = 0;
 };
 
-
-template<typename T, isize chunk_size>
-void free(SlotMap<T, chunk_size> *m) {
+template <typename T, isize chunk_size> void free(SlotMap<T, chunk_size> *m) {
     if constexpr (!std::is_trivially_destructible_v<T>) {
         FOR_0_TO(m->slots.count) {
             if (m->is_occupied(it)) {
@@ -230,7 +227,7 @@ void free(SlotMap<T, chunk_size> *m) {
             }
         }
     }
-    for (auto &chunk : m->chunks) {
+    for (auto& chunk : m->chunks) {
         xp_free(m->allocator, chunk.bytes);
     }
     array_free(&m->chunks);
@@ -248,21 +245,31 @@ void free(SlotMap<T, chunk_size> *m) {
 
 // 统计存活实例数，验证析构次数
 namespace slot_map_test_detail {
-    struct Counted {
-        static inline int alive = 0;
-        int v;
-        Counted(int v = 0) : v(v) { alive += 1; }
-        Counted(const Counted &o) : v(o.v) { alive += 1; }
-        Counted(Counted &&o) : v(o.v) { alive += 1; }
-        ~Counted() { alive -= 1; }
-    };
-}
+struct Counted {
+    static inline int alive = 0;
+    int v;
+    Counted(int v = 0)
+        : v(v) {
+        alive += 1;
+    }
+    Counted(const Counted& o)
+        : v(o.v) {
+        alive += 1;
+    }
+    Counted(Counted&& o)
+        : v(o.v) {
+        alive += 1;
+    }
+    ~Counted() {
+        alive -= 1;
+    }
+};
+} // namespace slot_map_test_detail
 
 // ============================================================
 // 测试（Debug 专用，依赖 <print>）
 // ============================================================
 static void test_slot_map() {
-
     // --- 空 ---
     {
         auto m = SlotMap<int>::init(xp_default_allocator());
@@ -284,7 +291,8 @@ static void test_slot_map() {
         auto *pb = m.try_get(b);
 
         // 跨多块扩容后地址必须不变
-        for (int i = 0; i < 2000; i++) m.emplace(i);
+        for (int i = 0; i < 2000; i++)
+            m.emplace(i);
         XP_ASSERT_DEFAULT(m.try_get(a) == pa);
         XP_ASSERT_DEFAULT(m.try_get(b) == pb);
         XP_ASSERT_DEFAULT(*pa == 10 && *pb == 20);
@@ -306,9 +314,9 @@ static void test_slot_map() {
         XP_ASSERT_DEFAULT(m.slot_count() == 2);
 
         auto c = m.emplace(30);
-        XP_ASSERT_DEFAULT(c.index == a.index);      // 归还的槽位被复用
+        XP_ASSERT_DEFAULT(c.index == a.index); // 归还的槽位被复用
         XP_ASSERT_DEFAULT(c.version == a.version + 1);
-        XP_ASSERT_DEFAULT(!m.contains(a));          // 旧句柄永远失效
+        XP_ASSERT_DEFAULT(!m.contains(a)); // 旧句柄永远失效
         XP_ASSERT_DEFAULT(m[c] == 30);
         XP_ASSERT_DEFAULT(m.count() == 2);
         free(&m);
@@ -353,7 +361,7 @@ static void test_slot_map() {
 
         auto m = SlotMap<Counted>::init(xp_default_allocator());
         auto k0 = m.emplace(1);
-        m.emplace(2);   // k1：remove 掉别的元素后仍存活，free 时才析构
+        m.emplace(2); // k1：remove 掉别的元素后仍存活，free 时才析构
         auto k2 = m.emplace(3);
         XP_ASSERT_DEFAULT(Counted::alive == 3);
 
@@ -362,21 +370,22 @@ static void test_slot_map() {
         XP_ASSERT_DEFAULT(Counted::alive == 1);
 
         free(&m);
-        XP_ASSERT_DEFAULT(Counted::alive == 0);     // k1 被 free 析构，k0/k2 不重复析构
+        XP_ASSERT_DEFAULT(Counted::alive == 0); // k1 被 free 析构，k0/k2 不重复析构
     }
 
     // --- for_each ---
     {
         auto m = SlotMap<int>::init(xp_default_allocator());
         auto keys = make_array<SlotIndex>(xp_default_allocator());
-        for (int i = 0; i < 10; i++) keys.push_back(m.emplace(i));
+        for (int i = 0; i < 10; i++)
+            keys.push_back(m.emplace(i));
         m.remove(keys[2]);
         m.remove(keys[7]);
 
         int seen = 0;
         int sum = 0;
         bool keys_match = true;
-        m.for_each([&](int &v, SlotIndex k) {
+        m.for_each([&](int& v, SlotIndex k) {
             seen += 1;
             sum += v;
             keys_match = keys_match && m.contains(k);
@@ -421,7 +430,8 @@ static void test_slot_map() {
         }
 
         for (isize i = 0; i < N; i++) {
-            if (alive[i]) m.remove(keys[i]);
+            if (alive[i])
+                m.remove(keys[i]);
         }
         XP_ASSERT_DEFAULT(m.count() == 0);
 
@@ -436,17 +446,22 @@ static void test_slot_map() {
         auto m = SlotMap<int>::init(xp_default_allocator());
         auto keys = make_array<SlotIndex>(xp_default_allocator());
 
-        for (isize i = 0; i < BIG; i++) keys.push_back(m.emplace(i32(i)));
+        for (isize i = 0; i < BIG; i++)
+            keys.push_back(m.emplace(i32(i)));
         XP_ASSERT_DEFAULT(m.count() == BIG);
         XP_ASSERT_DEFAULT(m.slot_count() == BIG);
 
-        for (isize i = 0; i < BIG; i++) m.remove(keys[i]);
+        for (isize i = 0; i < BIG; i++)
+            m.remove(keys[i]);
         XP_ASSERT_DEFAULT(m.count() == 0);
 
-        FOR_MUT(keys) { it = m.emplace(i32(it_index * 2)); }
+        FOR_MUT(keys) {
+            it = m.emplace(i32(it_index * 2));
+        }
         XP_ASSERT_DEFAULT(m.count() == BIG);
         XP_ASSERT_DEFAULT(m.slot_count() == BIG);
-        for (isize i = 0; i < BIG; i++) XP_ASSERT_DEFAULT(m[keys[i]] == i32(i * 2));
+        for (isize i = 0; i < BIG; i++)
+            XP_ASSERT_DEFAULT(m[keys[i]] == i32(i * 2));
 
         array_free(&keys);
         free(&m);
@@ -456,20 +471,30 @@ static void test_slot_map() {
     {
         struct Fat {
             isize data[16];
-            Fat(isize v = 0) { data[0] = v; }
+            Fat(isize v = 0) {
+                data[0] = v;
+            }
         };
         using namespace std::chrono;
-        auto ms = [](auto d) { return duration_cast<nanoseconds>(d).count() / 1e6; };
+        auto ms = [](auto d) {
+            return duration_cast<nanoseconds>(d).count() / 1e6;
+        };
 
         constexpr isize BASE = 100000;
-        constexpr isize OPS  = 100000;
+        constexpr isize OPS = 100000;
 
         std::println(stderr, "\n--- SlotMap vs std::vector (Fat = 128 bytes) ---");
 
         auto print2 = [&](const char *label, double sm, double vec) {
             const auto ratio = vec > 0 ? sm / vec : 0.0;
-            std::println(stderr, "  {:20s}  SlotMap {:>10.3f} ms   vec {:>10.3f} ms   ({:.1f}x)",
-                label, sm, vec, ratio);
+            std::println(
+                stderr,
+                "  {:20s}  SlotMap {:>10.3f} ms   vec {:>10.3f} ms   ({:.1f}x)",
+                label,
+                sm,
+                vec,
+                ratio
+            );
         };
 
         // == 1. emplace 追加 ==
@@ -479,9 +504,11 @@ static void test_slot_map() {
             vec.reserve(BASE);
 
             auto t0 = high_resolution_clock::now();
-            for (isize i = 0; i < BASE; i++) m.emplace(i);
+            for (isize i = 0; i < BASE; i++)
+                m.emplace(i);
             auto t1 = high_resolution_clock::now();
-            for (isize i = 0; i < BASE; i++) vec.push_back(Fat{i});
+            for (isize i = 0; i < BASE; i++)
+                vec.push_back(Fat{i});
             auto t2 = high_resolution_clock::now();
 
             print2("emplace x100000", ms(t1 - t0), ms(t2 - t1));
@@ -494,18 +521,22 @@ static void test_slot_map() {
             std::vector<Fat> vec;
             vec.reserve(BASE);
             auto keys = make_array<SlotIndex>(xp_default_allocator());
-            for (isize i = 0; i < BASE; i++) keys.push_back(m.emplace(i));
-            for (isize i = 0; i < BASE; i++) vec.push_back(Fat{i});
+            for (isize i = 0; i < BASE; i++)
+                keys.push_back(m.emplace(i));
+            for (isize i = 0; i < BASE; i++)
+                vec.push_back(Fat{i});
 
             volatile isize sink = 0;
             constexpr isize REPS = 100;
 
             auto t0 = high_resolution_clock::now();
             for (isize rep = 0; rep < REPS; rep++)
-                for (isize i = 0; i < BASE; i++) sink += m[keys[i]].data[0];
+                for (isize i = 0; i < BASE; i++)
+                    sink += m[keys[i]].data[0];
             auto t1 = high_resolution_clock::now();
             for (isize rep = 0; rep < REPS; rep++)
-                for (isize i = 0; i < BASE; i++) sink += vec[i].data[0];
+                for (isize i = 0; i < BASE; i++)
+                    sink += vec[i].data[0];
             auto t2 = high_resolution_clock::now();
 
             print2("try_get x100x100k", ms(t1 - t0), ms(t2 - t1));
@@ -520,17 +551,21 @@ static void test_slot_map() {
             std::vector<Fat> vec;
             vec.reserve(BASE);
             auto keys = make_array<SlotIndex>(xp_default_allocator());
-            for (isize i = 0; i < BASE; i++) keys.push_back(m.emplace(i));
-            for (isize i = 0; i < BASE; i++) vec.push_back(Fat{i});
+            for (isize i = 0; i < BASE; i++)
+                keys.push_back(m.emplace(i));
+            for (isize i = 0; i < BASE; i++)
+                vec.push_back(Fat{i});
 
             // 从中间连续删，vec 每次都要搬半个数组
             const isize mid = BASE / 2;
             const isize removes = BASE - mid;
 
             auto t0 = high_resolution_clock::now();
-            for (isize i = 0; i < removes; i++) m.remove(keys[mid + i]);
+            for (isize i = 0; i < removes; i++)
+                m.remove(keys[mid + i]);
             auto t1 = high_resolution_clock::now();
-            for (isize i = 0; i < removes; i++) vec.erase(vec.begin() + mid);
+            for (isize i = 0; i < removes; i++)
+                vec.erase(vec.begin() + mid);
             auto t2 = high_resolution_clock::now();
 
             print2("remove mid x50000", ms(t1 - t0), ms(t2 - t1));
@@ -543,11 +578,13 @@ static void test_slot_map() {
             constexpr isize N = 1000;
             auto m = SlotMap<Fat>::init(xp_default_allocator());
             auto keys = make_array<SlotIndex>(xp_default_allocator());
-            for (isize i = 0; i < N; i++) keys.push_back(m.emplace(i));
+            for (isize i = 0; i < N; i++)
+                keys.push_back(m.emplace(i));
 
             std::vector<Fat> vec;
             vec.reserve(N);
-            for (isize i = 0; i < N; i++) vec.push_back(Fat{i});
+            for (isize i = 0; i < N; i++)
+                vec.push_back(Fat{i});
 
             auto t0 = high_resolution_clock::now();
             for (isize i = 0; i < OPS; i++) {
@@ -571,4 +608,3 @@ static void test_slot_map() {
 }
 
 #endif // NDEBUG
-

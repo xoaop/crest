@@ -24,15 +24,11 @@ xpString LLVMGenerator::gen_ir_package(const lcir::Module& mod, LLVMIRGenerateCo
     // phase1 声明所有函数（含 in-pkg 互调的前向声明），phase2 生成体。
 
     // phase 0：顶层变量（文件作用域，internal linkage）
-    for(const auto& entry : mod.globals) {
+    for (const auto& entry : mod.globals) {
         const auto& gd = entry.value;
 
         TypeRef var_type = gd.decl_result->type();
-        LLVMValueRef g = LLVMAddGlobal(
-            unit.module,
-            get_llvm_type_from_type(var_type),
-            gd.raw_name
-        );
+        LLVMValueRef g = LLVMAddGlobal(unit.module, get_llvm_type_from_type(var_type), gd.raw_name);
         LLVMSetLinkage(g, LLVMInternalLinkage);
         LLVMSetAlignment(g, static_cast<unsigned>(type_align_of(var_type)));
 
@@ -44,11 +40,11 @@ xpString LLVMGenerator::gen_ir_package(const lcir::Module& mod, LLVMIRGenerateCo
     }
 
     // phase 1：声明
-    for(const auto& entry : mod.functions) {
+    for (const auto& entry : mod.functions) {
         const auto& fd = entry.value;
         CIRInstResultRef fk = fd.decl_result;
 
-        if(xp_hash_map_get(inst_vals, fk) != nullptr) {
+        if (xp_hash_map_get(inst_vals, fk) != nullptr) {
             continue;
         }
 
@@ -57,33 +53,28 @@ xpString LLVMGenerator::gen_ir_package(const lcir::Module& mod, LLVMIRGenerateCo
 
         ABIFunctionPlan abi_plan;
         LLVMTypeRef fn_type = nullptr;
-        if(fdecl.is_extern_c) {
+        if (fdecl.is_extern_c) {
             abi_plan = make_c_abi_plan(sig, current_abi(context()->target.os));
             fn_type = abi_plan.fn_type;
         } else {
             fn_type = get_llvm_type_from_type(sig);
         }
 
-        LLVMValueRef f = LLVMAddFunction(
-            unit.module,
-            fd.raw_name,
-            fn_type
-        );
+        LLVMValueRef f = LLVMAddFunction(unit.module, fd.raw_name, fn_type);
 
         // 文件作用域下的 extern_C 定义：符号不出包
-        if(fd.linkage == lcir::FunctionDecl::Linkage::InternalDefinition) {
+        if (fd.linkage == lcir::FunctionDecl::Linkage::InternalDefinition) {
             LLVMSetLinkage(f, LLVMInternalLinkage);
         }
 
         // 共享库：Windows 的 DLL 默认不导出符号，extern_C 定义要显式 dllexport
-        if(config.export_dll_symbols
-            && fdecl.is_extern_c
+        if (config.export_dll_symbols && fdecl.is_extern_c
             && fd.linkage != lcir::FunctionDecl::Linkage::PureDeclaration
             && fd.linkage != lcir::FunctionDecl::Linkage::InternalDefinition) {
             LLVMSetDLLStorageClass(f, LLVMDLLExportStorageClass);
         }
 
-        if(fdecl.is_extern_c) {
+        if (fdecl.is_extern_c) {
             apply_c_abi_attrs(f, abi_plan, false);
         }
 
@@ -91,10 +82,10 @@ xpString LLVMGenerator::gen_ir_package(const lcir::Module& mod, LLVMIRGenerateCo
     }
 
     // phase 2：生成体
-    for(const auto& entry : mod.functions) {
+    for (const auto& entry : mod.functions) {
         const auto& fd = entry.value;
 
-        if(fd.linkage == lcir::FunctionDecl::Linkage::PureDeclaration) {
+        if (fd.linkage == lcir::FunctionDecl::Linkage::PureDeclaration) {
             continue;
         }
 
@@ -105,16 +96,15 @@ xpString LLVMGenerator::gen_ir_package(const lcir::Module& mod, LLVMIRGenerateCo
             gen_func_body_walk(fk, f);
         });
 
-        if(fd.linkage == lcir::FunctionDecl::Linkage::MergableDefinition) {
+        if (fd.linkage == lcir::FunctionDecl::Linkage::MergableDefinition) {
             size_t comdat_name_len = 0;
-            LLVMComdatRef comdat = LLVMGetOrInsertComdat(unit.module, LLVMGetValueName2(f, &comdat_name_len));
+            LLVMComdatRef comdat =
+                LLVMGetOrInsertComdat(unit.module, LLVMGetValueName2(f, &comdat_name_len));
             LLVMSetComdatSelectionKind(comdat, LLVMAnyComdatSelectionKind);
             LLVMSetComdat(f, comdat);
         }
     }
 
-
-    
     //
     // 生成目标文件
     //
@@ -124,7 +114,7 @@ xpString LLVMGenerator::gen_ir_package(const lcir::Module& mod, LLVMIRGenerateCo
     const std::filesystem::path pkg_path(as_u8(get_global_string(pkg->path)));
     std::string file_name = (const char *)pkg_path.generic_u8string().c_str();
     // 单文件包 path 带扩展名(.cst), 输出文件名不带后缀
-    if(pkg_path.has_extension()) {
+    if (pkg_path.has_extension()) {
         file_name = (const char *)pkg_path.stem().generic_u8string().c_str();
     }
     std::replace(file_name.begin(), file_name.end(), '/', '_');
@@ -136,13 +126,12 @@ xpString LLVMGenerator::gen_ir_package(const lcir::Module& mod, LLVMIRGenerateCo
     const std::filesystem::path ll_file_path = output_path / (file_name + ".ll");
     const std::string ll_file_path_utf8 = (const char *)ll_file_path.generic_u8string().c_str();
 
-
-    if(LLVMPrintModuleToFile(unit.module, ll_file_path_utf8.c_str(), &error)) {
+    if (LLVMPrintModuleToFile(unit.module, ll_file_path_utf8.c_str(), &error)) {
         err("Error writing .ll file [{}]: {}", ll_file_path_utf8, error);
         LLVMDisposeMessage(error);
     }
-    
-    if(LLVMVerifyModule(unit.module, LLVMReturnStatusAction, &error)) {
+
+    if (LLVMVerifyModule(unit.module, LLVMReturnStatusAction, &error)) {
         context()->reporter.report_error("LLVM module verification failed: {}", error);
         LLVMDisposeMessage(error);
     }
@@ -153,7 +142,7 @@ xpString LLVMGenerator::gen_ir_package(const lcir::Module& mod, LLVMIRGenerateCo
 
     // 选择优化级别
     char const *passes = nullptr;
-    switch(config.optimization_level) {
+    switch (config.optimization_level) {
         case LLVMIROptimizationLevel::O0:
             passes = "default<O0>";
             break;
@@ -177,31 +166,32 @@ xpString LLVMGenerator::gen_ir_package(const lcir::Module& mod, LLVMIRGenerateCo
     // 运行优化
     LLVMRunPasses(unit.module, passes, g_llvm_session.target_machine, options);
 
-    
-
     // 确保目标文件夹存在
     std::filesystem::create_directories(output_path);
 
     // 生成.o文件
     const std::string obj_file_path_utf8 = (const char *)obj_file_path.generic_u8string().c_str();
-    if(LLVMTargetMachineEmitToFile(
-        g_llvm_session.target_machine,
-        unit.module,
-        obj_file_path_utf8.c_str(),
-        LLVMObjectFile,
-        &error
-    )) {
+    if (LLVMTargetMachineEmitToFile(
+            g_llvm_session.target_machine,
+            unit.module,
+            obj_file_path_utf8.c_str(),
+            LLVMObjectFile,
+            &error
+        )) {
         err("Error writing object file [{}]: {}", obj_file_path_utf8, error);
         LLVMDisposeMessage(error);
     }
 
-    return xp_make_string(permanent_allocator(), (const char *)obj_file_path.generic_u8string().c_str());
+    return xp_make_string(
+        permanent_allocator(), (const char *)obj_file_path.generic_u8string().c_str()
+    );
 }
 
 void LLVMGenerator::init(PackageRef pkg_ref, xpAllocator allocator) {
     Package *pkg = &*pkg_ref;
     // 全局会话（ctx/target_machine/target_data）由 init_llvm() 创建一次，这里只建逐单元部分
-    unit.module = LLVMModuleCreateWithNameInContext(get_global_string(pkg->path), g_llvm_session.ctx);
+    unit.module =
+        LLVMModuleCreateWithNameInContext(get_global_string(pkg->path), g_llvm_session.ctx);
     unit.builder = LLVMCreateBuilderInContext(g_llvm_session.ctx);
 
     // 模块级 triple / data layout
@@ -217,9 +207,7 @@ void LLVMGenerator::init(PackageRef pkg_ref, xpAllocator allocator) {
     result_ctx = CIRResultContext::create(get_cir_package(pkg_ref));
     this->curr_state = {nullptr, nullptr};
     curr_blk = INVALID_BLOCK;
-    syms = IRSymbolTable{
-        .local_vals = xp_hash_map_make<SymbolInfoRef, LLVMValueRef>(allocator)
-    };
+    syms = IRSymbolTable{.local_vals = xp_hash_map_make<SymbolInfoRef, LLVMValueRef>(allocator)};
     inst_vals = xp_hash_map_make<CIRInstResultRef, LLVMValueRef>(allocator);
     block_to_bbs = xp_hash_map_make<CIRBlockRef, Array<LLVMBasicBlockMapper>>(allocator);
     string_globals = xp_hash_map_make<ValueRef, LLVMValueRef>(allocator);
@@ -232,7 +220,3 @@ void LLVMGenerator::deinit() {
 
     xp_hash_map_free(block_to_bbs);
 }
-
-
-
-

@@ -14,7 +14,6 @@
 
 #include "type.hpp"
 
-
 // 全局 LLVM 会话：跨 package 共享，init_llvm() 创建一次
 struct LLVMSession {
     LLVMContextRef ctx;
@@ -28,19 +27,12 @@ struct LLVMSession {
     xpHashMap<LLVMTypeRef, Array<unsigned>> struct_field_indices;
 };
 
-
 extern LLVMSession g_llvm_session;
 
-void init_llvm();   // 初始化 LLVM + 创建全局会话（main 入口调用）
+void init_llvm(); // 初始化 LLVM + 创建全局会话（main 入口调用）
 
 // 类型 → LLVM 类型；struct / union 走 g_llvm_session 里的缓存
 LLVMTypeRef get_llvm_type_from_type(TypeRef type);
 
 // 类型在目标 data layout 下占的字节数；void 无尺寸，为 0
 int size_of_type(TypeRef type);
-
-
-
-
-
-

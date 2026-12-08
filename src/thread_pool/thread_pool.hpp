@@ -20,9 +20,7 @@ struct ThreadPool {
     ~ThreadPool();
 
     template <class F, class... Args>
-    auto submit(F&& f, Args&&... args)
-        -> std::future<std::invoke_result_t<F, Args...>>
-    {
+    auto submit(F&& f, Args&&...args) -> std::future<std::invoke_result_t<F, Args...>> {
         using R = std::invoke_result_t<F, Args...>;
 
         auto task_ptr = std::make_shared<std::packaged_task<R()>>(
@@ -36,7 +34,7 @@ struct ThreadPool {
         return fut;
     }
 
-private:
+  private:
     void worker_loop();
     void enqueue_task(std::function<void()> job);
     void request_stop(bool clear_pending_tasks);

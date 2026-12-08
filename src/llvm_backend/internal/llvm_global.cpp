@@ -9,9 +9,7 @@
 #include "print.hpp"
 #include "error_msg.hpp"
 
-
 LLVMSession g_llvm_session = {};
-
 
 void init_llvm() {
     LLVMInitializeNativeTarget();
@@ -24,19 +22,19 @@ void init_llvm() {
     const char *triple = context()->target_triple.c_str();
     LLVMTargetRef target;
     char *error = nullptr;
-    if(LLVMGetTargetFromTriple(triple, &target, &error)) {
+    if (LLVMGetTargetFromTriple(triple, &target, &error)) {
         err("Error getting target: {}", error);
         LLVMDisposeMessage(error);
         ASSERT(0);
     }
-    
+
     // 默认基线 CPU，产物不随编译机变；-features 可单独覆盖
     const char *cpu = "generic";
     const char *features = "";
-    char *owned_cpu = nullptr;          // native 分支的临时串，建完 machine 后释放
+    char *owned_cpu = nullptr; // native 分支的临时串，建完 machine 后释放
     char *owned_features = nullptr;
-    if(context()->target_cpu) {
-        if(strcmp(context()->target_cpu, "native") == 0) {
+    if (context()->target_cpu) {
+        if (strcmp(context()->target_cpu, "native") == 0) {
             // LLVMCreateTargetMachine 不认 "native"，显式取宿主 CPU
             owned_cpu = LLVMGetHostCPUName();
             owned_features = LLVMGetHostCPUFeatures();
@@ -47,25 +45,19 @@ void init_llvm() {
         }
     }
     // -features 覆盖 cpu 自带特性
-    if(context()->target_features) {
+    if (context()->target_features) {
         features = context()->target_features;
     }
 
     g_llvm_session.ctx = LLVMContextCreate();
     g_llvm_session.target_machine = LLVMCreateTargetMachine(
-        target,
-        triple,
-        cpu,
-        features,
-        LLVMCodeGenLevelDefault,
-        LLVMRelocPIC,
-        LLVMCodeModelDefault
+        target, triple, cpu, features, LLVMCodeGenLevelDefault, LLVMRelocPIC, LLVMCodeModelDefault
     );
 
-    if(owned_cpu) {
+    if (owned_cpu) {
         LLVMDisposeMessage(owned_cpu);
     }
-    if(owned_features) {
+    if (owned_features) {
         LLVMDisposeMessage(owned_features);
     }
 
@@ -73,5 +65,6 @@ void init_llvm() {
 
     g_llvm_session.struct_types = xp_hash_map_make<TypeHashKey, LLVMTypeRef>(permanent_allocator());
     g_llvm_session.union_types = xp_hash_map_make<TypeHashKey, LLVMTypeRef>(permanent_allocator());
-    g_llvm_session.struct_field_indices = xp_hash_map_make<LLVMTypeRef, Array<unsigned>>(permanent_allocator());
+    g_llvm_session.struct_field_indices =
+        xp_hash_map_make<LLVMTypeRef, Array<unsigned>>(permanent_allocator());
 }

@@ -4,14 +4,19 @@
 
 #include "print.hpp"
 
-
 LLVMBasicBlockRef LLVMBasicBlockMapper::first_frag_blk() {
-    ASSERT_MSG(fragments.count > 0, "Remember to add at least one frag for block before getting first frag blk");
+    ASSERT_MSG(
+        fragments.count > 0,
+        "Remember to add at least one frag for block before getting first frag blk"
+    );
     return fragments[0];
 }
 
 LLVMBasicBlockRef LLVMBasicBlockMapper::last_frag_blk() {
-    ASSERT_MSG(fragments.count > 0, "Remember to add at least one frag for block before getting last frag blk");
+    ASSERT_MSG(
+        fragments.count > 0,
+        "Remember to add at least one frag for block before getting last frag blk"
+    );
     return fragments.back();
 }
 
@@ -29,13 +34,14 @@ isize LLVMBasicBlockMapper::frag_count() {
     return fragments.count;
 }
 
-
-LLVMBasicBlockMapper::LLVMBasicBlockMapper(xpAllocator allocator, LLVMValueRef curr_func, bool create_exit_block) {
+LLVMBasicBlockMapper::LLVMBasicBlockMapper(
+    xpAllocator allocator, LLVMValueRef curr_func, bool create_exit_block
+) {
     fragments = make_array<LLVMBasicBlockRef>(allocator);
     break_vals = make_array<LLVMValueRef>(allocator);
     break_srcs = make_array<LLVMBasicBlockRef>(allocator);
     owner_func = curr_func;
-    if(create_exit_block) {
+    if (create_exit_block) {
         create_exit();
     } else {
         exit_block = nullptr;

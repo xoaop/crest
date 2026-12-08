@@ -11,7 +11,6 @@
 #include <utility>
 #include <vector>
 
-
 enum class CoroutineState {
     Empty,
     Created,
@@ -33,28 +32,26 @@ enum class CoroutineError {
     AwaitedTaskFailed,
 };
 
-
 class CoroutineManager;
 
-template<typename T>
-class CoroutineTask;
+template <typename T> class CoroutineTask;
 
 struct CoroutineTaskControl {
-    CoroutineManager* manager;
+    CoroutineManager *manager;
     std::coroutine_handle<> handle;
     CoroutineState state;
     CoroutineError error;
-    CoroutineTaskControl* waiting_for;
-    std::vector<CoroutineTaskControl*> dependents;
+    CoroutineTaskControl *waiting_for;
+    std::vector<CoroutineTaskControl *> dependents;
 };
 
 class CoroutineManager {
     struct alignas(std::max_align_t) FrameHeader {
-        CoroutineManager* manager;
+        CoroutineManager *manager;
         std::size_t size;
     };
 
-    std::deque<CoroutineTaskControl*> queue;
+    std::deque<CoroutineTaskControl *> queue;
     std::size_t live_frame_count = 0;
     std::size_t allocation_count = 0;
 
@@ -66,20 +63,18 @@ class CoroutineManager {
     void detach_dependency(CoroutineTaskControl& dependent) noexcept;
     void remove_from_queue(CoroutineTaskControl& control) noexcept;
 
-    template<typename T>
-    friend class CoroutineTask;
+    template <typename T> friend class CoroutineTask;
 
-public:
+  public:
     CoroutineManager() = default;
     CoroutineManager(const CoroutineManager&) = delete;
     CoroutineManager& operator=(const CoroutineManager&) = delete;
     ~CoroutineManager();
 
-    void* allocate_frame(std::size_t size);
-    static void deallocate_frame(void* frame) noexcept;
+    void *allocate_frame(std::size_t size);
+    static void deallocate_frame(void *frame) noexcept;
 
-    template<typename T>
-    bool schedule(CoroutineTask<T>& task);
+    template <typename T> bool schedule(CoroutineTask<T>& task);
 
     bool run_one();
     void run();
@@ -97,13 +92,10 @@ public:
     }
 };
 
-
-template<typename T>
-struct CoroutineResultStorage {
+template <typename T> struct CoroutineResultStorage {
     std::optional<T> value;
 
-    template<typename U>
-    void return_value(U&& result) noexcept {
+    template <typename U> void return_value(U&& result) noexcept {
         value.emplace(std::forward<U>(result));
     }
 
@@ -118,8 +110,7 @@ struct CoroutineResultStorage {
     }
 };
 
-template<>
-struct CoroutineResultStorage<void> {
+template <> struct CoroutineResultStorage<void> {
     bool returned = false;
 
     void return_void() noexcept {
@@ -131,26 +122,18 @@ struct CoroutineResultStorage<void> {
     }
 };
 
-
-template<typename T>
-class CoroutineTask {
-public:
+template <typename T> class CoroutineTask {
+  public:
     struct promise_type;
     using handle_type = std::coroutine_handle<promise_type>;
 
     struct promise_type : CoroutineResultStorage<T> {
         CoroutineTaskControl control;
 
-        template<typename... Args>
+        template <typename... Args>
         explicit promise_type(CoroutineManager& manager, Args&&...) noexcept
-            : control{
-                &manager,
-                {},
-                CoroutineState::Created,
-                CoroutineError::None,
-                nullptr,
-                {}
-            } {}
+            : control{&manager, {}, CoroutineState::Created, CoroutineError::None, nullptr, {}} {
+        }
 
         CoroutineTask get_return_object() noexcept {
             auto handle = handle_type::from_promise(*this);
@@ -158,47 +141,47 @@ public:
             return CoroutineTask{handle};
         }
 
-        std::suspend_always initial_suspend() const noexcept { return {}; }
-        std::suspend_always final_suspend() const noexcept { return {}; }
-        void unhandled_exception() noexcept { std::terminate(); }
+        std::suspend_always initial_suspend() const noexcept {
+            return {};
+        }
+        std::suspend_always final_suspend() const noexcept {
+            return {};
+        }
+        void unhandled_exception() noexcept {
+            std::terminate();
+        }
 
-        template<typename... Args>
-        static void* operator new(
-            std::size_t size,
-            CoroutineManager& manager,
-            Args&&...
-        ) {
+        template <typename... Args>
+        static void *operator new(std::size_t size, CoroutineManager& manager, Args&&...) {
             return manager.allocate_frame(size);
         }
 
-        static void operator delete(void* frame, std::size_t) noexcept {
+        static void operator delete(void *frame, std::size_t) noexcept {
             CoroutineManager::deallocate_frame(frame);
         }
 
-        template<typename... Args>
-        static void operator delete(
-            void* frame,
-            std::size_t,
-            CoroutineManager&,
-            Args&&...
-        ) noexcept {
+        template <typename... Args>
+        static void
+        operator delete(void *frame, std::size_t, CoroutineManager&, Args&&...) noexcept {
             CoroutineManager::deallocate_frame(frame);
         }
     };
 
-    template<bool OwnsTask>
-    class Awaiter {
+    template <bool OwnsTask> class Awaiter {
         handle_type handle{};
-        CoroutineTaskControl* dependent = nullptr;
+        CoroutineTaskControl *dependent = nullptr;
 
-    public:
-        explicit Awaiter(handle_type handle) noexcept : handle(handle) {}
+      public:
+        explicit Awaiter(handle_type handle) noexcept
+            : handle(handle) {
+        }
         Awaiter(const Awaiter&) = delete;
         Awaiter& operator=(const Awaiter&) = delete;
 
         Awaiter(Awaiter&& other) noexcept
             : handle(std::exchange(other.handle, {})),
-              dependent(std::exchange(other.dependent, nullptr)) {}
+              dependent(std::exchange(other.dependent, nullptr)) {
+        }
 
         ~Awaiter() {
             if constexpr (OwnsTask) {
@@ -207,24 +190,17 @@ public:
         }
 
         bool await_ready() const noexcept {
-            return handle
-                && handle.promise().control.state == CoroutineState::Completed;
+            return handle && handle.promise().control.state == CoroutineState::Completed;
         }
 
-        template<typename Promise>
+        template <typename Promise>
         bool await_suspend(std::coroutine_handle<Promise> parent) noexcept {
             dependent = &parent.promise().control;
             if (!handle) {
-                dependent->manager->fail(
-                    *dependent,
-                    CoroutineError::InvalidDependency
-                );
+                dependent->manager->fail(*dependent, CoroutineError::InvalidDependency);
                 return true;
             }
-            return dependent->manager->wait_for(
-                *dependent,
-                handle.promise().control
-            );
+            return dependent->manager->wait_for(*dependent, handle.promise().control);
         }
 
         decltype(auto) await_resume() noexcept {
@@ -245,10 +221,12 @@ public:
         }
     };
 
-private:
+  private:
     handle_type handle{};
 
-    explicit CoroutineTask(handle_type handle) noexcept : handle(handle) {}
+    explicit CoroutineTask(handle_type handle) noexcept
+        : handle(handle) {
+    }
 
     static void destroy(handle_type handle) noexcept {
         if (!handle) {
@@ -267,13 +245,14 @@ private:
 
     friend class CoroutineManager;
 
-public:
+  public:
     CoroutineTask() = default;
     CoroutineTask(const CoroutineTask&) = delete;
     CoroutineTask& operator=(const CoroutineTask&) = delete;
 
     CoroutineTask(CoroutineTask&& other) noexcept
-        : handle(std::exchange(other.handle, {})) {}
+        : handle(std::exchange(other.handle, {})) {
+    }
 
     CoroutineTask& operator=(CoroutineTask&& other) noexcept {
         if (this != &other) {
@@ -283,9 +262,13 @@ public:
         return *this;
     }
 
-    ~CoroutineTask() { reset(); }
+    ~CoroutineTask() {
+        reset();
+    }
 
-    explicit operator bool() const noexcept { return static_cast<bool>(handle); }
+    explicit operator bool() const noexcept {
+        return static_cast<bool>(handle);
+    }
 
     CoroutineState state() const noexcept {
         if (!handle) {
@@ -323,14 +306,11 @@ public:
     }
 };
 
-
-template<typename T>
-bool CoroutineManager::schedule(CoroutineTask<T>& task) {
+template <typename T> bool CoroutineManager::schedule(CoroutineTask<T>& task) {
     if (!task.handle) {
         return false;
     }
     return schedule(task.handle.promise().control);
 }
-
 
 void test_co();

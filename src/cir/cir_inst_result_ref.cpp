@@ -2,12 +2,8 @@
 #include "cir_package.hpp"
 #include "cir_package_ref.hpp"
 
-
 CIRInstResultRef CIRInstResultRef::init(CIRInstructionRef ref, CIRResultInstanceRef ri) {
-    return CIRInstResultRef{
-        .inst_ref = ref,
-        .result_instance = ri
-    };
+    return CIRInstResultRef{.inst_ref = ref, .result_instance = ri};
 }
 
 CIRInstResult *CIRInstResultRef::operator->() const {
@@ -15,7 +11,7 @@ CIRInstResult *CIRInstResultRef::operator->() const {
     return &inst_ref.pkg->result_of(inst_ref, result_instance);
 }
 
-const CIRInstResult* CIRInstResultRef::get_result() const {
+const CIRInstResult *CIRInstResultRef::get_result() const {
     return inst_ref.pkg->find_result(inst_ref, result_instance);
 }
 

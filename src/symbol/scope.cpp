@@ -13,52 +13,50 @@ SymbolInfo& Scope::operator[](GlobalStringIndex name) {
 }
 
 ScopeIterator Scope::begin() const {
-    return ScopeIterator{ symbols.symbols.begin() };
+    return ScopeIterator{symbols.symbols.begin()};
 }
 
 ScopeIterator Scope::end() const {
-    return ScopeIterator{ symbols.symbols.end() };
+    return ScopeIterator{symbols.symbols.end()};
 }
-
-
 
 Scope make_scope(ScopeRef parent, ScopeType type, xpAllocator allocator) {
     Scope sc = {};
     sc.scope_type = type;
     sc.parent = parent;
     sc.symbols = make_symbol_table(allocator);
-    sc.ast_to_scope = xp_hash_map_make<Ast*, ScopeRef>(allocator);
+    sc.ast_to_scope = xp_hash_map_make<Ast *, ScopeRef>(allocator);
     sc.children = make_array<ScopeRef>(allocator);
     return sc;
 }
 
-
-ScopeRef alloc_scope(Array<Scope> *all_scopes, ScopeRef parent, ScopeType type, xpAllocator allocator, Ast *owner_ast) {
+ScopeRef alloc_scope(
+    Array<Scope> *all_scopes, ScopeRef parent, ScopeType type, xpAllocator allocator, Ast *owner_ast
+) {
     all_scopes->push_back(make_scope(parent, type, allocator));
     ScopeRef self{all_scopes->count - 1};
 
-    if(parent != ScopeRef::INVALID_REF) {
+    if (parent != ScopeRef::INVALID_REF) {
         add_sub_scope(&(*all_scopes)[parent.index], self, owner_ast);
     }
     return self;
 }
 
 void add_sub_scope(Scope *parent, ScopeRef child, Ast *owner_ast) {
-    if(owner_ast != nullptr) {
+    if (owner_ast != nullptr) {
         xp_hash_map_insert(&parent->ast_to_scope, owner_ast, child);
     }
 
     parent->children.push_back(child);
 }
 
-
 Scope *get_upper_scope_with_type(Scope *scope, ScopeType type, std::optional<ScopeType> stop_at) {
     Scope *upper = scope;
     while (upper != NULL) {
-        if(upper->scope_type == type) {
+        if (upper->scope_type == type) {
             return upper;
         }
-        if(stop_at.has_value() && upper->scope_type == stop_at.value()) {
+        if (stop_at.has_value() && upper->scope_type == stop_at.value()) {
             break;
         }
 
@@ -68,7 +66,6 @@ Scope *get_upper_scope_with_type(Scope *scope, ScopeType type, std::optional<Sco
 
     return NULL;
 }
-
 
 void add_symbol_to_scope(Scope *scope, GlobalStringIndex symbol_ident, SymbolInfo info) {
     add_symbol(&scope->symbols, symbol_ident, info);
@@ -84,18 +81,18 @@ SymbolInfo *find_symbol_curr(Scope *scope, GlobalStringIndex symbol_ident) {
     return find_symbol(&scope->symbols, symbol_ident);
 }
 
-
-SymbolInfo *find_symbol_until(ScopeType top_scope_type, Scope *scope, GlobalStringIndex symbol_ident) {
+SymbolInfo *
+find_symbol_until(ScopeType top_scope_type, Scope *scope, GlobalStringIndex symbol_ident) {
     ASSERT(scope != NULL);
 
     Scope *curr = scope;
     while (curr != NULL) {
         SymbolInfo *info = find_symbol_curr(curr, symbol_ident);
-        if(info != NULL) {
+        if (info != NULL) {
             return info;
         }
 
-        if(curr->scope_type == top_scope_type) {
+        if (curr->scope_type == top_scope_type) {
             break;
         }
 
@@ -110,17 +107,14 @@ SymbolInfo *find_symbol_until_global(Scope *scope, GlobalStringIndex symbol_iden
     return find_symbol_until(ScopeType::Global, scope, symbol_ident);
 }
 
-
-SymbolInfoRef find_symbol_ref_until(ScopeType top_scope_type, ScopeRef scope, GlobalStringIndex symbol_ident) {
+SymbolInfoRef
+find_symbol_ref_until(ScopeType top_scope_type, ScopeRef scope, GlobalStringIndex symbol_ident) {
     ScopeRef curr = scope;
     while (curr != ScopeRef::INVALID_REF) {
-        Scope &s = *curr;
+        Scope& s = *curr;
         SymbolInfo *info = find_symbol(&s.symbols, symbol_ident);
         if (info != nullptr) {
-            return SymbolInfoRef{
-                .scope = curr,
-                .name = symbol_ident
-            };
+            return SymbolInfoRef{.scope = curr, .name = symbol_ident};
         }
         if (s.scope_type == top_scope_type) {
             break;
@@ -135,46 +129,43 @@ SymbolInfoRef find_symbol_ref_until_global(ScopeRef scope, GlobalStringIndex sym
 }
 
 SymbolInfoRef find_symbol_ref_curr(ScopeRef scope, GlobalStringIndex symbol_ident) {
-    Scope &s = *scope;
+    Scope& s = *scope;
     SymbolInfo *info = find_symbol(&s.symbols, symbol_ident);
     if (info != nullptr) {
-        return SymbolInfoRef{
-            .scope = scope,
-            .name = symbol_ident
-        };
+        return SymbolInfoRef{.scope = scope, .name = symbol_ident};
     }
     return SymbolInfoRef::INVALID_REF;
 }
 
-
-
-SymbolInfo *find_symbol_curr_spec_v(Scope *scope, GlobalStringIndex symbol_ident, TypeKind type_kind) {
+SymbolInfo *
+find_symbol_curr_spec_v(Scope *scope, GlobalStringIndex symbol_ident, TypeKind type_kind) {
     ASSERT(scope != NULL);
 
     SymbolInfo *info = find_symbol_curr(scope, symbol_ident);
 
-    if(info == NULL) {
+    if (info == NULL) {
         return NULL;
     }
 
-    if(info->result().type()->kind != type_kind) {
+    if (info->result().type()->kind != type_kind) {
         return NULL;
     }
 
     return info;
 }
 
-
-SymbolInfo *find_symbol_until_spec_v(ScopeType top_scope_type, Scope *scope, GlobalStringIndex symbol_ident, TypeKind type_kind) {
+SymbolInfo *find_symbol_until_spec_v(
+    ScopeType top_scope_type, Scope *scope, GlobalStringIndex symbol_ident, TypeKind type_kind
+) {
     ASSERT(scope != NULL);
 
     SymbolInfo *info = find_symbol_until(top_scope_type, scope, symbol_ident);
 
-    if(info == NULL) {
+    if (info == NULL) {
         return NULL;
     }
 
-    if(info->result().type()->kind != type_kind) {
+    if (info->result().type()->kind != type_kind) {
         return NULL;
     }
 
@@ -185,7 +176,7 @@ ScopeRef try_enter_scope(Scope *parent, Ast *ast_for_child_scope) {
     ASSERT(parent != NULL && ast_for_child_scope != NULL);
 
     ScopeRef *child_scope = xp_hash_map_get(parent->ast_to_scope, ast_for_child_scope);
-    if(child_scope != nullptr) {
+    if (child_scope != nullptr) {
         return *child_scope;
     }
 
@@ -197,19 +188,20 @@ ScopeRef try_exit_scope(Scope *current) {
     return current->parent;
 }
 
-
 void print_scope_tree(Scope *scope, int indent) {
 #ifndef NDEBUG
-    if (!scope) return;
+    if (!scope)
+        return;
 
     auto print_indent = [](int n) {
-        for (int i = 0; i < n; i++) print_err("  ");
+        for (int i = 0; i < n; i++)
+            print_err("  ");
     };
 
     print_indent(indent);
     println_err("{}", *scope);
 
-    for(ScopeRef sub_scope : scope->children) {
+    for (ScopeRef sub_scope : scope->children) {
         print_scope_tree(&*sub_scope, indent + 1);
     }
 #endif

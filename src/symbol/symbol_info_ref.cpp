@@ -2,7 +2,6 @@
 
 #include "scope.hpp"
 
-
 SymbolInfo *SymbolInfoRef::operator->() const {
     ASSERT(scope != ScopeRef::INVALID_REF);
 

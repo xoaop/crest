@@ -16,8 +16,6 @@
 #include "target.hpp"
 #include "llvm_global.hpp"
 
-
-
 enum class ABIKind {
     MSX64,
     SysVX64,
@@ -26,32 +24,30 @@ enum class ABIKind {
 // 平台 ABI 由目标平台决定；C 语言的类型映射见 make_c_abi_plan。
 ABIKind current_abi(TargetOS target);
 
-
 // System V x86-64 分类
 
 struct SysVChunk {
-    bool is_sse = false;      // 全 float/double 字段 → SSE；否则 INTEGER
-    unsigned bytes = 0;       // 该块属于本类型的有效字节数（1..8）
-    unsigned f32_count = 0;   // SSE 块内 f32 个数
-    bool f64 = false;         // SSE 块内是 double
+    bool is_sse = false;    // 全 float/double 字段 → SSE；否则 INTEGER
+    unsigned bytes = 0;     // 该块属于本类型的有效字节数（1..8）
+    unsigned f32_count = 0; // SSE 块内 f32 个数
+    bool f64 = false;       // SSE 块内是 double
 };
 
 struct SysVShape {
-    bool memory = false;      // >16 字节，或含未对齐字段
-    int count = 0;            // 0..2
+    bool memory = false; // >16 字节，或含未对齐字段
+    int count = 0;       // 0..2
     SysVChunk chunks[2];
 };
 
 SysVShape classify_sysv(TypeRef type);
 
-
 // 签名计划：phase1 声明和调用点共用同一份决定
 
 struct ABIParamPlan {
     enum class Kind {
-        Scalar,      // 一个 LLVM 参数（types[0]）
-        Aggregate,   // 寄存器类聚合体，拆成 ntypes 个 LLVM 参数
-        ByValPtr,    // 传指针（SysV 带 byval+align；MS 裸指针）
+        Scalar,    // 一个 LLVM 参数（types[0]）
+        Aggregate, // 寄存器类聚合体，拆成 ntypes 个 LLVM 参数
+        ByValPtr,  // 传指针（SysV 带 byval+align；MS 裸指针）
     } kind = Kind::Scalar;
 
     TypeRef source_type = nullptr;
@@ -59,7 +55,7 @@ struct ABIParamPlan {
     int ntypes = 0;
     bool signext = false;
     bool zeroext = false;
-    unsigned align = 0;       // ByValPtr 的对齐
+    unsigned align = 0; // ByValPtr 的对齐
 };
 
 struct ABIFunctionPlan {
@@ -76,7 +72,7 @@ struct ABIFunctionPlan {
     LLVMTypeRef ret_chunk_types[2] = {nullptr, nullptr};
     int ret_chunks = 0;
 
-    Array<ABIParamPlan> params = {};   // 固定形参，与源码形参一一对应
+    Array<ABIParamPlan> params = {}; // 固定形参，与源码形参一一对应
 };
 
 // C 语言在平台 ABI 上的类型映射：聚合体怎么分块、何时走 sret/byval。

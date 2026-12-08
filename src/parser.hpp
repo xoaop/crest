@@ -8,5 +8,4 @@
 
 #include "source_code.hpp"
 
-
 Array<Ast *> parse(Array<Token> tokens, SourceCode *src_code);

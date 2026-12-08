@@ -16,17 +16,20 @@
 //   insert(pos, v)  pos 是 isize 逻辑位置，返回 isize 身份标识
 //   insert_after(sub, v)  在身份标识 sub 的逻辑后面插入
 //   remove_at(pos) / remove(sub)
-template<typename T>
-struct StableOrderedArray {
-private:
+template <typename T> struct StableOrderedArray {
+  private:
     struct Index {
         isize v;
-        Index() : v(-1) {}
-        Index(isize val) : v(val) {}
+        Index()
+            : v(-1) {
+        }
+        Index(isize val)
+            : v(val) {
+        }
         friend bool operator==(Index, Index) = default;
     };
 
-public:
+  public:
     static StableOrderedArray make(xpAllocator allocator) {
         StableOrderedArray sa;
         sa.items = make_array<T>(allocator);
@@ -74,7 +77,9 @@ public:
     }
 
     // ---- 查 ----
-    isize count() const { return order.count; }
+    isize count() const {
+        return order.count;
+    }
 
     bool valid(isize sub) const {
         return _pos_of(Index{sub}) >= 0;
@@ -92,39 +97,60 @@ public:
     }
 
     // ---- 迭代器（存 pos，遍历中任意增删安全） ----
-    template<bool IsConst>
-    struct Iter {
-        using Ptr = std::conditional_t<IsConst, const StableOrderedArray*, StableOrderedArray*>;
+    template <bool IsConst> struct Iter {
+        using Ptr = std::conditional_t<IsConst, const StableOrderedArray *, StableOrderedArray *>;
         using Ref = std::conditional_t<IsConst, const T&, T&>;
 
-        Ptr   sa;
-        isize pos;  // index into order
+        Ptr sa;
+        isize pos; // index into order
 
-        Ref   operator*()        { return (*sa)[sa->order[pos].v]; }
-        auto  operator->()       { return &(*sa)[sa->order[pos].v]; }
-        isize subscript() const  { return sa->order[pos].v; }
+        Ref operator*() {
+            return (*sa)[sa->order[pos].v];
+        }
+        auto operator->() {
+            return &(*sa)[sa->order[pos].v];
+        }
+        isize subscript() const {
+            return sa->order[pos].v;
+        }
 
-        Iter& operator++() { pos++; return *this; }
+        Iter& operator++() {
+            pos++;
+            return *this;
+        }
 
-        bool operator!=(const Iter& o) const { return pos != o.pos; }
-        bool operator==(const Iter& o) const { return pos == o.pos; }
+        bool operator!=(const Iter& o) const {
+            return pos != o.pos;
+        }
+        bool operator==(const Iter& o) const {
+            return pos == o.pos;
+        }
     };
 
-    using Iterator      = Iter<false>;
+    using Iterator = Iter<false>;
     using ConstIterator = Iter<true>;
 
-    Iterator begin()             { return { this, 0 }; }
-    Iterator end()               { return { this, order.count }; }
-    ConstIterator begin() const  { return { this, 0 }; }
-    ConstIterator end()   const  { return { this, order.count }; }
+    Iterator begin() {
+        return {this, 0};
+    }
+    Iterator end() {
+        return {this, order.count};
+    }
+    ConstIterator begin() const {
+        return {this, 0};
+    }
+    ConstIterator end() const {
+        return {this, order.count};
+    }
 
-private:
-    Array<T>      items;   // 只 push_back，永不移动。下标 == items 索引。
-    Array<Index>  order;   // 逻辑顺序：order[logical_pos] = subscript
+  private:
+    Array<T> items;     // 只 push_back，永不移动。下标 == items 索引。
+    Array<Index> order; // 逻辑顺序：order[logical_pos] = subscript
 
     isize _pos_of(Index sub) const {
         FOR(order) {
-            if (it == sub) return it_index;
+            if (it == sub)
+                return it_index;
         }
         return -1;
     }
@@ -135,7 +161,6 @@ private:
 // ============================================================
 #ifndef NDEBUG
 static void test_stable_ordered_array() {
-
     // --- 空 ---
     {
         auto sa = StableOrderedArray<int>::make(xp_default_allocator());
@@ -300,8 +325,10 @@ static void test_stable_ordered_array() {
         sa.push(5);
 
         for (auto it = sa.begin(); it != sa.end(); ++it) {
-            if (*it == 1)      sa.insert_after(it.subscript(), 2);
-            else if (*it == 3) sa.insert_after(it.subscript(), 4);
+            if (*it == 1)
+                sa.insert_after(it.subscript(), 2);
+            else if (*it == 3)
+                sa.insert_after(it.subscript(), 4);
         }
 
         isize expected[] = {1, 2, 3, 4, 5};
@@ -323,8 +350,10 @@ static void test_stable_ordered_array() {
 
         auto it = sa.begin();
         while (it != sa.end()) {
-            auto next = it; ++next;
-            if (*it == 99) sa.remove(it.subscript());
+            auto next = it;
+            ++next;
+            if (*it == 99)
+                sa.remove(it.subscript());
             it = next;
         }
 
@@ -354,7 +383,8 @@ static void test_stable_ordered_array() {
         }
 
         isize iter_count = 0;
-        for (auto it = sa.begin(); it != sa.end(); ++it) iter_count++;
+        for (auto it = sa.begin(); it != sa.end(); ++it)
+            iter_count++;
         XP_ASSERT_DEFAULT(iter_count == 300);
 
         array_free(&subs);
@@ -364,21 +394,32 @@ static void test_stable_ordered_array() {
     // --- 性能对比：std::vector vs StableOrderedArray ---
     {
         struct Fat {
-            isize data[16];  // 128 bytes, 够重让移位有代价
-            Fat(isize v = 0) { data[0] = v; }
+            isize data[16]; // 128 bytes, 够重让移位有代价
+            Fat(isize v = 0) {
+                data[0] = v;
+            }
         };
         using namespace std::chrono;
-        auto t = [](auto d) { return duration_cast<nanoseconds>(d).count() / 1e6; };
+        auto t = [](auto d) {
+            return duration_cast<nanoseconds>(d).count() / 1e6;
+        };
 
         const isize BASE = 10000;
-        const isize OPS  = 2000;
+        const isize OPS = 2000;
 
-        auto print3 = [&](const char *label, isize count,
-                          double soa, double vec) {
+        auto print3 = [&](const char *label, isize count, double soa, double vec) {
             double ratio = soa > 0 ? vec / soa : 0;
             const char *marker = ratio >= 2.0 ? "  <<" : "";
-            std::println(stderr, "  {:20s}  x{:>6}   SOA {:>10.3f} ms   vec {:>10.3f} ms   ({:.1f}x){}",
-                label, count, soa, vec, ratio, marker);
+            std::println(
+                stderr,
+                "  {:20s}  x{:>6}   SOA {:>10.3f} ms   vec {:>10.3f} ms   ({:.1f}x){}",
+                label,
+                count,
+                soa,
+                vec,
+                ratio,
+                marker
+            );
         };
 
         std::println(stderr, "\n--- StableOrderedArray vs std::vector (Fat = 128 bytes) ---");
@@ -389,9 +430,11 @@ static void test_stable_ordered_array() {
             std::vector<Fat> vec;
 
             auto t0 = high_resolution_clock::now();
-            for (isize i = 0; i < BASE; i++) sa.push(Fat{i});
+            for (isize i = 0; i < BASE; i++)
+                sa.push(Fat{i});
             auto t1 = high_resolution_clock::now();
-            for (isize i = 0; i < BASE; i++) vec.push_back(Fat{i});
+            for (isize i = 0; i < BASE; i++)
+                vec.push_back(Fat{i});
             auto t2 = high_resolution_clock::now();
 
             std::println(stderr, "[push append x{}]", BASE);
@@ -404,12 +447,17 @@ static void test_stable_ordered_array() {
             auto sa = StableOrderedArray<Fat>::make(xp_default_allocator());
             std::vector<Fat> vec;
 
-            for (isize i = 0; i < BASE; i++) { sa.push(Fat{i}); vec.push_back(Fat{i}); }
+            for (isize i = 0; i < BASE; i++) {
+                sa.push(Fat{i});
+                vec.push_back(Fat{i});
+            }
 
             auto t0 = high_resolution_clock::now();
-            for (isize i = 0; i < OPS; i++) sa.insert(0, Fat{-i});
+            for (isize i = 0; i < OPS; i++)
+                sa.insert(0, Fat{-i});
             auto t1 = high_resolution_clock::now();
-            for (isize i = 0; i < OPS; i++) vec.insert(vec.begin(), Fat{-i});
+            for (isize i = 0; i < OPS; i++)
+                vec.insert(vec.begin(), Fat{-i});
             auto t2 = high_resolution_clock::now();
 
             std::println(stderr, "[insert at front x{}]", OPS);
@@ -422,12 +470,17 @@ static void test_stable_ordered_array() {
             auto sa = StableOrderedArray<Fat>::make(xp_default_allocator());
             std::vector<Fat> vec;
 
-            for (isize i = 0; i < BASE; i++) { sa.push(Fat{i}); vec.push_back(Fat{i}); }
+            for (isize i = 0; i < BASE; i++) {
+                sa.push(Fat{i});
+                vec.push_back(Fat{i});
+            }
 
             auto t0 = high_resolution_clock::now();
-            for (isize i = 0; i < OPS; i++) sa.insert(BASE / 2, Fat{-i});
+            for (isize i = 0; i < OPS; i++)
+                sa.insert(BASE / 2, Fat{-i});
             auto t1 = high_resolution_clock::now();
-            for (isize i = 0; i < OPS; i++) vec.insert(vec.begin() + BASE / 2, Fat{-i});
+            for (isize i = 0; i < OPS; i++)
+                vec.insert(vec.begin() + BASE / 2, Fat{-i});
             auto t2 = high_resolution_clock::now();
 
             std::println(stderr, "[insert middle x{}]", OPS);
@@ -440,12 +493,17 @@ static void test_stable_ordered_array() {
             auto sa = StableOrderedArray<Fat>::make(xp_default_allocator());
             std::vector<Fat> vec;
 
-            for (isize i = 0; i < BASE; i++) { sa.push(Fat{i}); vec.push_back(Fat{i}); }
+            for (isize i = 0; i < BASE; i++) {
+                sa.push(Fat{i});
+                vec.push_back(Fat{i});
+            }
 
             auto t0 = high_resolution_clock::now();
-            for (isize i = 0; i < OPS; i++) sa.remove_at(0);
+            for (isize i = 0; i < OPS; i++)
+                sa.remove_at(0);
             auto t1 = high_resolution_clock::now();
-            for (isize i = 0; i < OPS; i++) vec.erase(vec.begin());
+            for (isize i = 0; i < OPS; i++)
+                vec.erase(vec.begin());
             auto t2 = high_resolution_clock::now();
 
             std::println(stderr, "[remove from front x{}]", OPS);
@@ -458,14 +516,19 @@ static void test_stable_ordered_array() {
             auto sa = StableOrderedArray<Fat>::make(xp_default_allocator());
             std::vector<Fat> vec;
 
-            for (isize i = 0; i < BASE; i++) { sa.push(Fat{i}); vec.push_back(Fat{i}); }
+            for (isize i = 0; i < BASE; i++) {
+                sa.push(Fat{i});
+                vec.push_back(Fat{i});
+            }
 
             isize mid = (BASE - OPS) / 2;
 
             auto t0 = high_resolution_clock::now();
-            for (isize i = 0; i < OPS; i++) sa.remove_at(mid);
+            for (isize i = 0; i < OPS; i++)
+                sa.remove_at(mid);
             auto t1 = high_resolution_clock::now();
-            for (isize i = 0; i < OPS; i++) vec.erase(vec.begin() + mid);
+            for (isize i = 0; i < OPS; i++)
+                vec.erase(vec.begin() + mid);
             auto t2 = high_resolution_clock::now();
 
             std::println(stderr, "[remove middle x{}]", OPS);
@@ -478,17 +541,22 @@ static void test_stable_ordered_array() {
             auto sa = StableOrderedArray<Fat>::make(xp_default_allocator());
             std::vector<Fat> vec;
 
-            for (isize i = 0; i < BASE; i++) { sa.push(Fat{i}); vec.push_back(Fat{i}); }
+            for (isize i = 0; i < BASE; i++) {
+                sa.push(Fat{i});
+                vec.push_back(Fat{i});
+            }
 
             volatile isize sink = 0;
             const isize REPS = 500;
 
             auto t0 = high_resolution_clock::now();
             for (isize rep = 0; rep < REPS; rep++)
-                for (auto it = sa.begin(); it != sa.end(); ++it) sink += it->data[0];
+                for (auto it = sa.begin(); it != sa.end(); ++it)
+                    sink += it->data[0];
             auto t1 = high_resolution_clock::now();
             for (isize rep = 0; rep < REPS; rep++)
-                for (auto &e : vec) sink += e.data[0];
+                for (auto& e : vec)
+                    sink += e.data[0];
             auto t2 = high_resolution_clock::now();
 
             std::println(stderr, "[iterate x{}]", REPS);

@@ -6,6 +6,5 @@
 #include <string>
 #include <vector>
 
-
 // skip 是要跳过的帧数（含 xp_capture_stacktrace 自身这一帧）
 std::vector<std::string> xp_capture_stacktrace(int skip);
