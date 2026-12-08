@@ -1,0 +1,56 @@
+# src/ 的 C++ 格式化规则。
+Language: Cpp
+BasedOnStyle: LLVM
+
+# ---- 缩进与行宽：4 空格、100 列 ----
+IndentWidth: 4
+ContinuationIndentWidth: 4
+TabWidth: 4
+UseTab: Never
+ColumnLimit: 100
+
+# ---- 花括号同行 ----
+BreakBeforeBraces: Attach
+
+# ---- 短块一律展开：函数/if 不挤进一行 ----
+AllowShortFunctionsOnASingleLine: None
+AllowShortBlocksOnASingleLine: Never
+AllowShortIfStatementsOnASingleLine: Never
+AllowShortLoopsOnASingleLine: false
+AllowShortCaseLabelsOnASingleLine: false
+AllowShortLambdasOnASingleLine: None
+
+# ---- 超宽时竖排、不挤堆 ----
+BinPackArguments: false
+BinPackParameters: false
+AlignAfterOpenBracket: BlockIndent
+AllowAllArgumentsOnNextLine: true
+AllowAllParametersOfDeclarationOnNextLine: true
+BreakBeforeBinaryOperators: NonAssignment
+BreakBeforeTernaryOperators: true
+BreakConstructorInitializers: BeforeColon
+PackConstructorInitializers: Never
+IndentCaseLabels: true
+IndentWrappedFunctionNames: false
+
+# ---- 指针/引用：指针右对齐 T *p，引用左对齐 T& r ----
+PointerAlignment: Right
+ReferenceAlignment: Left
+DerivePointerAlignment: false
+
+# ---- 空格 ----
+SpaceBeforeParens: ControlStatements
+SpacesBeforeTrailingComments: 1
+SpaceInEmptyParentheses: false
+
+# ---- 排序与注释 ----
+# include 顺序可能影响语义（宏、头文件依赖），保持原样
+SortIncludes: Never
+SortUsingDeclarations: true
+ReflowComments: true
+# 拆字符串字面量会让源码与字面值对不上，保持不拆
+BreakStringLiterals: false
+MaxEmptyLinesToKeep: 1
+KeepEmptyLinesAtTheStartOfBlocks: false
+FixNamespaceComments: true
+SeparateDefinitionBlocks: Leave
