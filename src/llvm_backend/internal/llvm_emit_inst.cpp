@@ -541,13 +541,9 @@ void LLVMGenerator::gen_ir_inst(CIRInstructionRef ref) {
 
             LLVMBasicBlockRef true_exit = true_mapper->exit_blk();
             LLVMBasicBlockRef false_exit = false_mapper->exit_blk();
-            llvm_build_br_when_no_br(true_exit, merge_bb);
-            llvm_build_br_when_no_br(false_exit, merge_bb);
 
-            Set_Curr_Inst_Pos_At_End_Of_Basic_Block(merge_bb);
-
-            // 两臂在各自 exit_blk 汇合到 merge：φ 选出 if 表达式的值。
-            // 臂值存在臂块句柄上（gen_ir_block_in_func_block 收尾时 save）。void if 表达式不建 φ。
+            // 两臂写同一个入口槽，merge 处 load；不手工建 φ，mem2reg 需要时会自动插。
+            // 臂值存在臂块句柄上（gen_ir_block_in_func_block 收尾时 save）。void if 表达式不建槽。
             if (result_ctx.result_of(ref).actual_type()->kind != Type_void) {
                 LLVMValueRef true_val = get_llvm_val_from_inst_ref(
                     CIRInstructionRef{info.true_block, result_ctx.pkg()}
@@ -555,11 +551,27 @@ void LLVMGenerator::gen_ir_inst(CIRInstructionRef ref) {
                 LLVMValueRef false_val = get_llvm_val_from_inst_ref(
                     CIRInstructionRef{info.false_block, result_ctx.pkg()}
                 );
-                LLVMValueRef phi = LLVMBuildPhi(unit.builder, LLVMTypeOf(true_val), "ifexpr_phi");
-                LLVMValueRef vals[2] = {true_val, false_val};
-                LLVMBasicBlockRef srcs[2] = {true_exit, false_exit};
-                LLVMAddIncoming(phi, vals, srcs, 2);
-                save_llvm_val_of_inst(ref, phi);
+                LLVMTypeRef val_type = LLVMTypeOf(true_val);
+                LLVMValueRef slot = insert_alloca_before_last_inst_which_is_br(
+                    curr_state.entry, "ifexpr.slot", val_type
+                );
+
+                Set_Curr_Inst_Pos_At_End_Of_Basic_Block(true_exit);
+                LLVMBuildStore(unit.builder, true_val, slot);
+                llvm_build_br_when_no_br(true_exit, merge_bb);
+
+                Set_Curr_Inst_Pos_At_End_Of_Basic_Block(false_exit);
+                LLVMBuildStore(unit.builder, false_val, slot);
+                llvm_build_br_when_no_br(false_exit, merge_bb);
+
+                Set_Curr_Inst_Pos_At_End_Of_Basic_Block(merge_bb);
+                save_llvm_val_of_inst(
+                    ref, LLVMBuildLoad2(unit.builder, val_type, slot, "ifexpr_val")
+                );
+            } else {
+                llvm_build_br_when_no_br(true_exit, merge_bb);
+                llvm_build_br_when_no_br(false_exit, merge_bb);
+                Set_Curr_Inst_Pos_At_End_Of_Basic_Block(merge_bb);
             }
         } break;
 
@@ -831,11 +843,17 @@ void LLVMGenerator::gen_ir_inst_break(const CIRBreakInfo& info, bool is_return) 
         auto target_block_mapper = mapper(target_blk_ref);
         LLVMBasicBlockRef target_block_exit = target_block_mapper->exit_blk();
 
-        // 收集 break φ 入边：{值, 所在 BB}
+        // 带值 break：把值写进目标块的结果槽。槽在入口块，出口统一 load，不手工建 φ。
         if (break_val_ref != INVALID_INST
             && result_ctx.result_of(target_block).state != CIRResultState::WholeValue) {
-            target_block_mapper->break_vals.push_back(get_llvm_val_from_inst_ref(break_val_ref));
-            target_block_mapper->break_srcs.push_back(curr_bb());
+            LLVMValueRef v = get_llvm_val_from_inst_ref(break_val_ref);
+            if (target_block_mapper->result_slot == nullptr) {
+                target_block_mapper->result_type = LLVMTypeOf(v);
+                target_block_mapper->result_slot = insert_alloca_before_last_inst_which_is_br(
+                    curr_state.entry, "break.slot", target_block_mapper->result_type
+                );
+            }
+            LLVMBuildStore(unit.builder, v, target_block_mapper->result_slot);
         }
         LLVMBuildBr(unit.builder, target_block_exit);
     }

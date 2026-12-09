@@ -58,35 +58,23 @@ void LLVMGenerator::gen_ir_block_in_func_block(
     if (is_loop) {
         gen_ir_loop(last_bb, first_bb, blk_mapper, old_curr_blk);
     } else {
-        // 带值 break 汇合（break_vals 由 gen_ir_inst 的 Break 分支收集）：
+        // 带值 break 汇合：所有带值 break 都把值 store 进本块的入口槽，出口统一 load。
+        // 这里不手工建 φ；需要 SSA 时由 mem2reg 提升并自动插入 φ。
         // - 函数返回的带值 break 由 info_for_backend.is_return_break 标记，在 Break
-        // 分支里单独生成为 ret，不会进 break_vals；
-        // - comptime 值块（const 初始化/类型表达式等）不生成 LLVM IR，也不会到这里；
-        // - 目前唯一会进入这里的运行时块是短路 &&/|| 的 result_blk，恒有 2 条带值 break；
-        //   因此 break_vals.count == 1 暂时不可达，单条透传只是防御性写法。
+        // 分支里单独生成为 ret，不会写槽；
+        // - comptime 值块（const 初始化/类型表达式等）不生成 LLVM IR，也不会有槽；
         // - 该分支还负责把块结果值 save 到 blk_ref_inst：漏掉的话后续读块值的指令
-        //   会在 get_llvm_val_from_inst_ref 里走到 UNREACHABLE()。
-        // 所有离开路径都是 break，last_bb 是死代码；多条 break 才需要 φ 汇合，单条直接透传。
-        if (blk_mapper.break_vals.count > 0) {
+        // 会在 get_llvm_val_from_inst_ref 里走到 UNREACHABLE()。
+        // last_bb 是死代码；没有终结指令时补 unreachable，避免掉进 exit 读到空槽。
+        if (blk_mapper.result_slot != nullptr) {
             if (!LLVMGetBasicBlockTerminator(last_bb)) {
                 Set_Curr_Inst_Pos_At_End_Of_Basic_Block(last_bb);
                 LLVMBuildUnreachable(unit.builder);
             }
             Set_Curr_Inst_Pos_At_End_Of_Basic_Block(blk_mapper.exit_blk());
-            LLVMValueRef blk_val;
-            if (blk_mapper.break_vals.count > 1) {
-                LLVMValueRef phi =
-                    LLVMBuildPhi(unit.builder, LLVMTypeOf(blk_mapper.break_vals[0]), "break_phi");
-                LLVMAddIncoming(
-                    phi,
-                    blk_mapper.break_vals.data,
-                    blk_mapper.break_srcs.data,
-                    (unsigned)blk_mapper.break_vals.count
-                );
-                blk_val = phi;
-            } else {
-                blk_val = blk_mapper.break_vals[0];
-            }
+            LLVMValueRef blk_val = LLVMBuildLoad2(
+                unit.builder, blk_mapper.result_type, blk_mapper.result_slot, "break_val"
+            );
             save_llvm_val_of_inst(blk_ref_inst, blk_val);
         }
 

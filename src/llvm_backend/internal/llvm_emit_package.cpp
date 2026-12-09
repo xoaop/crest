@@ -164,7 +164,14 @@ xpString LLVMGenerator::gen_ir_package(const lcir::Module& mod, LLVMIRGenerateCo
     }
 
     // 运行优化
-    LLVMRunPasses(unit.module, passes, g_llvm_session.target_machine, options);
+    if (LLVMErrorRef pass_error =
+            LLVMRunPasses(unit.module, passes, g_llvm_session.target_machine, options)) {
+        char *pass_error_msg = LLVMGetErrorMessage(pass_error);
+        context()->reporter.report_error(
+            "LLVM pass pipeline '{}' failed: {}", passes, pass_error_msg
+        );
+        LLVMDisposeErrorMessage(pass_error_msg);
+    }
 
     // 确保目标文件夹存在
     std::filesystem::create_directories(output_path);

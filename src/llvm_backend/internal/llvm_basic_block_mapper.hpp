@@ -20,9 +20,9 @@ struct LLVMBasicBlockMapper {
 
     LLVMValueRef owner_func; // 该 mapper 所属的 LLVM 函数
 
-    // break φ：收集到达该 block 的带值 break
-    Array<LLVMValueRef> break_vals;
-    Array<LLVMBasicBlockRef> break_srcs; // 每个 break 所在的 LLVM BB（φ incoming block）
+    // 带值 break 的结果槽：所有带值 break 写同一个入口块槽，出口统一 load。
+    LLVMValueRef result_slot = nullptr;
+    LLVMTypeRef result_type = nullptr;
 
 private:
     Array<LLVMBasicBlockRef> fragments;
