@@ -2,6 +2,7 @@
 
 #include "internal/llvm_basic_block_mapper.hpp"
 #include "internal/llvm_generator.hpp"
+#include "internal/llvm_emit_ops.hpp"
 #include "internal/llvm_abi.hpp"
 
 #include "llvm_generate_ir.hpp"
@@ -19,38 +20,40 @@
 #include "lcir.hpp"
 #include "llvm-c/Core.h"
 
-void LLVMGenerator::gen_ir_binary_expr(CIRInstructionRef inst) {
+void LLVMGenerator::gen_ir_binary_expr(CIRInstructionRef inst, LLVMBasicBlockMapper& blk) {
     // 如果结果已经在编译期求值得到了, 就不用生成指令了
-    if (result_ctx.result_of(inst).state == CIRResultState::WholeValue) {
+    if (curr_func_state.ctx.result_of(inst).state == CIRResultState::WholeValue) {
         return;
     }
 
-    auto binary_info = result_ctx.pkg()->inst(inst).info<CIROperator::Binary>();
+    auto binary_info = get_cir_package(pkg)->inst(inst).info<CIROperator::Binary>();
 
     TokenType op = binary_info.op;
     CIRInstructionRef left_inst = binary_info.left_inst;
     CIRInstructionRef right_inst = binary_info.right_inst;
 
-    LLVMValueRef left = get_llvm_val_from_inst_ref(left_inst);
-    LLVMValueRef right = get_llvm_val_from_inst_ref(right_inst);
+    LLVMValueRef left = get_llvm_val_of_inst(left_inst);
+    LLVMValueRef right = get_llvm_val_of_inst(right_inst);
 
-    TypeRef left_type = result_ctx.result_of(left_inst).actual_type();
-    TypeRef right_type = result_ctx.result_of(right_inst).actual_type();
+    TypeRef left_type = curr_func_state.ctx.result_of(left_inst).actual_type();
+    TypeRef right_type = curr_func_state.ctx.result_of(right_inst).actual_type();
 
     LLVMValueRef result;
 
     switch (op) {
         case TokenType::Add: { // +
             if (is_float_type(left_type)) {
-                result = LLVMBuildFAdd(unit.builder, left, right, "addtmp");
+                result =
+                    emit_binop(unit.builder, blk.last_frag_blk(), LLVMFAdd, left, right, "addtmp");
             } else if (is_pointer_type(left_type) || is_pointer_type(right_type)) {
                 LLVMValueRef pointer_val = is_pointer_type(left_type) ? left : right;
                 LLVMValueRef index_val = is_pointer_type(left_type) ? right : left;
                 TypeRef pointer_type = is_pointer_type(left_type) ? left_type : right_type;
 
                 LLVMValueRef indices[] = {index_val};
-                result = LLVMBuildGEP2(
+                result = emit_gep(
                     unit.builder,
+                    blk.last_frag_blk(),
                     get_llvm_type_from_type(pointer_type->pointed_type),
                     pointer_val,
                     indices,
@@ -58,38 +61,52 @@ void LLVMGenerator::gen_ir_binary_expr(CIRInstructionRef inst) {
                     "ptraddtmp"
                 );
             } else {
-                result = LLVMBuildAdd(unit.builder, left, right, "addtmp");
+                result =
+                    emit_binop(unit.builder, blk.last_frag_blk(), LLVMAdd, left, right, "addtmp");
             }
         } break;
         case TokenType::Minus: { // -
             if (is_float_type(left_type)) {
-                result = LLVMBuildFSub(unit.builder, left, right, "subtmp");
+                result =
+                    emit_binop(unit.builder, blk.last_frag_blk(), LLVMFSub, left, right, "subtmp");
             } else if (is_pointer_type(left_type) && is_pointer_type(right_type)) {
                 TypeRef pointed_type = left_type->pointed_type;
                 LLVMTypeRef int_type = LLVMInt64TypeInContext(g_llvm_session.ctx);
-                LLVMValueRef left_int =
-                    LLVMBuildPtrToInt(unit.builder, left, int_type, "ptrtointtmp");
-                LLVMValueRef right_int =
-                    LLVMBuildPtrToInt(unit.builder, right, int_type, "ptrtointtmp");
-                LLVMValueRef byte_diff =
-                    LLVMBuildSub(unit.builder, left_int, right_int, "ptrdiffbytetmp");
+                LLVMValueRef left_int = emit_cast(
+                    unit.builder, blk.last_frag_blk(), LLVMPtrToInt, left, int_type, "ptrtointtmp"
+                );
+                LLVMValueRef right_int = emit_cast(
+                    unit.builder, blk.last_frag_blk(), LLVMPtrToInt, right, int_type, "ptrtointtmp"
+                );
+                LLVMValueRef byte_diff = emit_binop(
+                    unit.builder,
+                    blk.last_frag_blk(),
+                    LLVMSub,
+                    left_int,
+                    right_int,
+                    "ptrdiffbytetmp"
+                );
                 const int elem_size_bytes = size_of_type(pointed_type);
                 if (elem_size_bytes == 0) {
-                    // 空聚合体没有元素大小，差值无意义，给 0 避免除零
+                    // 空复杂类型没有元素大小，差值无意义，给 0 避免除零
                     result = LLVMConstInt(int_type, 0, false);
                 } else {
-                    result = LLVMBuildSDiv(
+                    result = emit_binop(
                         unit.builder,
+                        blk.last_frag_blk(),
+                        LLVMSDiv,
                         byte_diff,
                         LLVMConstInt(int_type, elem_size_bytes, false),
                         "ptrdiffdivtmp"
                     );
                 }
             } else if (is_pointer_type(left_type)) {
-                LLVMValueRef neg_index = LLVMBuildNeg(unit.builder, right, "negtmp");
+                LLVMValueRef neg_index =
+                    emit_neg(unit.builder, blk.last_frag_blk(), right, "negtmp");
                 LLVMValueRef indices[] = {neg_index};
-                result = LLVMBuildGEP2(
+                result = emit_gep(
                     unit.builder,
+                    blk.last_frag_blk(),
                     get_llvm_type_from_type(left_type->pointed_type),
                     left,
                     indices,
@@ -97,23 +114,29 @@ void LLVMGenerator::gen_ir_binary_expr(CIRInstructionRef inst) {
                     "ptrsubtmp"
                 );
             } else {
-                result = LLVMBuildSub(unit.builder, left, right, "subtmp");
+                result =
+                    emit_binop(unit.builder, blk.last_frag_blk(), LLVMSub, left, right, "subtmp");
             }
         } break;
         case TokenType::Star: { // *
             if (is_float_type(left_type)) {
-                result = LLVMBuildFMul(unit.builder, left, right, "multmp");
+                result =
+                    emit_binop(unit.builder, blk.last_frag_blk(), LLVMFMul, left, right, "multmp");
             } else {
-                result = LLVMBuildMul(unit.builder, left, right, "multmp");
+                result =
+                    emit_binop(unit.builder, blk.last_frag_blk(), LLVMMul, left, right, "multmp");
             }
         } break;
         case TokenType::ForwardSlash: { // /
             if (is_float_type(left_type)) {
-                result = LLVMBuildFDiv(unit.builder, left, right, "divtmp");
+                result =
+                    emit_binop(unit.builder, blk.last_frag_blk(), LLVMFDiv, left, right, "divtmp");
             } else if (is_signed_type(left_type)) {
-                result = LLVMBuildSDiv(unit.builder, left, right, "divtmp");
+                result =
+                    emit_binop(unit.builder, blk.last_frag_blk(), LLVMSDiv, left, right, "divtmp");
             } else {
-                result = LLVMBuildUDiv(unit.builder, left, right, "divtmp");
+                result =
+                    emit_binop(unit.builder, blk.last_frag_blk(), LLVMUDiv, left, right, "divtmp");
             }
         } break;
         case TokenType::Percent: { // %
@@ -122,85 +145,105 @@ void LLVMGenerator::gen_ir_binary_expr(CIRInstructionRef inst) {
             }
 
             if (is_signed_type(left_type)) {
-                result = LLVMBuildSRem(unit.builder, left, right, "modtmp");
+                result =
+                    emit_binop(unit.builder, blk.last_frag_blk(), LLVMSRem, left, right, "modtmp");
             } else {
-                result = LLVMBuildURem(unit.builder, left, right, "modtmp");
+                result =
+                    emit_binop(unit.builder, blk.last_frag_blk(), LLVMURem, left, right, "modtmp");
             }
         } break;
         case TokenType::GreaterThan: { // >
             if (is_float_type(left_type)) {
-                result = LLVMBuildFCmp(unit.builder, LLVMRealOGT, left, right, "gttmp");
+                result =
+                    emit_fcmp(unit.builder, blk.last_frag_blk(), LLVMRealOGT, left, right, "gttmp");
             } else if (is_pointer_type(left_type) || is_pointer_type(right_type)) {
-                result = LLVMBuildICmp(unit.builder, LLVMIntUGT, left, right, "gttmp");
+                result =
+                    emit_icmp(unit.builder, blk.last_frag_blk(), LLVMIntUGT, left, right, "gttmp");
             } else if (is_signed_type(left_type)) {
-                result = LLVMBuildICmp(unit.builder, LLVMIntSGT, left, right, "gttmp");
+                result =
+                    emit_icmp(unit.builder, blk.last_frag_blk(), LLVMIntSGT, left, right, "gttmp");
             } else {
-                result = LLVMBuildICmp(unit.builder, LLVMIntUGT, left, right, "gttmp");
+                result =
+                    emit_icmp(unit.builder, blk.last_frag_blk(), LLVMIntUGT, left, right, "gttmp");
             }
         } break;
         case TokenType::GreaterEqual: { // >=
             if (is_float_type(left_type)) {
-                result = LLVMBuildFCmp(unit.builder, LLVMRealOGE, left, right, "getmp");
+                result =
+                    emit_fcmp(unit.builder, blk.last_frag_blk(), LLVMRealOGE, left, right, "getmp");
             } else if (is_pointer_type(left_type) || is_pointer_type(right_type)) {
-                result = LLVMBuildICmp(unit.builder, LLVMIntUGE, left, right, "getmp");
+                result =
+                    emit_icmp(unit.builder, blk.last_frag_blk(), LLVMIntUGE, left, right, "getmp");
             } else if (is_signed_type(left_type)) {
-                result = LLVMBuildICmp(unit.builder, LLVMIntSGE, left, right, "getmp");
+                result =
+                    emit_icmp(unit.builder, blk.last_frag_blk(), LLVMIntSGE, left, right, "getmp");
             } else {
-                result = LLVMBuildICmp(unit.builder, LLVMIntUGE, left, right, "getmp");
+                result =
+                    emit_icmp(unit.builder, blk.last_frag_blk(), LLVMIntUGE, left, right, "getmp");
             }
         } break;
         case TokenType::LessThan: { // <
             if (is_float_type(left_type)) {
-                result = LLVMBuildFCmp(unit.builder, LLVMRealOLT, left, right, "lttmp");
+                result =
+                    emit_fcmp(unit.builder, blk.last_frag_blk(), LLVMRealOLT, left, right, "lttmp");
             } else if (is_pointer_type(left_type) || is_pointer_type(right_type)) {
-                result = LLVMBuildICmp(unit.builder, LLVMIntULT, left, right, "lttmp");
+                result =
+                    emit_icmp(unit.builder, blk.last_frag_blk(), LLVMIntULT, left, right, "lttmp");
             } else if (is_signed_type(left_type)) {
-                result = LLVMBuildICmp(unit.builder, LLVMIntSLT, left, right, "lttmp");
+                result =
+                    emit_icmp(unit.builder, blk.last_frag_blk(), LLVMIntSLT, left, right, "lttmp");
             } else {
-                result = LLVMBuildICmp(unit.builder, LLVMIntULT, left, right, "lttmp");
+                result =
+                    emit_icmp(unit.builder, blk.last_frag_blk(), LLVMIntULT, left, right, "lttmp");
             }
         } break;
         case TokenType::LessEqual: { // <=
             if (is_float_type(left_type)) {
-                result = LLVMBuildFCmp(unit.builder, LLVMRealOLE, left, right, "letmp");
+                result =
+                    emit_fcmp(unit.builder, blk.last_frag_blk(), LLVMRealOLE, left, right, "letmp");
             } else if (is_pointer_type(left_type) || is_pointer_type(right_type)) {
-                result = LLVMBuildICmp(unit.builder, LLVMIntULE, left, right, "letmp");
+                result =
+                    emit_icmp(unit.builder, blk.last_frag_blk(), LLVMIntULE, left, right, "letmp");
             } else if (is_signed_type(left_type)) {
-                result = LLVMBuildICmp(unit.builder, LLVMIntSLE, left, right, "letmp");
+                result =
+                    emit_icmp(unit.builder, blk.last_frag_blk(), LLVMIntSLE, left, right, "letmp");
             } else {
-                result = LLVMBuildICmp(unit.builder, LLVMIntULE, left, right, "letmp");
+                result =
+                    emit_icmp(unit.builder, blk.last_frag_blk(), LLVMIntULE, left, right, "letmp");
             }
         } break;
         case TokenType::DoubleEqual: { // ==
-            result = compare_two_values(left, right, left_type, false);
+            result = compare_two_values(blk.last_frag_blk(), left, right, left_type, false);
         } break;
         case TokenType::ExclamationEqual: { // !=
-            result = compare_two_values(left, right, left_type, true);
+            result = compare_two_values(blk.last_frag_blk(), left, right, left_type, true);
         } break;
         case TokenType::DoubleAnd: { // &&
-            result = LLVMBuildAnd(unit.builder, left, right, "andtmp");
+            result = emit_binop(unit.builder, blk.last_frag_blk(), LLVMAnd, left, right, "andtmp");
         } break;
         case TokenType::DoubleOr: { // ||
-            result = LLVMBuildOr(unit.builder, left, right, "ortmp");
+            result = emit_binop(unit.builder, blk.last_frag_blk(), LLVMOr, left, right, "ortmp");
         } break;
         case TokenType::Pipe: { // |
-            result = LLVMBuildOr(unit.builder, left, right, "bortmp");
+            result = emit_binop(unit.builder, blk.last_frag_blk(), LLVMOr, left, right, "bortmp");
         } break;
         case TokenType::And: { // & (二元)
-            result = LLVMBuildAnd(unit.builder, left, right, "bandtmp");
+            result = emit_binop(unit.builder, blk.last_frag_blk(), LLVMAnd, left, right, "bandtmp");
         } break;
         case TokenType::Caret: { // ^ (二元)
-            result = LLVMBuildXor(unit.builder, left, right, "bxortmp");
+            result = emit_binop(unit.builder, blk.last_frag_blk(), LLVMXor, left, right, "bxortmp");
         } break;
         case TokenType::ShiftLeft: { // <<
-            result = LLVMBuildShl(unit.builder, left, right, "shltmp");
+            result = emit_binop(unit.builder, blk.last_frag_blk(), LLVMShl, left, right, "shltmp");
         } break;
         case TokenType::ShiftRight: { // >>
             // 有符号用算术右移，无符号用逻辑右移
             if (is_signed_type(left_type)) {
-                result = LLVMBuildAShr(unit.builder, left, right, "ashrtmp");
+                result =
+                    emit_binop(unit.builder, blk.last_frag_blk(), LLVMAShr, left, right, "ashrtmp");
             } else {
-                result = LLVMBuildLShr(unit.builder, left, right, "lshrtmp");
+                result =
+                    emit_binop(unit.builder, blk.last_frag_blk(), LLVMLShr, left, right, "lshrtmp");
             }
         } break;
 
@@ -212,17 +255,17 @@ void LLVMGenerator::gen_ir_binary_expr(CIRInstructionRef inst) {
     save_llvm_val_of_inst(inst, result);
 }
 
-void LLVMGenerator::gen_ir_unary(CIRInstructionRef inst) {
+void LLVMGenerator::gen_ir_unary(CIRInstructionRef inst, LLVMBasicBlockMapper& blk) {
     // 如果结果已经在编译期求值得到了, 就不用生成指令了
-    if (result_ctx.result_of(inst).state == CIRResultState::WholeValue) {
+    if (curr_func_state.ctx.result_of(inst).state == CIRResultState::WholeValue) {
         return;
     }
 
-    auto unary_info = result_ctx.pkg()->inst(inst).info<CIROperator::Unary>();
+    auto unary_info = get_cir_package(pkg)->inst(inst).info<CIROperator::Unary>();
 
     auto op = unary_info.op;
-    LLVMValueRef operand = get_llvm_val_from_inst_ref(unary_info.operand_inst);
-    TypeRef operand_type = result_ctx.result_of(unary_info.operand_inst).actual_type();
+    LLVMValueRef operand = get_llvm_val_of_inst(unary_info.operand_inst);
+    TypeRef operand_type = curr_func_state.ctx.result_of(unary_info.operand_inst).actual_type();
     LLVMTypeRef llvm_operand_type = get_llvm_type_from_type(operand_type);
 
     LLVMValueRef result;
@@ -231,22 +274,23 @@ void LLVMGenerator::gen_ir_unary(CIRInstructionRef inst) {
     if (op == TokenType::Minus) {
         if (is_float_type(operand_type)) {
             LLVMValueRef zero = LLVMConstReal(llvm_operand_type, 0.0);
-            result = LLVMBuildFSub(unit.builder, zero, operand, "fnegtmp");
+            result =
+                emit_binop(unit.builder, blk.last_frag_blk(), LLVMFSub, zero, operand, "fnegtmp");
         } else {
-            result = LLVMBuildNeg(unit.builder, operand, "negtmp");
+            result = emit_neg(unit.builder, blk.last_frag_blk(), operand, "negtmp");
         }
     } else if (op == TokenType::Exclamation) {
         if (is_float_type(operand_type)) {
             DEBUG_PANIC("不支持对浮点数使用逻辑非运算符");
         }
 
-        result = LLVMBuildNot(unit.builder, operand, "nottmp");
+        result = emit_not(unit.builder, blk.last_frag_blk(), operand, "nottmp");
     } else if (op == TokenType::Tilde) {
         if (is_float_type(operand_type)) {
             DEBUG_PANIC("不支持对浮点数使用按位取反运算符");
         }
 
-        result = LLVMBuildNot(unit.builder, operand, "bnottmp");
+        result = emit_not(unit.builder, blk.last_frag_blk(), operand, "bnottmp");
     }
 
     save_llvm_val_of_inst(inst, result);

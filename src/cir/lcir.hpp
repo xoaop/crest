@@ -36,9 +36,8 @@ struct Module {
         return m;
     }
 
-    xpHashMap<CIRInstResultRef, FunctionDecl> functions; // func_key → 条目，插入即去重
-    xpHashMap<CIRInstResultRef, GlobalVariableDecl>
-        globals; // 顶层变量 → 条目（文件作用域，包内 internal）
+    xpHashMap<CIRInstResultRef, FunctionDecl> functions;
+    xpHashMap<CIRInstResultRef, GlobalVariableDecl> globals;
 };
 
 xpString mangle_name(
@@ -47,22 +46,5 @@ xpString mangle_name(
     bool is_extern_c,
     PackageRef package
 );
-
-template <class F> void within_instance(CIRResultContext& ctx, const FunctionDecl& fd, F&& body) {
-    auto saved_ci = ctx.call_instance();
-
-    const auto result_instance = fd.decl_result.result_instance;
-    if (result_instance != CIRResultInstanceRef::INVALID_REF) {
-        ctx.enter_call_instance(result_instance);
-    }
-
-    body();
-
-    if (saved_ci != CIRResultInstanceRef::INVALID_REF) {
-        ctx.enter_call_instance(saved_ci);
-    } else {
-        ctx.exit_call();
-    }
-}
 
 }; // namespace lcir

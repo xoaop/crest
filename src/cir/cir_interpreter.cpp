@@ -2748,6 +2748,20 @@ AnalyzeResult Interpreter::analyze_GlobalVariableDecl(
         return make_result(pc_ref, inst_error(pc_ref, "全局变量初值必须是编译期常量"));
     }
 
+    // 隐式转换由后端在使用点插入；全局初值没有使用点
+    auto& init_res = result_context().result_of(info.value_inst);
+    if (init_res.implicit_type.has_value() && init_res.type() != init_res.implicit_type.value()) {
+        return make_result(
+            pc_ref,
+            inst_error(
+                pc_ref,
+                "全局变量初值不能把 '{}' 隐式转换为 '{}'",
+                init_res.type()->t_name(),
+                init_res.implicit_type.value()->t_name()
+            )
+        );
+    }
+
     // 变量类型由 DetermineType 确定（标注类型或默认确定类型）
     TypeRef var_type = result_context().result_type_opt(info.value_inst).value_or(INVALID_TYPE);
     if (!var_type) {

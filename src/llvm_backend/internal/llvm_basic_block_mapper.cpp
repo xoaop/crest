@@ -35,10 +35,10 @@ isize LLVMBasicBlockMapper::frag_count() {
 }
 
 LLVMBasicBlockMapper::LLVMBasicBlockMapper(
-    xpAllocator allocator, LLVMValueRef curr_func, bool create_exit_block
+    xpAllocator allocator, LLVMValueRef func, bool create_exit_block
 ) {
     fragments = make_array<LLVMBasicBlockRef>(allocator);
-    owner_func = curr_func;
+    owner_func = func;
     if (create_exit_block) {
         create_exit();
     } else {

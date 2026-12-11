@@ -8,6 +8,10 @@ ContinuationIndentWidth: 4
 TabWidth: 4
 UseTab: Never
 ColumnLimit: 100
+# 大于超宽惩罚（PenaltyExcessCharacter 1000000 × 超出列数）：
+# 宁可让签名行超宽，也不把返回类型或 :: 后的函数名拆行
+PenaltyReturnTypeOnItsOwnLine: 100000000
+PenaltyBreakScopeResolution: 100000000
 # 访问修饰符（public/private/protected）回到行首
 AccessModifierOffset: -4
 

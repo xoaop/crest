@@ -19,8 +19,9 @@
 #include "lcir.hpp"
 #include "llvm-c/Core.h"
 
-LLVMValueRef
-LLVMGenerator::gen_llvm_val_by_value(const Value& value, std::optional<TypeRef> expected_type) {
+LLVMValueRef LLVMGenerator::gen_llvm_val_by_value(
+    const Value& value, std::optional<TypeRef> expected_type
+) {
     // TODO 其他类型的常量
 
     LLVMValueRef llvm_val = nullptr;
@@ -153,7 +154,7 @@ LLVMGenerator::gen_llvm_val_by_value(const Value& value, std::optional<TypeRef> 
     }
 
     if (expected_type.has_value()) {
-        return gen_ir_cast(value.type, expected_type.value(), llvm_val);
+        return gen_ir_cast(nullptr, value.type, expected_type.value(), llvm_val);
     } else {
         return llvm_val;
     }

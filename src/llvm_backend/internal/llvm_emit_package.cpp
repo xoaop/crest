@@ -2,6 +2,7 @@
 
 #include "internal/llvm_basic_block_mapper.hpp"
 #include "internal/llvm_generator.hpp"
+#include "internal/llvm_emit_ops.hpp"
 #include "internal/llvm_abi.hpp"
 
 #include "llvm_generate_ir.hpp"
@@ -20,8 +21,8 @@
 #include "llvm-c/Core.h"
 
 xpString LLVMGenerator::gen_ir_package(const lcir::Module& mod, LLVMIRGenerateConfig config) {
-    // 两趟消费传入的 lcir::Module 工作表（interp 已填）：
-    // phase1 声明所有函数（含 in-pkg 互调的前向声明），phase2 生成体。
+    // 消费传入的 lcir::Module 工作表（interp 已填）：
+    // phase0 顶层变量，phase1 声明所有函数（含 in-pkg 互调的前向声明），phase2 生成体。
 
     // phase 0：顶层变量（文件作用域，internal linkage）
     for (const auto& entry : mod.globals) {
@@ -33,10 +34,9 @@ xpString LLVMGenerator::gen_ir_package(const lcir::Module& mod, LLVMIRGenerateCo
         LLVMSetAlignment(g, static_cast<unsigned>(type_align_of(var_type)));
 
         Value init_val = gd.init_result->actual_val();
-        init_val.set_type(var_type);
         LLVMSetInitializer(g, gen_llvm_val_by_value(init_val, var_type));
 
-        xp_hash_map_insert(&inst_vals, gd.decl_result, g);
+        xp_hash_map_insert(&inst_llvm_vals, gd.decl_result, g);
     }
 
     // phase 1：声明
@@ -44,7 +44,7 @@ xpString LLVMGenerator::gen_ir_package(const lcir::Module& mod, LLVMIRGenerateCo
         const auto& fd = entry.value;
         CIRInstResultRef fk = fd.decl_result;
 
-        if (xp_hash_map_get(inst_vals, fk) != nullptr) {
+        if (xp_hash_map_get(inst_llvm_vals, fk) != nullptr) {
             continue;
         }
 
@@ -78,7 +78,7 @@ xpString LLVMGenerator::gen_ir_package(const lcir::Module& mod, LLVMIRGenerateCo
             apply_c_abi_attrs(f, abi_plan, false);
         }
 
-        xp_hash_map_insert(&inst_vals, fk, f);
+        xp_hash_map_insert(&inst_llvm_vals, fk, f);
     }
 
     // phase 2：生成体
@@ -90,18 +90,12 @@ xpString LLVMGenerator::gen_ir_package(const lcir::Module& mod, LLVMIRGenerateCo
         }
 
         CIRInstResultRef fk = fd.decl_result;
-        LLVMValueRef f = *xp_hash_map_get(inst_vals, fk);
+        LLVMValueRef f = *xp_hash_map_get(inst_llvm_vals, fk);
 
-        lcir::within_instance(result_ctx, fd, [&]() {
-            gen_func_body_walk(fk, f);
-        });
+        gen_func_body_walk(fk, f);
 
         if (fd.linkage == lcir::FunctionDecl::Linkage::MergableDefinition) {
-            size_t comdat_name_len = 0;
-            LLVMComdatRef comdat =
-                LLVMGetOrInsertComdat(unit.module, LLVMGetValueName2(f, &comdat_name_len));
-            LLVMSetComdatSelectionKind(comdat, LLVMAnyComdatSelectionKind);
-            LLVMSetComdat(f, comdat);
+            emit_any_comdat(unit.module, f);
         }
     }
 
@@ -194,36 +188,38 @@ xpString LLVMGenerator::gen_ir_package(const lcir::Module& mod, LLVMIRGenerateCo
     );
 }
 
-void LLVMGenerator::init(PackageRef pkg_ref, xpAllocator allocator) {
-    Package *pkg = &*pkg_ref;
-    // 全局会话（ctx/target_machine/target_data）由 init_llvm() 创建一次，这里只建逐单元部分
-    unit.module =
-        LLVMModuleCreateWithNameInContext(get_global_string(pkg->path), g_llvm_session.ctx);
-    unit.builder = LLVMCreateBuilderInContext(g_llvm_session.ctx);
+void LLVMGenerator::gen_func_body_walk(CIRInstResultRef key, LLVMValueRef llvm_func) {
+    const auto& func_inst = key.inst_ref.pkg->inst(key.inst_ref);
+    auto& fd = func_inst.info<CIROperator::FunctionDecl>();
 
-    // 模块级 triple / data layout
-    char *mod_triple = LLVMGetTargetMachineTriple(g_llvm_session.target_machine);
-    LLVMSetTarget(unit.module, mod_triple);
-    LLVMDisposeMessage(mod_triple);
+    CIRBlockRef body_blk_ref = fd.body_inst.block_ref; // body_inst 是裸块句柄 {blk,-1}，直取块号
+    auto& body_mapper = get_or_create_mapper(body_blk_ref, llvm_func, false);
+    LLVMBasicBlockRef entry = body_mapper.add_frag_blk("entry");
+    body_mapper.create_exit();
 
-    char *mod_datalayout = LLVMCopyStringRepOfTargetData(g_llvm_session.target_data);
-    LLVMSetDataLayout(unit.module, mod_datalayout);
-    LLVMDisposeMessage(mod_datalayout);
+    // extern_C 定义：签名在 IR 里是 C ABI 形状，入口参数与出口返回需要同一份 plan
+    std::optional<ABIFunctionPlan> c_abi;
+    if (fd.is_extern_c) {
+        TypeRef sig =
+            key.inst_ref.pkg->result_of(key.inst_ref, key.result_instance).actual_val().type;
 
-    this->pkg = pkg_ref;
-    result_ctx = CIRResultContext::create(get_cir_package(pkg_ref));
-    this->curr_state = {nullptr, nullptr};
-    curr_blk = INVALID_BLOCK;
-    syms = IRSymbolTable{.local_vals = xp_hash_map_make<SymbolInfoRef, LLVMValueRef>(allocator)};
-    inst_vals = xp_hash_map_make<CIRInstResultRef, LLVMValueRef>(allocator);
-    block_to_bbs = xp_hash_map_make<CIRBlockRef, Array<LLVMBasicBlockMapper>>(allocator);
-    string_globals = xp_hash_map_make<ValueRef, LLVMValueRef>(allocator);
-}
+        c_abi = make_c_abi_plan(sig, current_abi(context()->target.os));
+    }
 
-void LLVMGenerator::deinit() {
-    // 全局会话（ctx/target_machine/target_data）生命周期到进程结束，不在这里释放
-    LLVMDisposeBuilder(unit.builder);
-    LLVMDisposeModule(unit.module);
+    CIRResultContext func_ctx = CIRResultContext::create(get_cir_package(pkg));
+    if (key.result_instance != CIRResultInstanceRef::INVALID_REF) {
+        func_ctx.enter_call_instance(key.result_instance);
+    }
 
-    xp_hash_map_free(block_to_bbs);
+    set_curr_func_state({llvm_func, entry, c_abi, fd, func_ctx});
+
+    add_local_val(&syms, fd.symbol, llvm_func);
+    save_llvm_val_of_inst(key.inst_ref, llvm_func);
+
+    gen_ir_block_in_func_block(fd.body_inst, body_mapper, true);
+
+    LLVMBasicBlockRef end_bb = body_mapper.last_frag_blk();
+    if (!LLVMGetBasicBlockTerminator(end_bb)) {
+        emit_unreachable(unit.builder, end_bb);
+    }
 }

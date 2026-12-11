@@ -230,8 +230,8 @@ ABIFunctionPlan make_c_abi_plan(TypeRef func_type, ABIKind abi) {
     plan.params = make_array_capacity<ABIParamPlan>(stage_allocator(), fixed);
 
     // SysV 寄存器计数（GPR / SSE 各自独立）
-    const bool agg_ret = is_struct_type(plan.ret_type) || is_union_type(plan.ret_type);
-    int used_gpr = sysv && agg_ret && classify_sysv(plan.ret_type).memory ? 1 : 0;
+    const bool complex_ret = is_struct_type(plan.ret_type) || is_union_type(plan.ret_type);
+    int used_gpr = sysv && complex_ret && classify_sysv(plan.ret_type).memory ? 1 : 0;
     int used_sse = 0;
 
     for (isize i = 0; i < fixed; i++) {
@@ -239,11 +239,11 @@ ABIFunctionPlan make_c_abi_plan(TypeRef func_type, ABIKind abi) {
         TypeRef pt = fparams[i];
         pp.source_type = pt;
 
-        const bool is_agg = is_struct_type(pt) || is_union_type(pt);
+        const bool is_complex = is_struct_type(pt) || is_union_type(pt);
         // extern_C 的数组形参已在类型检查阶段拒绝（C 会退化为指针）；
         // 数组作为 struct 字段时，由 classify_sysv 正常分类。
 
-        if (!is_agg) {
+        if (!is_complex) {
             pp.kind = ABIParamPlan::Kind::Scalar;
             pp.types[0] = get_llvm_type_from_type(pt);
             pp.ntypes = 1;
@@ -265,7 +265,7 @@ ABIFunctionPlan make_c_abi_plan(TypeRef func_type, ABIKind abi) {
                 pp.ntypes = 1;
                 pp.align = static_cast<unsigned>(type_align_of(pt));
             } else {
-                pp.kind = ABIParamPlan::Kind::Aggregate;
+                pp.kind = ABIParamPlan::Kind::Complex;
                 pp.types[0] = LLVMIntTypeInContext(ctx, (unsigned)w);
                 pp.ntypes = 1;
             }
@@ -287,7 +287,7 @@ ABIFunctionPlan make_c_abi_plan(TypeRef func_type, ABIKind abi) {
                 pp.ntypes = 1;
                 pp.align = static_cast<unsigned>(type_align_of(pt));
             } else {
-                pp.kind = ABIParamPlan::Kind::Aggregate;
+                pp.kind = ABIParamPlan::Kind::Complex;
                 pp.ntypes = s.count;
                 for (int k = 0; k < s.count; k++) {
                     pp.types[k] = sysv_chunk_type(s.chunks[k]);
@@ -305,10 +305,10 @@ ABIFunctionPlan make_c_abi_plan(TypeRef func_type, ABIKind abi) {
 
     if (plan.ret_type->kind == Type_void) {
         ret_llvm = LLVMVoidTypeInContext(ctx);
-    } else if (agg_ret) {
+    } else if (complex_ret) {
         const int sz = (int)type_size_of(plan.ret_type);
         if (sz == 0) {
-            // C 无法表达空聚合体；按无返回值处理
+            // C 无法表达空复杂类型；按无返回值处理
             ret_llvm = LLVMVoidTypeInContext(ctx);
         } else if (!sysv) {
             const int w = ms_int_width_for(sz);

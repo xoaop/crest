@@ -6,9 +6,7 @@
 
 struct LLVMBasicBlockMapper {
     LLVMBasicBlockMapper() = default;
-    LLVMBasicBlockMapper(
-        xpAllocator allocator, LLVMValueRef curr_func, bool create_exit_block = true
-    );
+    LLVMBasicBlockMapper(xpAllocator allocator, LLVMValueRef func, bool create_exit_block = true);
 
     LLVMBasicBlockRef add_frag_blk(const char *name);
     LLVMBasicBlockRef first_frag_blk();
