@@ -1,0 +1,336 @@
+// 跨平台窗口 + OpenGL 上下文
+// 当前实装：Windows（Win32 + WGL）；Linux（X11/GLX）、macOS 后端待补。
+
+Window :: struct {
+    handle: *void;      // 原生窗口句柄
+    context: *void;     // OpenGL 上下文
+    width: i32;
+    height: i32;
+    should_close: bool;
+    backend: *void;     // 平台私有数据，后端自己解释
+}
+
+#if TARGET_IS_WINDOWS {
+    Win32PixelFormatDescriptor :: struct {
+        n_size: u16;
+        n_version: u16;
+        dw_flags: u32;
+        i_pixel_type: u8;
+        c_color_bits: u8;
+        c_red_bits: u8;
+        c_red_shift: u8;
+        c_green_bits: u8;
+        c_green_shift: u8;
+        c_blue_bits: u8;
+        c_blue_shift: u8;
+        c_alpha_bits: u8;
+        c_alpha_shift: u8;
+        c_accum_bits: u8;
+        c_accum_red_bits: u8;
+        c_accum_green_bits: u8;
+        c_accum_blue_bits: u8;
+        c_accum_alpha_bits: u8;
+        c_depth_bits: u8;
+        c_stencil_bits: u8;
+        c_aux_buffers: u8;
+        i_layer_type: u8;
+        b_reserved: u8;
+        dw_layer_mask: u32;
+        dw_visible_mask: u32;
+        dw_damage_mask: u32;
+    }
+
+    Win32Point :: struct {
+        x: i32;
+        y: i32;
+    }
+
+    Win32Msg :: struct {
+        hwnd: *void;
+        message: u32;
+        w_param: u64;
+        l_param: u64;
+        time: u32;
+        pt: Win32Point;
+        l_private: u32;
+    }
+
+    Win32CreateWindowExAFn :: *(u32, *u8, *u8, u32, i32, i32, i32, i32, *void, *void, *void, *void) -> *void;
+    Win32ShowWindowFn :: *(*void, i32) -> i32;
+    Win32GetDCFn :: *(*void) -> *void;
+    Win32ReleaseDCFn :: *(*void, *void) -> i32;
+    Win32DestroyWindowFn :: *(*void) -> i32;
+    Win32IsWindowFn :: *(*void) -> i32;
+    Win32PeekMessageWFn :: *(*Win32Msg, *void, u32, u32, u32) -> i32;
+    Win32TranslateMessageFn :: *(*Win32Msg) -> i32;
+    Win32DispatchMessageWFn :: *(*Win32Msg) -> isize;
+    Win32GetAsyncKeyStateFn :: *(i32) -> i16;
+    Win32ChoosePixelFormatFn :: *(*void, *Win32PixelFormatDescriptor) -> i32;
+    Win32SetPixelFormatFn :: *(*void, i32, *Win32PixelFormatDescriptor) -> i32;
+    Win32SwapBuffersFn :: *(*void) -> i32;
+    Win32WglCreateContextFn :: *(*void) -> *void;
+    Win32WglMakeCurrentFn :: *(*void, *void) -> i32;
+    Win32WglDeleteContextFn :: *(*void) -> i32;
+
+    Win32Backend :: struct {
+        hwnd: *void;
+        hdc: *void;
+        hglrc: *void;
+        lib_user32: DynamicLibrary;
+        lib_gdi32: DynamicLibrary;
+        lib_opengl32: DynamicLibrary;
+        create_window: Win32CreateWindowExAFn;
+        show_window: Win32ShowWindowFn;
+        get_dc: Win32GetDCFn;
+        release_dc: Win32ReleaseDCFn;
+        destroy_window: Win32DestroyWindowFn;
+        is_window: Win32IsWindowFn;
+        peek_message: Win32PeekMessageWFn;
+        translate_message: Win32TranslateMessageFn;
+        dispatch_message: Win32DispatchMessageWFn;
+        get_async_key_state: Win32GetAsyncKeyStateFn;
+        choose_pixel_format: Win32ChoosePixelFormatFn;
+        set_pixel_format: Win32SetPixelFormatFn;
+        swap_buffers: Win32SwapBuffersFn;
+        wgl_create_context: Win32WglCreateContextFn;
+        wgl_make_current: Win32WglMakeCurrentFn;
+        wgl_delete_context: Win32WglDeleteContextFn;
+    }
+
+    win32_abandon :: (backend: *Win32Backend) -> void {
+        dynamic_library_free(&backend.lib_user32);
+        dynamic_library_free(&backend.lib_gdi32);
+        dynamic_library_free(&backend.lib_opengl32);
+
+        allocator := heap_allocator();
+        free(&allocator, cast(*void) backend);
+        return;
+    }
+
+    win32_make_window :: (title: *u8, width: i32, height: i32) -> Window {
+        w : Window;
+        w.width = width;
+        w.height = height;
+        w.should_close = false;
+
+        allocator := heap_allocator();
+        backend := cast(*Win32Backend) alloc(&allocator, cast(isize)sizeof(Win32Backend));
+        if backend == null {
+            return w;
+        }
+        w.backend = cast(*void) backend;
+
+        backend.lib_user32 = make_dynamic_library("user32.dll".data);
+        backend.lib_gdi32 = make_dynamic_library("gdi32.dll".data);
+        backend.lib_opengl32 = make_dynamic_library("opengl32.dll".data);
+        if backend.lib_user32.handle == null || backend.lib_gdi32.handle == null || backend.lib_opengl32.handle == null {
+            win32_abandon(backend);
+            w.backend = null;
+            return w;
+        }
+
+        backend.create_window = cast(Win32CreateWindowExAFn) dynamic_library_symbol(&backend.lib_user32, "CreateWindowExA".data);
+        backend.show_window = cast(Win32ShowWindowFn) dynamic_library_symbol(&backend.lib_user32, "ShowWindow".data);
+        backend.get_dc = cast(Win32GetDCFn) dynamic_library_symbol(&backend.lib_user32, "GetDC".data);
+        backend.release_dc = cast(Win32ReleaseDCFn) dynamic_library_symbol(&backend.lib_user32, "ReleaseDC".data);
+        backend.destroy_window = cast(Win32DestroyWindowFn) dynamic_library_symbol(&backend.lib_user32, "DestroyWindow".data);
+        backend.is_window = cast(Win32IsWindowFn) dynamic_library_symbol(&backend.lib_user32, "IsWindow".data);
+        backend.peek_message = cast(Win32PeekMessageWFn) dynamic_library_symbol(&backend.lib_user32, "PeekMessageW".data);
+        backend.translate_message = cast(Win32TranslateMessageFn) dynamic_library_symbol(&backend.lib_user32, "TranslateMessage".data);
+        backend.dispatch_message = cast(Win32DispatchMessageWFn) dynamic_library_symbol(&backend.lib_user32, "DispatchMessageW".data);
+        backend.get_async_key_state = cast(Win32GetAsyncKeyStateFn) dynamic_library_symbol(&backend.lib_user32, "GetAsyncKeyState".data);
+        backend.choose_pixel_format = cast(Win32ChoosePixelFormatFn) dynamic_library_symbol(&backend.lib_gdi32, "ChoosePixelFormat".data);
+        backend.set_pixel_format = cast(Win32SetPixelFormatFn) dynamic_library_symbol(&backend.lib_gdi32, "SetPixelFormat".data);
+        backend.swap_buffers = cast(Win32SwapBuffersFn) dynamic_library_symbol(&backend.lib_gdi32, "SwapBuffers".data);
+        backend.wgl_create_context = cast(Win32WglCreateContextFn) dynamic_library_symbol(&backend.lib_opengl32, "wglCreateContext".data);
+        backend.wgl_make_current = cast(Win32WglMakeCurrentFn) dynamic_library_symbol(&backend.lib_opengl32, "wglMakeCurrent".data);
+        backend.wgl_delete_context = cast(Win32WglDeleteContextFn) dynamic_library_symbol(&backend.lib_opengl32, "wglDeleteContext".data);
+        if backend.create_window == null
+            || backend.show_window == null
+            || backend.get_dc == null
+            || backend.release_dc == null
+            || backend.destroy_window == null
+            || backend.is_window == null
+            || backend.peek_message == null
+            || backend.translate_message == null
+            || backend.dispatch_message == null
+            || backend.get_async_key_state == null
+            || backend.choose_pixel_format == null
+            || backend.set_pixel_format == null
+            || backend.swap_buffers == null
+            || backend.wgl_create_context == null
+            || backend.wgl_make_current == null
+            || backend.wgl_delete_context == null {
+            win32_abandon(backend);
+            w.backend = null;
+            return w;
+        }
+
+        WS_OVERLAPPEDWINDOW :: 0x00CF0000;
+        WS_VISIBLE :: 0x10000000;
+
+        // STATIC 是系统注册的窗口类，hInstance 传 null 即可
+        backend.hwnd = backend.create_window(0, "STATIC".data, title, WS_OVERLAPPEDWINDOW | WS_VISIBLE, 100, 100, width, height, null, null, null, null);
+        if backend.hwnd == null {
+            win32_abandon(backend);
+            w.backend = null;
+            return w;
+        }
+        backend.show_window(backend.hwnd, 5);   // SW_SHOW
+
+        backend.hdc = backend.get_dc(backend.hwnd);
+        if backend.hdc == null {
+            backend.destroy_window(backend.hwnd);
+            win32_abandon(backend);
+            w.backend = null;
+            return w;
+        }
+
+        pfd : Win32PixelFormatDescriptor;
+        pfd.n_size = 40;
+        pfd.n_version = 1;
+        pfd.dw_flags = 0x4 | 0x20 | 0x1;    // DRAW_TO_WINDOW | SUPPORT_OPENGL | DOUBLEBUFFER
+        pfd.i_pixel_type = 0;               // RGBA
+        pfd.c_color_bits = 32;
+        pfd.c_depth_bits = 24;
+
+        format := backend.choose_pixel_format(backend.hdc, &pfd);
+        if format == 0 {
+            backend.release_dc(backend.hwnd, backend.hdc);
+            backend.destroy_window(backend.hwnd);
+            win32_abandon(backend);
+            w.backend = null;
+            return w;
+        }
+        if backend.set_pixel_format(backend.hdc, format, &pfd) == 0 {
+            backend.release_dc(backend.hwnd, backend.hdc);
+            backend.destroy_window(backend.hwnd);
+            win32_abandon(backend);
+            w.backend = null;
+            return w;
+        }
+
+        backend.hglrc = backend.wgl_create_context(backend.hdc);
+        if backend.hglrc == null {
+            backend.release_dc(backend.hwnd, backend.hdc);
+            backend.destroy_window(backend.hwnd);
+            win32_abandon(backend);
+            w.backend = null;
+            return w;
+        }
+        if backend.wgl_make_current(backend.hdc, backend.hglrc) == 0 {
+            backend.wgl_delete_context(backend.hglrc);
+            backend.release_dc(backend.hwnd, backend.hdc);
+            backend.destroy_window(backend.hwnd);
+            win32_abandon(backend);
+            w.backend = null;
+            return w;
+        }
+
+        w.handle = backend.hwnd;
+        w.context = backend.hglrc;
+        return w;
+    }
+
+    win32_poll_events :: (w: *Window) -> void {
+        backend := cast(*Win32Backend) w.backend;
+        if backend == null {
+            w.should_close = true;
+            return;
+        }
+
+        msg : Win32Msg;
+        for {
+            has := backend.peek_message(&msg, null, 0, 0, 1);   // PM_REMOVE
+            if has == 0 {
+                break;
+            }
+            if msg.message == 0x0012 {                          // WM_QUIT
+                w.should_close = true;
+                break;
+            }
+            backend.translate_message(&msg);
+            backend.dispatch_message(&msg);
+        }
+
+        if backend.is_window(backend.hwnd) == 0 {
+            w.should_close = true;
+        }
+        if backend.get_async_key_state(27) < 0 {                // VK_ESCAPE
+            w.should_close = true;
+        }
+        return;
+    }
+
+    win32_swap_buffers :: (w: *Window) -> void {
+        backend := cast(*Win32Backend) w.backend;
+        if backend == null {
+            return;
+        }
+        backend.swap_buffers(backend.hdc);
+        return;
+    }
+
+    win32_free :: (w: *Window) -> void {
+        backend := cast(*Win32Backend) w.backend;
+        if backend == null {
+            return;
+        }
+
+        backend.wgl_make_current(null, null);
+        backend.wgl_delete_context(backend.hglrc);
+        backend.release_dc(backend.hwnd, backend.hdc);
+        backend.destroy_window(backend.hwnd);
+        win32_abandon(backend);
+
+        w.handle = null;
+        w.context = null;
+        w.backend = null;
+        w.should_close = true;
+        return;
+    }
+
+    make_window :: (title: *u8, width: i32, height: i32) -> Window {
+        return win32_make_window(title, width, height);
+    }
+
+    window_poll_events :: (w: *Window) -> void {
+        win32_poll_events(w);
+        return;
+    }
+
+    window_swap_buffers :: (w: *Window) -> void {
+        win32_swap_buffers(w);
+        return;
+    }
+
+    window_free :: (w: *Window) -> void {
+        win32_free(w);
+        return;
+    }
+} else {
+    // TODO: Linux（X11/GLX）、macOS 后端
+    make_window :: (title: *u8, width: i32, height: i32) -> Window {
+        w : Window;
+        w.width = width;
+        w.height = height;
+        w.backend = null;
+        return w;
+    }
+
+    window_poll_events :: (w: *Window) -> void {
+        return;
+    }
+
+    window_swap_buffers :: (w: *Window) -> void {
+        return;
+    }
+
+    window_free :: (w: *Window) -> void {
+        return;
+    }
+}
+
+window_should_close :: (w: *Window) -> bool {
+    return w.should_close;
+}
