@@ -1,0 +1,60 @@
+// 动态库加载：Windows LoadLibrary / POSIX dlopen
+
+DynamicLibrary :: struct {
+    handle: *void;
+}
+
+RTLD_LAZY :: 1
+RTLD_NOW :: 2
+
+#if TARGET_IS_WINDOWS {
+    LoadLibraryA :: (name: *u8) -> *void extern_C
+    GetProcAddress :: (module: *void, name: *u8) -> *void extern_C
+    FreeLibrary :: (module: *void) -> bool extern_C
+
+    make_dynamic_library :: (name: *u8) -> DynamicLibrary {
+        lib : DynamicLibrary;
+        lib.handle = LoadLibraryA(name);
+        return lib;
+    }
+
+    dynamic_library_symbol :: (lib: *DynamicLibrary, name: *u8) -> *void {
+        if lib.handle == null {
+            return null;
+        }
+        return GetProcAddress(lib.handle, name);
+    }
+
+    dynamic_library_free :: (lib: *DynamicLibrary) -> void {
+        if lib.handle != null {
+            FreeLibrary(lib.handle);
+            lib.handle = null;
+        }
+        return;
+    }
+} else {
+    dlopen :: (file: *u8, mode: i32) -> *void extern_C
+    dlsym :: (handle: *void, name: *u8) -> *void extern_C
+    dlclose :: (handle: *void) -> i32 extern_C
+
+    make_dynamic_library :: (name: *u8) -> DynamicLibrary {
+        lib : DynamicLibrary;
+        lib.handle = dlopen(name, RTLD_NOW);
+        return lib;
+    }
+
+    dynamic_library_symbol :: (lib: *DynamicLibrary, name: *u8) -> *void {
+        if lib.handle == null {
+            return null;
+        }
+        return dlsym(lib.handle, name);
+    }
+
+    dynamic_library_free :: (lib: *DynamicLibrary) -> void {
+        if lib.handle != null {
+            dlclose(lib.handle);
+            lib.handle = null;
+        }
+        return;
+    }
+}
