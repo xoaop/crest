@@ -1,0 +1,207 @@
+import "std/c"
+
+String :: struct {
+    data: string;
+    capacity: isize;
+    allocator: Allocator;
+}
+
+make_string :: (allocator: Allocator) -> String {
+    s : string;
+    s.data = null;
+    s.count = 0;
+
+    return String.{
+        s,
+        0,    // capacity
+        allocator
+    };
+}
+
+free_string :: (s: *String) -> void {
+    free(&s.allocator, cast(*void) s.data.data);
+    return;
+}
+
+string_reserve :: (s: *String, needed: isize) -> void {
+    if needed <= s.capacity {
+        return;
+    }
+
+    new_capacity := s.capacity;
+    if new_capacity == 0 {
+        new_capacity = 1;
+    }
+    for new_capacity < needed {
+        new_capacity = new_capacity * 2;
+    }
+
+    new_data := cast(*u8) realloc(&s.allocator, cast(*void) s.data.data, new_capacity, s.capacity);
+    s.data.data = new_data;
+    s.capacity = new_capacity;
+    return;
+}
+
+string_append :: (s: *String, text: string) -> void {
+    string_reserve(s, s.data.count + text.count);
+
+    mem_move(s.data.data + s.data.count, text.data, text.count);
+    s.data.count = s.data.count + text.count;
+    return;
+}
+
+string_append_char :: (s: *String, ch: u8) -> void {
+    string_reserve(s, s.data.count + 1);
+
+    p := s.data.data + s.data.count;
+    ^p = ch;
+    s.data.count = s.data.count + 1;
+    return;
+}
+
+string_reset :: (s: *String) -> void {
+    s.data.count = 0;
+    return;
+}
+
+string_view :: (s: *String) -> string {
+    return s.data;
+}
+
+string_from :: (allocator: Allocator, text: string) -> String {
+    s := make_string(allocator);
+    string_append(&s, text);
+    return s;
+}
+
+string_equals :: (a: string, b: string) -> bool {
+    if a.count != b.count {
+        return false;
+    }
+
+    for i: isize in 0..a.count {
+        if a[i] != b[i] {
+            return false;
+        }
+    }
+    return true;
+}
+
+string_index_of :: (haystack: string, needle: string) -> isize {
+    if needle.count == 0 {
+        return 0;
+    }
+    if needle.count > haystack.count {
+        return -1;
+    }
+
+    last := haystack.count - needle.count;
+    for i: isize in 0..(last + 1) {
+        matched := true;
+
+        for j: isize in 0..needle.count {
+            if haystack[i + j] != needle[j] {
+                matched = false;
+                break;
+            }
+        }
+
+        if matched {
+            return i;
+        }
+    }
+    return -1;
+}
+
+string_contains :: (haystack: string, needle: string) -> bool {
+    return string_index_of(haystack, needle) >= 0;
+}
+
+string_starts_with :: (s: string, prefix: string) -> bool {
+    if prefix.count > s.count {
+        return false;
+    }
+
+    for i: isize in 0..prefix.count {
+        if s[i] != prefix[i] {
+            return false;
+        }
+    }
+    return true;
+}
+
+string_ends_with :: (s: string, suffix: string) -> bool {
+    if suffix.count > s.count {
+        return false;
+    }
+
+    offset := s.count - suffix.count;
+    for i: isize in 0..suffix.count {
+        if s[offset + i] != suffix[i] {
+            return false;
+        }
+    }
+    return true;
+}
+
+string_substr :: (s: string, start: isize, end: isize) -> string {
+    assert(start >= 0 && end <= s.count && start <= end);
+
+    out : string;
+    out.data = s.data + start;
+    out.count = end - start;
+    return out;
+}
+
+string_to_c_string :: (allocator: Allocator, s: string) -> *u8 {
+    buf := cast(*u8) alloc(&allocator, s.count + 1);
+    mem_copy(buf, s.data, s.count);
+
+    p := buf + s.count;
+    ^p = 0;
+    return buf;
+}
+
+string_split :: (allocator: Allocator, s: string, sep: u8) -> Array(string) {
+    parts := make_array(string)(allocator);
+
+    start := cast(isize)0;
+    for i: isize in 0..s.count {
+        if s[i] == sep {
+            array_push_back(string)(&parts, string_substr(s, start, i));
+            start = i + 1;
+        }
+    }
+    array_push_back(string)(&parts, string_substr(s, start, s.count));
+    return parts;
+}
+
+string_from_i64 :: (allocator: Allocator, value: i64) -> String {
+    negative := value < 0;
+    mag := cast(u64) value;
+    if negative {
+        mag = cast(u64)0 - mag;
+    }
+
+    s := make_string(allocator);
+    if mag == 0 {
+        string_append_char(&s, 48);
+    } else {
+        v := mag;
+        for v > 0 {
+            string_append_char(&s, cast(u8)(v % 10 + 48));
+            v = v / 10;
+        }
+    }
+    if negative {
+        string_append_char(&s, 45);
+    }
+
+    n := s.data.count;
+    for i: isize in 0..(n / 2) {
+        tmp := s.data[i];
+        s.data[i] = s.data[n - 1 - i];
+        s.data[n - 1 - i] = tmp;
+    }
+    return s;
+}
