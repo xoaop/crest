@@ -45,6 +45,13 @@ Window :: struct {
         y: i32;
     }
 
+    Win32Rect :: struct {
+        left: i32;
+        top: i32;
+        right: i32;
+        bottom: i32;
+    }
+
     Win32Msg :: struct {
         hwnd: *void;
         message: u32;
@@ -65,6 +72,7 @@ Window :: struct {
     Win32TranslateMessageFn :: *(*Win32Msg) -> i32;
     Win32DispatchMessageWFn :: *(*Win32Msg) -> isize;
     Win32GetAsyncKeyStateFn :: *(i32) -> i16;
+    Win32GetClientRectFn :: *(*void, *Win32Rect) -> i32;
     Win32ChoosePixelFormatFn :: *(*void, *Win32PixelFormatDescriptor) -> i32;
     Win32SetPixelFormatFn :: *(*void, i32, *Win32PixelFormatDescriptor) -> i32;
     Win32SwapBuffersFn :: *(*void) -> i32;
@@ -89,6 +97,7 @@ Window :: struct {
         translate_message: Win32TranslateMessageFn;
         dispatch_message: Win32DispatchMessageWFn;
         get_async_key_state: Win32GetAsyncKeyStateFn;
+        get_client_rect: Win32GetClientRectFn;
         choose_pixel_format: Win32ChoosePixelFormatFn;
         set_pixel_format: Win32SetPixelFormatFn;
         swap_buffers: Win32SwapBuffersFn;
@@ -139,6 +148,7 @@ Window :: struct {
         backend.translate_message = cast(Win32TranslateMessageFn) dynamic_library_symbol(&backend.lib_user32, "TranslateMessage".data);
         backend.dispatch_message = cast(Win32DispatchMessageWFn) dynamic_library_symbol(&backend.lib_user32, "DispatchMessageW".data);
         backend.get_async_key_state = cast(Win32GetAsyncKeyStateFn) dynamic_library_symbol(&backend.lib_user32, "GetAsyncKeyState".data);
+        backend.get_client_rect = cast(Win32GetClientRectFn) dynamic_library_symbol(&backend.lib_user32, "GetClientRect".data);
         backend.choose_pixel_format = cast(Win32ChoosePixelFormatFn) dynamic_library_symbol(&backend.lib_gdi32, "ChoosePixelFormat".data);
         backend.set_pixel_format = cast(Win32SetPixelFormatFn) dynamic_library_symbol(&backend.lib_gdi32, "SetPixelFormat".data);
         backend.swap_buffers = cast(Win32SwapBuffersFn) dynamic_library_symbol(&backend.lib_gdi32, "SwapBuffers".data);
@@ -155,6 +165,7 @@ Window :: struct {
             || backend.translate_message == null
             || backend.dispatch_message == null
             || backend.get_async_key_state == null
+            || backend.get_client_rect == null
             || backend.choose_pixel_format == null
             || backend.set_pixel_format == null
             || backend.swap_buffers == null
@@ -229,6 +240,12 @@ Window :: struct {
 
         w.handle = backend.hwnd;
         w.context = backend.hglrc;
+
+        rect : Win32Rect;
+        if backend.get_client_rect(backend.hwnd, &rect) != 0 {
+            w.width = rect.right - rect.left;
+            w.height = rect.bottom - rect.top;
+        }
         return w;
     }
 
@@ -259,6 +276,21 @@ Window :: struct {
         if backend.get_async_key_state(27) < 0 {                // VK_ESCAPE
             w.should_close = true;
         }
+
+        rect : Win32Rect;
+        if backend.get_client_rect(backend.hwnd, &rect) != 0 {
+            w.width = rect.right - rect.left;
+            w.height = rect.bottom - rect.top;
+        }
+        return;
+    }
+
+    win32_make_current :: (w: *Window) -> void {
+        backend := cast(*Win32Backend) w.backend;
+        if backend == null {
+            return;
+        }
+        backend.wgl_make_current(backend.hdc, backend.hglrc);
         return;
     }
 
@@ -308,6 +340,11 @@ Window :: struct {
         win32_free(w);
         return;
     }
+
+    window_make_current :: (w: *Window) -> void {
+        win32_make_current(w);
+        return;
+    }
 } else {
     // TODO: Linux（X11/GLX）、macOS 后端
     make_window :: (title: *u8, width: i32, height: i32) -> Window {
@@ -327,6 +364,10 @@ Window :: struct {
     }
 
     window_free :: (w: *Window) -> void {
+        return;
+    }
+
+    window_make_current :: (w: *Window) -> void {
         return;
     }
 }
