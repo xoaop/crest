@@ -1,0 +1,28 @@
+Result :: $(T: type, E: type) -> type {
+    return struct {
+        is_ok: bool;
+        value: T;
+        error: E;
+    };
+}
+
+result_ok :: $(T: type, E: type) -> ? {
+    return (value: T) -> Result(T, E) {
+        return Result(T, E).{ is_ok = true, value = value };
+    };
+}
+
+result_err :: $(T: type, E: type) -> ? {
+    return (error: E) -> Result(T, E) {
+        return Result(T, E).{ is_ok = false, error = error };
+    };
+}
+
+result_unwrap_or :: $(T: type, E: type) -> ? {
+    return (r: Result(T, E), fallback: T) -> T {
+        if r.is_ok {
+            return r.value;
+        }
+        return fallback;
+    };
+}
