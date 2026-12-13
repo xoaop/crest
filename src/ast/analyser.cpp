@@ -1238,6 +1238,12 @@ void resolve_expr2(Ast *expr_ast, Analyser analyser) {
             resolve_expr(expr_ast->SliceType.element_type_ast, analyser);
         } break;
 
+        case AstType_AnonStructType: {
+            FOR(expr_ast->AnonStructType.field_types) {
+                resolve_expr(it, analyser);
+            }
+        } break;
+
         case AstType_FunctionType: {
             FOR(expr_ast->FunctionType.param_types) {
                 resolve_expr(it, analyser);

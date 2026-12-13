@@ -1,0 +1,13 @@
+// @fail
+// @error "无法确定类型"
+
+State :: struct { a: i32; b: i32; }
+
+take :: (v: struct { i32, i32 }) -> i32 {
+    return get_field(v, 0);
+}
+
+main :: () -> i32 {
+    s := State.{ 1, 2 };
+    return take(s);
+}

@@ -1290,6 +1290,51 @@ static GlobalStringIndex positional_anon_field_name(isize index) {
     return get_or_insert_global_string(name.c_str());
 }
 
+// handler: AnonStructType
+AnalyzeResult Interpreter::analyze_AnonStructType(
+    const CIRAnonStructTypeInfo& info, CIRInstructionRef pc_ref, const AnalyzeParams& params
+) {
+    if (result_context().has_result_val_in_curr_instance_and_pkg(pc_ref)) {
+        return {};
+    }
+
+    if (!result_context().has_result_val(info.field_type_insts)) {
+        return make_result(pc_ref, ResultDesc::make_type_only(type_type()));
+    }
+
+    Array<StructField> fields = make_array<StructField>(type_allocator());
+    FOR(info.field_type_insts) {
+        CIRInstructionRef field_type_inst = it;
+        TypeRef field_inst_type = result_context().result_type_opt(field_type_inst).value();
+        if (field_inst_type != type_type()) {
+            return make_result(
+                pc_ref,
+                inst_error(
+                    pc_ref,
+                    "匿名结构体字段需要类型，实际收到 '{}'",
+                    field_inst_type->name()
+                )
+            );
+        }
+
+        TypeRef field_type =
+            result_context().result_value_opt(field_type_inst).value().type_val();
+        fields.push_back(StructField{positional_anon_field_name(it_index), field_type});
+    }
+
+    Type t = {};
+    t.kind = Type_struct;
+    t.struct_info.struct_fields = fields;
+    t.struct_info.hash_key.fields = t.struct_info.struct_fields.data;
+    t.struct_info.hash_key.field_count = t.struct_info.struct_fields.count;
+    TypeRef st = get_or_add_type(t);
+
+    TypeRef meta = type_type();
+    Value result = make_value(meta);
+    result.type_val(st);
+    return make_result(pc_ref, ResultDesc::make_value(result));
+}
+
 // handler: StructInit
 AnalyzeResult Interpreter::analyze_StructInit(
     const CIRStructInitInfo& info, CIRInstructionRef pc_ref, const AnalyzeParams& params

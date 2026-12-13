@@ -1,0 +1,13 @@
+// @fail
+// @error "无法确定类型"
+
+take :: (v: struct { i32, f32 }) -> i32 {
+    return get_field(v, 0);
+}
+
+main :: () -> i32 {
+    x: f32 = 1.0;
+    y: i32 = 2;
+    v := .{ x, y };
+    return take(v);
+}

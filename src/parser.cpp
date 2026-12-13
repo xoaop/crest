@@ -271,6 +271,30 @@ Ast *parse_struct_decl(Parser *p) {
 
     expect(p, TokenType::LeftCurlyBracket);
 
+    // 位置式（匿名）结构体：字段只有类型，没有名字
+    const bool is_named =
+        curr_token(p).type == TokenType::Ident && next_token(p).type == TokenType::Colon;
+    if (!is_named && curr_token(p).type != TokenType::RightCurlyBracket) {
+        if (align_ast != nullptr) {
+            context()->reporter.report_error(align_ast->src_loc, "位置式结构体不支持 #align");
+        }
+
+        Array<Ast *> field_types = make_array<Ast *>(ast_allocator());
+        while (!reach_end(p) && curr_token(p).type != TokenType::RightCurlyBracket) {
+            field_types.push_back(parse_type(p));
+            if (curr_token(p).type != TokenType::RightCurlyBracket) {
+                expect(p, TokenType::Comma);
+            }
+        }
+        Token rcb = expect(p, TokenType::RightCurlyBracket);
+
+        Ast *a = ast_alloc(AstType_AnonStructType, name_succ.first);
+        a->AnonStructType.field_types = field_types;
+        a->src_loc = merge(name_succ.first.src_loc, rcb.src_loc);
+
+        return a;
+    }
+
     Array<Ast *> field_types = make_array<Ast *>(ast_allocator());
     while (!reach_end(p)) {
         if (curr_token(p).type == TokenType::RightCurlyBracket) {

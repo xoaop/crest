@@ -1529,6 +1529,22 @@ CIRInstructionRef CIRBuilder::build_inst_for_expr(
             result = st;
         } break;
 
+        case AstType_AnonStructType: {
+            Array<CIRInstructionRef> field_type_insts =
+                make_array<CIRInstructionRef>(ctx.pkg_ref->stage_allocator);
+            FOR(expr->AnonStructType.field_types) {
+                field_type_insts.push_back(build_inst_for_expr(ctx, it));
+            }
+            auto ast = Make_Instruction<CIROperator::AnonStructType>(
+                ctx,
+                expr,
+                {
+                    .field_type_insts = field_type_insts.copy(permanent_allocator()),
+                }
+            );
+            result = ast;
+        } break;
+
         case AstType_StructDeclValue: {
             auto scope_guard = ScopeGuard(ctx, expr);
 

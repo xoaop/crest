@@ -1,0 +1,23 @@
+// @pass
+// @run
+
+add :: (v: struct { i32, i32 }) -> i32 {
+    return get_field(v, 0) + get_field(v, 1);
+}
+
+make :: (x: i32) -> struct { i32, i32 } {
+    return .{ x, x + 1 };
+}
+
+main :: () -> i32 {
+    a := make(1);
+    if add(a) != 3 { return 1; }
+
+    b := .{ 10, 20 };
+    if add(b) != 30 { return 2; }
+
+    c := struct { i32, i32 }.{ 5, 6 };
+    if add(c) != 11 { return 3; }
+
+    return 0;
+}

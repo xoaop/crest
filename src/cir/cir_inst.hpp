@@ -88,6 +88,7 @@ static void collect_refs_impl(F& f, Array<CIRInstructionRef>& r, xpAllocator a) 
     X(PointerType)                                                                                 \
     X(ArrayType)                                                                                   \
     X(SliceType)                                                                                   \
+    X(AnonStructType)                                                                              \
     X(CondBr)                                                                                      \
     X(IfExpr)                                                                                      \
     X(Break)                                                                                       \
@@ -340,6 +341,12 @@ struct CIRSliceTypeInfo {
     CIRInstructionRef element_type_inst;
 
     CIR_REFS(&CIRSliceTypeInfo::element_type_inst)
+};
+
+struct CIRAnonStructTypeInfo {
+    Array<CIRInstructionRef> field_type_insts;
+
+    CIR_REFS(&CIRAnonStructTypeInfo::field_type_insts)
 };
 
 struct CIRGetOrInitStructInfo {

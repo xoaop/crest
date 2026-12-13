@@ -30,6 +30,11 @@ struct Ast;
     )                                                                                              \
     AST_INFO(SliceType, "slice type", struct { Ast *element_type_ast; })                           \
     AST_INFO(                                                                                      \
+        AnonStructType, "anonymous struct type", struct {                                          \
+            Array<Ast *> field_types;                                                              \
+        }                                                                                          \
+    )                                                                                              \
+    AST_INFO(                                                                                      \
         FunctionType, "function type", struct {                                                    \
             Array<Ast *> param_types;                                                              \
             Ast *return_type_ast;                                                                  \
