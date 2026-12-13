@@ -3397,8 +3397,9 @@ AnalyzeResult Interpreter::analyze_FunctionDecl(
         return r;
     }
 
-    if (func.sig_blk != INVALID_BLOCK) {
-        analyze_block(func.sig_blk);
+    // 形参类型块先算：非 comptime 的 type 形参要在返回类型求值前拦下
+    if (func.param_types_blk != INVALID_BLOCK) {
+        analyze_block(func.param_types_blk);
     }
 
     // 解析参数类型
@@ -3437,6 +3438,10 @@ AnalyzeResult Interpreter::analyze_FunctionDecl(
                 );
             }
         }
+    }
+
+    if (func.return_type_blk != INVALID_BLOCK) {
+        analyze_block(func.return_type_blk);
     }
 
     TypeRef return_type = undefined_type();

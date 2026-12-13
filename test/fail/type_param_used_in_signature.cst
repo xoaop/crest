@@ -1,0 +1,10 @@
+// @fail
+// @error "要求函数声明为 comptime"
+
+f :: (T: type) -> T {
+    return f(T);
+}
+
+main :: () -> i32 {
+    return 0;
+}

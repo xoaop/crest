@@ -183,7 +183,10 @@ struct CIRFunctionDeclInfo {
     bool has_generic_param_type;
     Array<CIRInstructionRef> generic_param_type_var_insts; // 各类型变量的 VariableDecl
     Array<isize> generic_param_type_var_param_indices;     // 各类型变量从第几个实参推导
-    CIRBlockRef sig_blk;                                   // 签名块(形参+返回类型)
+    [[= CIRFieldTag::ChildBlock]]
+    CIRBlockRef param_types_blk; // 形参类型块
+    [[= CIRFieldTag::ChildBlock]]
+    CIRBlockRef return_type_blk; // 返回类型块
 
     CIR_REFS(
         &CIRFunctionDeclInfo::body_inst,

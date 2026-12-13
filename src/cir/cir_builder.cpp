@@ -232,9 +232,8 @@ CIRBuilder::build_func_decl(CIRBuildContext& ctx, Ast *fd, std::optional<SymbolI
         }
     }
 
-    // 签名(形参类型 + 返回类型)单独成块: 结构上把签名与声明/函数体分开,
-    // 也让 $T 实例化能只重跑这一块
-    CIRBlockRef sig_blk = Begin_Block(ctx, true, true);
+    // 形参类型与返回类型各成一块：非法签名在返回类型求值前就能拦下
+    CIRBlockRef param_types_blk = Begin_Block(ctx, true, true);
 
     // 1. 每个参数：类型 block + 分配 slot
     auto param_decls = make_array<CIRVariableDeclInfo>(ctx.pkg_ref->stage_allocator);
@@ -256,28 +255,35 @@ CIRBuilder::build_func_decl(CIRBuildContext& ctx, Ast *fd, std::optional<SymbolI
         func.arg_type_insts.push_back(param_type);
     }
 
-    // 返回类型 block
+    End_Block(ctx); // 形参类型块
+    func.param_types_blk = param_types_blk;
+
+    func.return_type_blk = INVALID_BLOCK;
     if (fd->FunctionDeclValue.infer_return_type) {
         func.return_type_inst = INVALID_INST;
-    } else if (fd->FunctionDeclValue.return_type_ast != nullptr) {
-        func.return_type_inst =
-            build_block_ref_inst_for_expr(ctx, fd->FunctionDeclValue.return_type_ast, true, true);
     } else {
-        CIRBlockRef rt_blk = Begin_Block(ctx, true, true);
+        CIRBlockRef return_type_blk = Begin_Block(ctx, true, true);
 
-        auto val = make_value(type_type());
-        val.type_val(easy_type(Type_void));
-        auto void_const = Make_Instruction<CIROperator::ConstantValue>(ctx, fd, {.value = val});
+        if (fd->FunctionDeclValue.return_type_ast != nullptr) {
+            func.return_type_inst =
+                build_block_ref_inst_for_expr(ctx, fd->FunctionDeclValue.return_type_ast, true, true);
+        } else {
+            CIRBlockRef void_type_blk = Begin_Block(ctx, true, true);
 
-        New_Break(ctx, CIRInstructionRef(rt_blk, ctx.pkg), void_const, fd);
+            auto val = make_value(type_type());
+            val.type_val(easy_type(Type_void));
+            auto void_const = Make_Instruction<CIROperator::ConstantValue>(ctx, fd, {.value = val});
 
-        End_Block(ctx);
+            New_Break(ctx, CIRInstructionRef(void_type_blk, ctx.pkg), void_const, fd);
 
-        func.return_type_inst = New_BlockRef(ctx, fd, rt_blk);
+            End_Block(ctx);
+
+            func.return_type_inst = New_BlockRef(ctx, fd, void_type_blk);
+        }
+
+        End_Block(ctx); // 返回类型块
+        func.return_type_blk = return_type_blk;
     }
-
-    End_Block(ctx); // 签名块
-    func.sig_blk = sig_blk;
 
     func.body_inst = INVALID_INST;
     func.symbol = func_sym.value_or(SymbolInfoRef::INVALID_REF);
