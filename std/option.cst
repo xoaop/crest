@@ -1,0 +1,27 @@
+Option :: $(T: type) -> type {
+    return struct {
+        has_value: bool;
+        value: T;
+    };
+}
+
+option_some :: $(T: type) -> ? {
+    return (value: T) -> Option(T) {
+        return Option(T).{ has_value = true, value = value };
+    };
+}
+
+option_none :: $(T: type) -> ? {
+    return () -> Option(T) {
+        return Option(T).{ has_value = false };
+    };
+}
+
+option_unwrap_or :: $(T: type) -> ? {
+    return (opt: Option(T), fallback: T) -> T {
+        if opt.has_value {
+            return opt.value;
+        }
+        return fallback;
+    };
+}
