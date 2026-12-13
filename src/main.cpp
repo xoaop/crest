@@ -63,13 +63,7 @@ static void crest_helper() {
 static void crest_targets() {
     println_out("Usage: crest build <path> -target <arch>-<os>-<env>");
     println_out("");
-    println_out(
-        "  arch: {} | {} | {} | {}",
-        target_arch_name(TargetArch::X86_64),
-        target_arch_name(TargetArch::X86),
-        target_arch_name(TargetArch::AArch64),
-        target_arch_name(TargetArch::Arm)
-    );
+    println_out("  arch: {}", target_arch_name(TargetArch::X86_64));
     println_out(
         "  os:   {} | {} | {} | {}",
         target_os_name(TargetOS::Windows),
@@ -84,7 +78,7 @@ static void crest_targets() {
         target_env_name(TargetEnv::Musl)
     );
     println_out("");
-    println_out("  e.g. x86_64-windows-gnu, x86_64-linux-musl, aarch64-linux-gnu");
+    println_out("  e.g. x86_64-windows-gnu, x86_64-linux-musl, x86_64-darwin-gnu");
 }
 
 int main(int argc_raw, char **argv_raw) {
@@ -286,6 +280,11 @@ int main(int argc_raw, char **argv_raw) {
         context()->target_triple = host_triple;
         context()->target = parse_target_triple(host_triple);
         LLVMDisposeMessage(host_triple);
+    }
+
+    if (context()->target.arch != TargetArch::X86_64) {
+        err("unsupported target '{}': only x86_64 is supported", context()->target_triple);
+        return -1;
     }
 
     if (static_lib && shared_lib) {

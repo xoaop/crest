@@ -77,14 +77,6 @@ static bool parse_arch_name(const std::string& s, TargetArch& out) {
         out = TargetArch::X86;
         return true;
     }
-    if (s == "aarch64") {
-        out = TargetArch::AArch64;
-        return true;
-    }
-    if (s == "arm") {
-        out = TargetArch::Arm;
-        return true;
-    }
     return false;
 }
 
