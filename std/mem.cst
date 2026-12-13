@@ -1,0 +1,16 @@
+import "std/c"
+
+mem_copy :: (dest: *void, src: *void, size: isize) -> void {
+    c.memcpy(dest, src, cast(u64) size);
+    return;
+}
+
+mem_move :: (dest: *void, src: *void, size: isize) -> void {
+    c.memmove(dest, src, cast(u64) size);
+    return;
+}
+
+mem_set :: (dest: *void, byte: u8, size: isize) -> void {
+    c.memset(dest, cast(i32) byte, cast(u64) size);
+    return;
+}

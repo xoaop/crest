@@ -25,14 +25,14 @@ free_array :: $(T: type) -> ? {
 
 array_get :: $(T: type) -> ? {
     return (arr: *Array(T), index: isize) -> *T {
-        c.assert(index >= 0 && index < arr.data.count);
+        assert(index >= 0 && index < arr.data.count);
         return &arr.data[index];
     };
 }
 
 array_insert :: $(T: type) -> ? {
     return (arr: *Array(T), index: isize, value: T) -> void {
-        c.assert(index >= 0 && index <= arr.data.count);
+        assert(index >= 0 && index <= arr.data.count);
 
         if(arr.data.count == arr.capacity) {
             new_capacity : isize;
@@ -48,11 +48,8 @@ array_insert :: $(T: type) -> ? {
             arr.capacity = new_capacity;
         }
 
-        i := arr.data.count;
-        for i > index {
-            arr.data[i] = arr.data[i - 1];
-            i = i - 1;
-        }
+        shift_count := arr.data.count - index;
+        mem_move(&arr.data[index + 1], &arr.data[index], shift_count * cast(isize)sizeof(T));
 
         arr.data[index] = value;
         arr.data.count = arr.data.count + 1;
@@ -64,11 +61,10 @@ array_insert :: $(T: type) -> ? {
 
 array_remove :: $(T: type) -> ? {
     return (arr: *Array(T), index: isize) -> void {
-        c.assert(index >= 0 && index < arr.data.count);
+        assert(index >= 0 && index < arr.data.count);
 
-        for i in index..(arr.data.count - 1) {
-            arr.data[i] = arr.data[i + 1];
-        }
+        shift_count := arr.data.count - index - 1;
+        mem_move(&arr.data[index], &arr.data[index + 1], shift_count * cast(isize)sizeof(T));
 
         arr.data.count = arr.data.count - 1;
 
@@ -86,7 +82,7 @@ array_push_back :: $(T: type) -> ? {
 
 array_pop_back :: $(T: type) -> ? {
     return (arr: *Array(T)) -> void {
-        c.assert(arr.data.count > 0);
+        assert(arr.data.count > 0);
         arr.data.count = arr.data.count - 1;
         return;
     };

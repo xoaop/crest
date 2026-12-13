@@ -180,7 +180,7 @@ arena_allocator_proc :: (allocator_data: *void, type: AllocationType, ptr: *void
             if result == null {
                 return null;
             }
-            c.memmove(result, ptr, cast(u64)old_size);
+            mem_move(result, ptr, old_size);
         }
     } else if type == AllocationType.FreeAll {
         arena_free_all(arena);

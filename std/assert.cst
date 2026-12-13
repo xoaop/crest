@@ -1,0 +1,11 @@
+
+
+assert :: (cond: bool) -> void {
+    c.assert(cond);
+    return;
+}
+
+
+#under_is_file_scope
+
+import "std/c"

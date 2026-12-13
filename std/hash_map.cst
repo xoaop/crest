@@ -89,16 +89,11 @@ hash_map_extend :: $(K: type, V: type) -> ? {
         new_entries.data = cast(*Entry) raw;
         new_entries.count = new_capacity;
 
-        i: isize = 0;
-        for i < new_capacity {
-            new_entries[i].state = HashMapSlotState.Empty;
-            i = i + 1;
-        }
+        mem_set(raw, 0, new_capacity * cast(isize)sizeof(Entry));
 
         if map.entries.data != null {
             mask: u64 = cast(u64)(new_capacity - 1);
-            j: isize = 0;
-            for j < map.capacity {
+            for j: isize in 0..map.capacity {
                 old := map.entries[j];
                 if old.state == HashMapSlotState.Used {
                     idx := cast(isize)(hash_of(old.key) & mask);
@@ -108,7 +103,6 @@ hash_map_extend :: $(K: type, V: type) -> ? {
                     new_entries[idx] = old;
                     new_entries[idx].state = HashMapSlotState.Used;
                 }
-                j = j + 1;
             }
             free(&map.allocator, cast(*void) map.entries.data);
         }
