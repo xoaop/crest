@@ -97,7 +97,7 @@ struct TypeHashKey {
     Ast *decl_ast; // 结构体/枚举/联合体的声明AST节点
     std::optional<GlobalStringIndex> name;
     u64 unique_id = 0;             // 用于让 add_type 总能插入成功，0 表示由 get_or_add_type 去重
-    StructField *fields = nullptr; // 匿名结构体：字段表即身份；其他类型为 null
+    StructField *fields = nullptr; // 匿名结构体 / slice：字段表即身份；其他类型为 null
     isize field_count = 0;
 };
 

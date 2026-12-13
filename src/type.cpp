@@ -755,12 +755,19 @@ TypeRef slice_type_as_struct(TypeRef elem_type) {
     fields.push_back(StructField{context()->known_global_strings.data, pointer_type(elem_type)});
     fields.push_back(StructField{context()->known_global_strings.count, easy_type(Type_isize)});
 
-    /*
-     * 假如不给结构体加上decl, 那要是不同作用域有同名struct的slice
-     * 那它们的slice类型就会被认为是同一个类型, 这显然不对, 因此必须加上decl来区分
-     */
-    Ast *decl = is_struct_type(elem_type) ? elem_type->struct_info.hash_key.decl_ast : nullptr;
-    return struct_type(decl, slice_name, fields);
+    // slice 的身份取自字段表：data 字段的类型是 *elem_type，count 字段固定是 isize，
+    // 所以元素类型不同的两个 slice 一定不会合并。不能只按 decl_ast + 名字区分：
+    // 泛型结构体每次实例化都会用同一棵 AST 造出 unique_id 不同的结构体类型
+    // （如 Entry(i32,i32) 与 Entry(i64,i64)），它们的 AST 相同、类型名字串也都是
+    // "struct ?"，按名字去重会把 []Entry(i32,i32) 和 []Entry(i64,i64) 合成一个。
+    TypeHashKey key{nullptr};
+    key.fields = fields.data;
+    key.field_count = fields.count;
+
+    t.struct_info.struct_fields = fields;
+    t.struct_info.hash_key = key;
+
+    return get_or_add_type(t);
 }
 
 GlobalStringIndex get_type_kind_str(TypeKind kind) {

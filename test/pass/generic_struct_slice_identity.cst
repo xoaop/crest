@@ -1,0 +1,50 @@
+// @pass
+// @run
+
+// 泛型结构体两次不同实例化：[]Entry(K,V) 的 slice 类型不能合并
+// （曾经身份只看 decl_ast + 名字，导致 Table(i64,i64).entries 拿到 i32 的 slice）
+
+Entry :: $(K: type, V: type) -> type {
+    return struct {
+        key: K;
+        value: V;
+    };
+}
+
+Table :: $(K: type, V: type) -> type {
+    return struct {
+        entries: []Entry(K, V);
+        count: isize;
+    };
+}
+
+main :: () -> i32 {
+    e32 : [1]Entry(i32, i32);
+    e32[0].key = 7;
+    e32[0].value = 8;
+
+    e64 : [1]Entry(i64, i64);
+    e64[0].key = 9;
+    e64[0].value = 10;
+
+    t32 : Table(i32, i32);
+    t32.entries.data = &e32[0];
+    t32.entries.count = 1;
+    t32.count = 1;
+
+    t64 : Table(i64, i64);
+    t64.entries.data = &e64[0];
+    t64.entries.count = 1;
+    t64.count = 1;
+
+    if t32.entries[0].key != 7 {
+        return 1;
+    }
+    if t64.entries[0].key != 9 {
+        return 2;
+    }
+    if t64.entries[0].value != 10 {
+        return 3;
+    }
+    return 0;
+}
