@@ -16,8 +16,7 @@ Crest is in early development — the language and toolchain change frequently.
 ### Requirements
 
 - **GCC 16 or newer.** The compiler is written in C++26 and uses static reflection
-  (`-freflection`, P2996), which for now only GCC provides — Clang and MSVC cannot
-  build it. On Windows, use MinGW-w64 (UCRT).
+  (`-freflection`, P2996). On Windows, use MinGW-w64 (UCRT).
 - **CMake 3.20 or newer** and **Ninja**.
 - **LLVM 21.1** — the runtime library is bundled under `bin/` (`LLVM-C.lib` and
   `LLVM-C.dll` on Windows, `libLLVM.so.21.1` on Linux), so a separate LLVM
