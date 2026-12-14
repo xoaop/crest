@@ -410,16 +410,33 @@ CoroutineTask<void> resolve_comptime_if(
             }
         }
 
+        // 只做符号收集：活分支的函数体统一等到本包所有 #if 的符号都登记完再解析，
+        // 否则跨文件引用会受协程调度顺序影响（先解析的文件看不到后注册的 #if 符号）。
         for (Ast *s : live->Block.statements) {
             if (s->type == AstType_ComptimeIf) {
                 tasks->push_back(resolve_comptime_if(manager, s, analyser, tasks, report_errors));
-            } else {
-                resolve_top_stmt(s, analyser);
             }
         }
     }
 
     co_return;
+}
+
+// 第二阶段：所有 #if 的活分支符号都已登记，再解析活分支里的函数体/嵌套 #if。
+void resolve_comptime_if_bodies(Ast *ast, Analyser analyser) {
+    auto& ci = ast->ComptimeIf;
+    Ast *live = ci.cond_value ? ci.true_branch : ci.false_branch;
+    if (live == nullptr) {
+        return;
+    }
+
+    for (Ast *s : live->Block.statements) {
+        if (s->type == AstType_ComptimeIf) {
+            resolve_comptime_if_bodies(s, analyser);
+        } else {
+            resolve_top_stmt(s, analyser);
+        }
+    }
 }
 
 void resolve_top_level_comptime_if(PackageRef pkg) {
@@ -500,6 +517,26 @@ void resolve_top_level_comptime_if(PackageRef pkg) {
     }
 
     ASSERT(manager.get_queued_task_count() == 0);
+
+    // 第二阶段：符号收集完成，再统一解析各文件活分支的函数体
+    if (report_errors) {
+        return;
+    }
+
+    for (auto& ast_file : pkg->ast_files) {
+        Analyser analyser = make_analyser(&ast_file, pkg);
+
+        for (auto *ast : ast_file.top_levels) {
+            if (ast->type == AstType_UnderIsFileScope) {
+                analyser.under_file_scope = true;
+                continue;
+            }
+
+            if (ast->type == AstType_ComptimeIf) {
+                resolve_comptime_if_bodies(ast, analyser);
+            }
+        }
+    }
 }
 
 void resolve_ast_file(AstFile *ast_file, Analyser analyser) {
