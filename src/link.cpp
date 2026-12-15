@@ -505,6 +505,11 @@ static std::string cc_link_command(const LinkRequest& req, const std::string& cc
 
     cmd += " -o " + shell_quote(req.output_binary_path);
 
+    // 老 glibc（< 2.34）把 dlopen/dlsym/dlclose 放在 libdl
+    if (context()->target.os == TargetOS::Linux) {
+        cmd += " -ldl";
+    }
+
     return cmd;
 }
 

@@ -299,8 +299,12 @@ def main():
                         failures.append((str(item), f"no .o files in {RUN_DIR}"))
                         continue
 
+                    link_cmd = [CLANG] + obj_files + ["-o", exe_path]
+                    # 老 glibc（< 2.34）把 dlopen 放在 libdl；std 的 dynlib 依赖它
+                    if sys.platform.startswith("linux"):
+                        link_cmd.append("-ldl")
                     link = subprocess.run(
-                        [CLANG] + obj_files + ["-o", exe_path],
+                        link_cmd,
                         capture_output=True, text=True,
                     )
                     if link.returncode != 0:
