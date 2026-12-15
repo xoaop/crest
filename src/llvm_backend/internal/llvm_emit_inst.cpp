@@ -794,11 +794,9 @@ void LLVMGenerator::gen_ir_inst_call(
         if (is_var_arg_function(func_type) && it_index >= get_fixed_param_count(func_type)) {
             if (arg_type == easy_type(Type_f32)) {
                 arg_val = gen_ir_cast(blk.last_frag_blk(), arg_type, easy_type(Type_f64), arg_val);
-            } else if (
-                arg_type == easy_type(Type_i8) || arg_type == easy_type(Type_u8)
-                || arg_type == easy_type(Type_i16) || arg_type == easy_type(Type_u16)
-                || arg_type == easy_type(Type_bool)
-            ) {
+            } else if (arg_type == easy_type(Type_i8) || arg_type == easy_type(Type_u8)
+                       || arg_type == easy_type(Type_i16) || arg_type == easy_type(Type_u16)
+                       || arg_type == easy_type(Type_bool)) {
                 arg_val = gen_ir_cast(blk.last_frag_blk(), arg_type, easy_type(Type_i32), arg_val);
             }
             args.push_back(arg_val);

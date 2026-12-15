@@ -81,8 +81,9 @@ SymbolInfo *find_symbol_curr(Scope *scope, GlobalStringIndex symbol_ident) {
     return find_symbol(&scope->symbols, symbol_ident);
 }
 
-SymbolInfo *
-find_symbol_until(ScopeType top_scope_type, Scope *scope, GlobalStringIndex symbol_ident) {
+SymbolInfo *find_symbol_until(
+    ScopeType top_scope_type, Scope *scope, GlobalStringIndex symbol_ident
+) {
     ASSERT(scope != NULL);
 
     Scope *curr = scope;
@@ -107,8 +108,9 @@ SymbolInfo *find_symbol_until_global(Scope *scope, GlobalStringIndex symbol_iden
     return find_symbol_until(ScopeType::Global, scope, symbol_ident);
 }
 
-SymbolInfoRef
-find_symbol_ref_until(ScopeType top_scope_type, ScopeRef scope, GlobalStringIndex symbol_ident) {
+SymbolInfoRef find_symbol_ref_until(
+    ScopeType top_scope_type, ScopeRef scope, GlobalStringIndex symbol_ident
+) {
     ScopeRef curr = scope;
     while (curr != ScopeRef::INVALID_REF) {
         Scope& s = *curr;
@@ -137,8 +139,9 @@ SymbolInfoRef find_symbol_ref_curr(ScopeRef scope, GlobalStringIndex symbol_iden
     return SymbolInfoRef::INVALID_REF;
 }
 
-SymbolInfo *
-find_symbol_curr_spec_v(Scope *scope, GlobalStringIndex symbol_ident, TypeKind type_kind) {
+SymbolInfo *find_symbol_curr_spec_v(
+    Scope *scope, GlobalStringIndex symbol_ident, TypeKind type_kind
+) {
     ASSERT(scope != NULL);
 
     SymbolInfo *info = find_symbol_curr(scope, symbol_ident);

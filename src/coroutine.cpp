@@ -213,14 +213,16 @@ static CoroutineTask<int> add_one(CoroutineManager& manager, CoroutineTask<int>&
     co_return value + 1;
 }
 
-static CoroutineTask<int>
-indirect_dependency(CoroutineManager& manager, CoroutineTask<int> **dependency) {
+static CoroutineTask<int> indirect_dependency(
+    CoroutineManager& manager, CoroutineTask<int> **dependency
+) {
     int value = co_await **dependency;
     co_return value;
 }
 
-static CoroutineTask<void>
-consume_value(CoroutineManager& manager, CoroutineTask<int>& dependency, int& output) {
+static CoroutineTask<void> consume_value(
+    CoroutineManager& manager, CoroutineTask<int>& dependency, int& output
+) {
     output = co_await dependency;
     co_return;
 }

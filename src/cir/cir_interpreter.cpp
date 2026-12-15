@@ -1309,16 +1309,11 @@ AnalyzeResult Interpreter::analyze_AnonStructType(
         if (field_inst_type != type_type()) {
             return make_result(
                 pc_ref,
-                inst_error(
-                    pc_ref,
-                    "匿名结构体字段需要类型，实际收到 '{}'",
-                    field_inst_type->name()
-                )
+                inst_error(pc_ref, "匿名结构体字段需要类型，实际收到 '{}'", field_inst_type->name())
             );
         }
 
-        TypeRef field_type =
-            result_context().result_value_opt(field_type_inst).value().type_val();
+        TypeRef field_type = result_context().result_value_opt(field_type_inst).value().type_val();
         fields.push_back(StructField{positional_anon_field_name(it_index), field_type});
     }
 
@@ -1875,13 +1870,11 @@ AnalyzeResult Interpreter::analyze_FieldAccess(
 
         return make_result(pc_ref, ResultDesc::make_type_only(field_type));
 
-    } else if (
-        result_context().has_result_val(parent_inst)
-        && is_type_type(
-            result_context().result_value_opt(parent_inst).value().type
-        ) // 值本身必须是类型值，否则 type_val() 断言
-        && is_enum_type(result_context().result_value_opt(parent_inst).value().type_val())
-    ) {
+    } else if (result_context().has_result_val(parent_inst)
+               && is_type_type(
+                   result_context().result_value_opt(parent_inst).value().type
+               ) // 值本身必须是类型值，否则 type_val() 断言
+               && is_enum_type(result_context().result_value_opt(parent_inst).value().type_val())) {
         // 枚举成员访问: EnumType.Variant
         TypeRef enum_type = result_context().result_value_opt(parent_inst).value().type_val();
         SymbolInfoRef field_sym =
@@ -1899,9 +1892,8 @@ AnalyzeResult Interpreter::analyze_FieldAccess(
         }
         return make_result(pc_ref, ResultDesc::make_type_only(enum_type));
 
-    } else if (
-        is_array_type(parent_type) && info.field_name == context()->known_global_strings.count
-    ) {
+    } else if (is_array_type(parent_type)
+               && info.field_name == context()->known_global_strings.count) {
         // 定长数组没有运行时字段；count 由数组类型直接给出
         Value v = make_value(easy_type(Type_isize));
         v.integer_val(parent_type->array_info.count);
@@ -3970,10 +3962,8 @@ AnalyzeResult Interpreter::analyze_IdentRef(
                 );
             }
         }
-    } else if (
-        sym->is_const_decl_and_func()
-        && result_context().has_result_val(sym->val_as_inst_key().inst_ref)
-    ) {
+    } else if (sym->is_const_decl_and_func()
+               && result_context().has_result_val(sym->val_as_inst_key().inst_ref)) {
         Value const_val =
             result_context().result_value_opt(sym->val_as_inst_key().inst_ref).value();
         return make_result(

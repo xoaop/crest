@@ -374,10 +374,8 @@ bool determine_type(
             } else {
                 result_type = default_certain_type_for_untyped_type(determined_type);
             }
-        } else if (
-            is_array_type(determined_type)
-            && is_untyped_type(determined_type->array_info.element_type)
-        ) {
+        } else if (is_array_type(determined_type)
+                   && is_untyped_type(determined_type->array_info.element_type)) {
             TypeRef elem_t = determined_type->array_info.element_type;
             if (has_val) {
                 Array<Value> elems = result_val.array_element_values();

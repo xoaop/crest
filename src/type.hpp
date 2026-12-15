@@ -215,8 +215,9 @@ u32 get_fixed_param_count(TypeRef func_type);
 
 GlobalStringIndex get_type_name(TypeRef type, bool is_pure_type_name = false);
 GlobalStringIndex get_type_kind_str(TypeKind kind);
-GlobalStringIndex
-get_or_make_type_str(TypeRef type, xpAllocator allocator, bool is_pure_type_name = false);
+GlobalStringIndex get_or_make_type_str(
+    TypeRef type, xpAllocator allocator, bool is_pure_type_name = false
+);
 
 const char *to_string(TypeKind kind);
 
@@ -317,8 +318,9 @@ TypeRef enum_type_impl(
 );
 
 TypeRef union_type_impl(Ast *decl_ast, std::optional<GlobalStringIndex> ident, ScopeRef scope);
-TypeRef
-union_field_type(TypeRef union_type, GlobalStringIndex field_name); // 按创建实例解析字段类型
+TypeRef union_field_type(
+    TypeRef union_type, GlobalStringIndex field_name
+); // 按创建实例解析字段类型
 bool type_contains_by_value(
     TypeRef outer, TypeRef inner
 ); // 判断 outer 是否按值包含 inner（指针处截断）

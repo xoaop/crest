@@ -181,12 +181,10 @@ struct CIRFunctionDeclInfo {
 
     // $T 泛型: 类型变量是函数自己的槽, 值由调用点按实参类型填, 每个实例一份
     bool has_generic_param_type;
-    Array<CIRInstructionRef> generic_param_type_var_insts; // 各类型变量的 VariableDecl
-    Array<isize> generic_param_type_var_param_indices;     // 各类型变量从第几个实参推导
-    [[= CIRFieldTag::ChildBlock]]
-    CIRBlockRef param_types_blk; // 形参类型块
-    [[= CIRFieldTag::ChildBlock]]
-    CIRBlockRef return_type_blk; // 返回类型块
+    Array<CIRInstructionRef> generic_param_type_var_insts;     // 各类型变量的 VariableDecl
+    Array<isize> generic_param_type_var_param_indices;         // 各类型变量从第几个实参推导
+    [[= CIRFieldTag::ChildBlock]] CIRBlockRef param_types_blk; // 形参类型块
+    [[= CIRFieldTag::ChildBlock]] CIRBlockRef return_type_blk; // 返回类型块
 
     CIR_REFS(
         &CIRFunctionDeclInfo::body_inst,
@@ -668,8 +666,9 @@ template <> struct CIRFormat<TokenType> {
 // 默认：payload 的每个非静态数据成员给一行 (名字, 值的文本)
 //
 template <typename T> struct CIRFields {
-    static std::vector<std::tuple<std::string, std::string>>
-    field_strings(const CIRInstruction&, const T& p) {
+    static std::vector<std::tuple<std::string, std::string>> field_strings(
+        const CIRInstruction&, const T& p
+    ) {
         std::vector<std::tuple<std::string, std::string>> out;
 
         template for (constexpr auto m : std::define_static_array(

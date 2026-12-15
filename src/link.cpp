@@ -181,8 +181,9 @@ static std::vector<int> version_key(const std::string& s) {
 }
 
 // 从 parent 里挑版本号最大的子目录，拼上 tail 后必须是已存在目录
-static std::string
-highest_version_dir(const std::string& parent, const std::filesystem::path& tail) {
+static std::string highest_version_dir(
+    const std::string& parent, const std::filesystem::path& tail
+) {
     namespace fs = std::filesystem;
 
     std::error_code ec;
@@ -450,8 +451,9 @@ static bool run_command(const char *what, const std::string& cmd) {
 #ifdef _WIN32
 
 // MSVC 目标：可执行文件与 DLL 都交给 lld-link
-static std::string
-msvc_link_command(const LinkRequest& req, const std::string& lld, const std::string& vs) {
+static std::string msvc_link_command(
+    const LinkRequest& req, const std::string& lld, const std::string& vs
+) {
     std::string cmd = shell_quote(lld);
 
     if (req.kind == LinkOutputKind::SharedLibrary) {

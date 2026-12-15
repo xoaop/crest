@@ -19,8 +19,9 @@
 #include "lcir.hpp"
 #include "llvm-c/Core.h"
 
-Array<xpString>
-gen_ir_all_packages(xpHashMap<PackageRef, lcir::Module>& modules, LLVMIRGenerateConfig config) {
+Array<xpString> gen_ir_all_packages(
+    xpHashMap<PackageRef, lcir::Module>& modules, LLVMIRGenerateConfig config
+) {
     Array<xpString> obj_paths = make_array<xpString>(permanent_allocator());
 
     // extern_C 用裸符号名：跨包同名必须在生成前对齐 ABI 签名（要等 init_llvm 之后才能算 plan）

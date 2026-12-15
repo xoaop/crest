@@ -131,19 +131,22 @@ void add_symbol_to_scope(Scope *scope, GlobalStringIndex symbol_ident, SymbolInf
 void add_symbol_to_scope(Scope *scope, SymbolInfo info);
 
 SymbolInfo *find_symbol_curr(Scope *scope, GlobalStringIndex symbol_ident);
-SymbolInfo *
-find_symbol_until(ScopeType top_scope_type, Scope *scope, GlobalStringIndex symbol_ident);
+SymbolInfo *find_symbol_until(
+    ScopeType top_scope_type, Scope *scope, GlobalStringIndex symbol_ident
+);
 SymbolInfo *find_symbol_until_global(Scope *scope, GlobalStringIndex symbol_ident);
-SymbolInfo *
-find_symbol_curr_spec_v(Scope *scope, GlobalStringIndex symbol_ident, TypeKind type_kind);
+SymbolInfo *find_symbol_curr_spec_v(
+    Scope *scope, GlobalStringIndex symbol_ident, TypeKind type_kind
+);
 SymbolInfo *find_symbol_until_spec_v(
     ScopeType top_scope_type, Scope *scope, GlobalStringIndex symbol_ident, TypeKind type_kind
 );
 
 SymbolInfoRef find_symbol_ref_until_global(ScopeRef scope, GlobalStringIndex symbol_ident);
 SymbolInfoRef find_symbol_ref_curr(ScopeRef scope, GlobalStringIndex symbol_ident);
-SymbolInfoRef
-find_symbol_ref_until(ScopeType top_scope_type, ScopeRef scope, GlobalStringIndex symbol_ident);
+SymbolInfoRef find_symbol_ref_until(
+    ScopeType top_scope_type, ScopeRef scope, GlobalStringIndex symbol_ident
+);
 
 ScopeRef try_enter_scope(Scope *parent, Ast *ast_for_child_scope);
 ScopeRef try_exit_scope(Scope *current);

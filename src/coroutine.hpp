@@ -161,8 +161,9 @@ public:
         }
 
         template <typename... Args>
-        static void
-        operator delete(void *frame, std::size_t, CoroutineManager&, Args&&...) noexcept {
+        static void operator delete(
+            void *frame, std::size_t, CoroutineManager&, Args&&...
+        ) noexcept {
             CoroutineManager::deallocate_frame(frame);
         }
     };

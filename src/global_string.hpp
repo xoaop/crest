@@ -43,8 +43,9 @@ struct KnownGlobalStrings {
     GlobalStringIndex empty;
 };
 
-KnownGlobalStrings
-make_known_global_strings(GlobalStringArray& global_strings, xpAllocator allocator);
+KnownGlobalStrings make_known_global_strings(
+    GlobalStringArray& global_strings, xpAllocator allocator
+);
 
 // 从 context 上的全局字符串表取文本
 const xpString get_global_string(GlobalStringIndex index);

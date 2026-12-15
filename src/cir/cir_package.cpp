@@ -68,8 +68,9 @@ CIRResultInstanceRef CIRPackage::root_instance() const {
     return r;
 }
 
-CIRResultInstanceRef
-CIRPackage::get_or_init_result_instance(FuncCallKey key, CIRResultInstanceRef parent) {
+CIRResultInstanceRef CIRPackage::get_or_init_result_instance(
+    FuncCallKey key, CIRResultInstanceRef parent
+) {
     CIRResultInstanceRef *existing = xp_hash_map_get(result_instance_map, key);
     if (existing != nullptr) {
         return *existing;
@@ -93,8 +94,9 @@ CIRInstResult& CIRPackage::result_of(CIRInstructionRef ref, CIRResultInstanceRef
     return root_instance()->result_of(ref);
 }
 
-const CIRInstResult *
-CIRPackage::find_result(CIRInstructionRef ref, CIRResultInstanceRef instance) const {
+const CIRInstResult *CIRPackage::find_result(
+    CIRInstructionRef ref, CIRResultInstanceRef instance
+) const {
     if (instance != CIRResultInstanceRef::INVALID_REF) {
         return instance->find_along_chain(ref);
     }

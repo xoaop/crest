@@ -12,8 +12,9 @@ bool check_extern_c_func(
     xpAllocator allocator, const Array<TypeRef>& param_types, TypeRef return_type, xpString& err_msg
 );
 
-std::optional<xpString>
-check_var_type(xpAllocator allocator, const Value& val, bool is_param = false);
+std::optional<xpString> check_var_type(
+    xpAllocator allocator, const Value& val, bool is_param = false
+);
 std::optional<xpString> check_const_type(xpAllocator allocator, TypeRef type);
 
 bool check_untyped_int_to_type(i128 value, TypeRef target_type);

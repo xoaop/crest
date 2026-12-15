@@ -12,8 +12,9 @@ SourceCode make_source_code(
     return source_code;
 }
 
-SourceCode
-make_source_code(GlobalStringIndex file_path, xpString code_string, xpAllocator allocator) {
+SourceCode make_source_code(
+    GlobalStringIndex file_path, xpString code_string, xpAllocator allocator
+) {
     SourceCode source_code =
         make_source_code(file_path, code_string, make_array<BytePos>(allocator));
 

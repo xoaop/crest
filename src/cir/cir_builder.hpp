@@ -52,8 +52,9 @@ struct ScopeGuard {
 struct CIRBuilder {
     static CIRInstructionRef build_inst_for_const_decl(CIRBuildContext& ctx, Ast *const_decl_ast);
     static CIRInstructionRef build_inst_for_const_decl(PackageRef pkg_ref, Ast *const_decl_ast);
-    static CIRInstructionRef
-    build_func_decl(CIRBuildContext& ctx, Ast *fd, std::optional<SymbolInfoRef> func_sym);
+    static CIRInstructionRef build_func_decl(
+        CIRBuildContext& ctx, Ast *fd, std::optional<SymbolInfoRef> func_sym
+    );
     static CIRInstructionRef build_inst_for_ast_block(
         CIRBuildContext& ctx,
         Ast *block_ast,
@@ -82,8 +83,9 @@ struct CIRBuilder {
     static CIRInstructionRef build_ptr_inst_for_expr(CIRBuildContext& ctx, Ast *expr);
 
     static CIRInstructionRef build_inst_for_var_decl(CIRBuildContext& ctx, Ast *var_decl_ast);
-    static CIRInstructionRef
-    build_inst_for_global_var_decl(CIRBuildContext& ctx, Ast *var_decl_ast);
+    static CIRInstructionRef build_inst_for_global_var_decl(
+        CIRBuildContext& ctx, Ast *var_decl_ast
+    );
     static void build_inst_for_return_stmt(CIRBuildContext& ctx, Ast *return_stmt_ast);
     static void build_inst_for_for_stmt(CIRBuildContext& ctx, Ast *stmt);
 
@@ -106,8 +108,9 @@ struct CIRBuilder {
     static CIRInstruction& Instruction(CIRBuildContext& ctx, CIRInstructionRef ref);
 
     template <CIROperator Op>
-    static CIRInstructionRef
-    Make_Instruction(CIRBuildContext& ctx, Ast *ast, const typename info_type<Op>::type& payload) {
+    static CIRInstructionRef Make_Instruction(
+        CIRBuildContext& ctx, Ast *ast, const typename info_type<Op>::type& payload
+    ) {
         auto ref = New_Instruction(ctx, Op, ast);
         Instruction(ctx, ref).info<Op>() = payload;
         return ref;

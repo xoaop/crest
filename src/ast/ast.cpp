@@ -171,8 +171,9 @@ xp_internal void print_line(
 }
 
 // 子节点用的前缀: 父节点是最后一个就留空, 否则续 │
-xp_internal std::string
-child_prefix(const std::string& prefix, bool is_last, bool is_first = false) {
+xp_internal std::string child_prefix(
+    const std::string& prefix, bool is_last, bool is_first = false
+) {
     return prefix + ((is_last && !is_first) ? "    " : "│   ");
 }
 
@@ -203,8 +204,9 @@ template <typename Member> consteval bool is_printable_field() {
     }
 }
 
-xp_internal void
-print_ast_node(Ast *node, const std::string& prefix, bool is_last, bool is_first = false);
+xp_internal void print_ast_node(
+    Ast *node, const std::string& prefix, bool is_last, bool is_first = false
+);
 
 // 按成员声明顺序打印, 子节点就地递归
 template <typename Payload>

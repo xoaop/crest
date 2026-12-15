@@ -16,8 +16,9 @@ struct SourceCode {
 SourceCode make_source_code(
     GlobalStringIndex file_path, xpString code_string, Array<BytePos> line_start_indices
 );
-SourceCode
-make_source_code(GlobalStringIndex file_path, xpString code_string, xpAllocator allocator);
+SourceCode make_source_code(
+    GlobalStringIndex file_path, xpString code_string, xpAllocator allocator
+);
 
 xpPair<BytePos, BytePos> cal_line_column_idx(Array<BytePos> line_start_indices, BytePos byte_pos);
 xpPair<BytePos, BytePos> cal_line_column_index_of_byte_pos(SourceCode src_code, BytePos byte_pos);

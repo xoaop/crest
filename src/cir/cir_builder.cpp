@@ -169,8 +169,9 @@ CIRInstructionRef CIRBuilder::build_inst_for_const_decl(PackageRef pkg_ref, Ast 
     return inst;
 }
 
-CIRInstructionRef
-CIRBuilder::build_func_decl(CIRBuildContext& ctx, Ast *fd, std::optional<SymbolInfoRef> func_sym) {
+CIRInstructionRef CIRBuilder::build_func_decl(
+    CIRBuildContext& ctx, Ast *fd, std::optional<SymbolInfoRef> func_sym
+) {
     ASSERT(fd->type == AstType_FunctionDeclValue);
 
     auto saved_curr_func = ctx.func;
@@ -265,8 +266,9 @@ CIRBuilder::build_func_decl(CIRBuildContext& ctx, Ast *fd, std::optional<SymbolI
         CIRBlockRef return_type_blk = Begin_Block(ctx, true, true);
 
         if (fd->FunctionDeclValue.return_type_ast != nullptr) {
-            func.return_type_inst =
-                build_block_ref_inst_for_expr(ctx, fd->FunctionDeclValue.return_type_ast, true, true);
+            func.return_type_inst = build_block_ref_inst_for_expr(
+                ctx, fd->FunctionDeclValue.return_type_ast, true, true
+            );
         } else {
             CIRBlockRef void_type_blk = Begin_Block(ctx, true, true);
 
@@ -502,8 +504,9 @@ CIRInstructionRef CIRBuilder::build_inst_for_stmt(CIRBuildContext& ctx, Ast *stm
 
 // 编译器内部变量：名字含 '$'，不在标识符字符集内，用户源码无法拼出；
 // 后缀编号保证内部变量之间不撞名。
-static CIRInstructionRef
-alloc_internal_var(CIRBuildContext& ctx, const char *role, Ast *init_expr, Ast *src_ast) {
+static CIRInstructionRef alloc_internal_var(
+    CIRBuildContext& ctx, const char *role, Ast *init_expr, Ast *src_ast
+) {
     xpString name_str = xp_make_string(xp_heap_allocator(), "$");
     defer(xp_string_free(name_str));
 
@@ -774,8 +777,9 @@ CIRInstructionRef CIRBuilder::build_inst_for_var_decl(CIRBuildContext& ctx, Ast 
     return vd;
 }
 
-CIRInstructionRef
-CIRBuilder::build_inst_for_global_var_decl(CIRBuildContext& ctx, Ast *var_decl_ast) {
+CIRInstructionRef CIRBuilder::build_inst_for_global_var_decl(
+    CIRBuildContext& ctx, Ast *var_decl_ast
+) {
     ASSERT(var_decl_ast->type == AstType_VariableDecl);
 
     auto& vd_ast = var_decl_ast->VariableDecl;

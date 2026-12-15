@@ -56,8 +56,9 @@ const CIRInstResult *CIRResultContext::result_ptr_of(CIRInstructionRef ref) cons
     return pkg_ref->find_result(ref, instance_ref);
 }
 
-const CIRInstResult *
-CIRResultContext::result_ptr_in_curr_instance_and_pkg(CIRInstructionRef ref) const {
+const CIRInstResult *CIRResultContext::result_ptr_in_curr_instance_and_pkg(
+    CIRInstructionRef ref
+) const {
     return pkg_ref->find_result_in_curr_instance_and_pkg(ref, instance_ref);
 }
 

@@ -65,8 +65,9 @@ public:
     bool is_built_in();
 };
 
-SymbolInfo
-make_symbol(GlobalStringIndex name, Value value, PackageRef package, AstFile *file, Ast *ast);
+SymbolInfo make_symbol(
+    GlobalStringIndex name, Value value, PackageRef package, AstFile *file, Ast *ast
+);
 SymbolInfo make_symbol(GlobalStringIndex name, PackageRef package, AstFile *file, Ast *ast);
 
 struct SymbolTable {

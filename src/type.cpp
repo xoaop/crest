@@ -797,8 +797,9 @@ GlobalStringIndex get_type_name(TypeRef type, bool is_pure_type_name) {
     return type->type_name;
 }
 
-GlobalStringIndex
-get_or_make_type_str(TypeRef type, xpAllocator allocator, bool is_pure_type_name) {
+GlobalStringIndex get_or_make_type_str(
+    TypeRef type, xpAllocator allocator, bool is_pure_type_name
+) {
     if (is_easy_type_kind(type->kind)) {
         return get_type_kind_str(type->kind);
     } else if (is_pointer_type(type)) {

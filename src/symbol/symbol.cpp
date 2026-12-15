@@ -98,8 +98,9 @@ bool SymbolInfo::is_built_in() {
     return ast->type == AstType_ConstDecl && ast->ConstDecl.is_builtin;
 }
 
-SymbolInfo
-make_symbol(GlobalStringIndex name, Value value, PackageRef package, AstFile *file, Ast *ast) {
+SymbolInfo make_symbol(
+    GlobalStringIndex name, Value value, PackageRef package, AstFile *file, Ast *ast
+) {
     SymbolInfo info{};
     info.name = name;
     info.val(value);

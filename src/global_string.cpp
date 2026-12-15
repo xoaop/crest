@@ -35,8 +35,9 @@ const xpString get_global_string(const GlobalStringArray& global_strings, Global
     return global_strings.strings[index];
 }
 
-KnownGlobalStrings
-make_known_global_strings(GlobalStringArray& global_strings, xpAllocator allocator) {
+KnownGlobalStrings make_known_global_strings(
+    GlobalStringArray& global_strings, xpAllocator allocator
+) {
     KnownGlobalStrings known;
 
     known.builtin = get_or_insert_global_string(global_strings, "builtin", allocator);
