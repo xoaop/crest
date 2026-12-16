@@ -733,9 +733,7 @@ Ast *parse_stmt(Parser *p) {
             {
                 Ast *import_ast = a;
                 a = ast_alloc(AstType_ConstDecl, import_ast->token);
-                a->ConstDecl.name = get_or_insert_global_string(get_last_component_of_path(
-                    get_global_string(import_ast->Import.path), ast_allocator()
-                ));
+                a->ConstDecl.name = GLOBAL_STRING_NONE;
                 a->ConstDecl.value_ast = import_ast;
                 a->src_loc = import_ast->src_loc;
             }

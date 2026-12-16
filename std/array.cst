@@ -1,4 +1,3 @@
-import "std/c"
 
 make_array :: $(T: type) -> ? {
     return (allocator: Allocator) -> Array(T) {

@@ -3,7 +3,7 @@
 
 // 两个包各自声明布局相同的 struct，再声明同一个 extern_C 函数。
 // C 的兼容性看布局不看类型身份，这种写法必须放行。
-import "foo"
+FOO :: import "foo"
 
 S2 :: struct { a: i32; }
 take :: (v: S2) -> i32 extern_C

@@ -1,4 +1,4 @@
-import "std/c"
+C :: import "std/c"
 
 
 
@@ -37,13 +37,13 @@ heap_allocator_proc :: (allocator_data: *void, type: AllocationType, ptr: *void,
     result : *void = null;
 
     if(type == AllocationType.Alloc) {
-        result = c.malloc(cast(u64)size);
+        result = C.malloc(cast(u64)size);
     } else if(type == AllocationType.Free) {
-        c.free(ptr);
+        C.free(ptr);
     } else if(type == AllocationType.FreeAll) {
         // no-op for heap allocator
     } else if(type == AllocationType.Realloc) {
-        result = c.realloc(ptr, cast(u64)size);
+        result = C.realloc(ptr, cast(u64)size);
     }
 
     return result;

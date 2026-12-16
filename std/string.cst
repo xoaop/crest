@@ -1,4 +1,3 @@
-import "std/c"
 
 String :: struct {
     data: string;

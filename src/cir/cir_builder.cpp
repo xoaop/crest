@@ -88,6 +88,11 @@ void CIRBuilder::build_cir_package(PackageRef pkg_ref) {
 void CIRBuilder::build_top_stmt(CIRBuildContext& ctx, Ast *ast) {
     switch (ast->type) {
         case AstType_ConstDecl: {
+            if (ast->ConstDecl.value_ast != nullptr
+                && ast->ConstDecl.value_ast->type == AstType_Import
+                && ast->ConstDecl.name == GLOBAL_STRING_NONE) {
+                break;
+            }
             build_inst_for_const_decl(ctx, ast);
         } break;
 

@@ -9,7 +9,6 @@
 // 保持一致的部分：2 的幂容量、负载因子 0.7 触发扩容（8 起，之后翻倍）、
 // 墓碑标记删除、探测时记录 first_tombstone / first_empty。
 
-import "std/c"
 
 // ── 槽位状态 ──
 HashMapSlotState :: enum u8 {

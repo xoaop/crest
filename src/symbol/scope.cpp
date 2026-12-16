@@ -25,6 +25,7 @@ Scope make_scope(ScopeRef parent, ScopeType type, xpAllocator allocator) {
     sc.scope_type = type;
     sc.parent = parent;
     sc.symbols = make_symbol_table(allocator);
+    sc.kid_scopes = make_array<ScopeRef>(allocator);
     sc.ast_to_scope = xp_hash_map_make<Ast *, ScopeRef>(allocator);
     sc.children = make_array<ScopeRef>(allocator);
     return sc;
@@ -92,6 +93,12 @@ SymbolInfo *find_symbol_until(
         if (info != NULL) {
             return info;
         }
+        for (auto&& injected : curr->kid_scopes) {
+            info = find_symbol_curr(&*injected, symbol_ident);
+            if (info != NULL) {
+                return info;
+            }
+        }
 
         if (curr->scope_type == top_scope_type) {
             break;
@@ -117,6 +124,12 @@ SymbolInfoRef find_symbol_ref_until(
         SymbolInfo *info = find_symbol(&s.symbols, symbol_ident);
         if (info != nullptr) {
             return SymbolInfoRef{.scope = curr, .name = symbol_ident};
+        }
+        for (auto&& injected : s.kid_scopes) {
+            info = find_symbol(&(*injected).symbols, symbol_ident);
+            if (info != nullptr) {
+                return SymbolInfoRef{.scope = injected, .name = symbol_ident};
+            }
         }
         if (s.scope_type == top_scope_type) {
             break;

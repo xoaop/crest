@@ -7,7 +7,7 @@ print :: (fmt: string, args: $T) -> void {
 
 println :: (fmt: string, args: $T) -> void {
     print(fmt, args);
-    c.printf("\n".data);
+    printf("\n".data);
     return;
 }
 
@@ -22,7 +22,7 @@ print_literal :: (fmt: string, start: isize, end: isize) -> void {
     if end <= start {
         return;
     }
-    c.printf("%.*s".data, cast(i32)(end - start), fmt.data + start);
+    printf("%.*s".data, cast(i32)(end - start), fmt.data + start);
     return;
 }
 
@@ -61,76 +61,76 @@ print_fields :: $(i: isize, n: isize, T: type) -> ? {
 printer :: $(T: type) -> ? {
     if T == i8 {
         return (v: T) -> void {
-            c.printf("%d".data, v);
+            printf("%d".data, v);
             return;
         };
     } else if T == i16 {
         return (v: T) -> void {
-            c.printf("%d".data, v);
+            printf("%d".data, v);
             return;
         };
     } else if T == i32 {
         return (v: T) -> void {
-            c.printf("%d".data, v);
+            printf("%d".data, v);
             return;
         };
     } else if T == i64 {
         return (v: T) -> void {
-            c.printf("%lld".data, v);
+            printf("%lld".data, v);
             return;
         };
     } else if T == isize {
         return (v: T) -> void {
-            c.printf("%lld".data, cast(i64)v);
+            printf("%lld".data, cast(i64)v);
             return;
         };
     } else if T == u8 {
         return (v: T) -> void {
-            c.printf("%u".data, v);
+            printf("%u".data, v);
             return;
         };
     } else if T == u16 {
         return (v: T) -> void {
-            c.printf("%u".data, v);
+            printf("%u".data, v);
             return;
         };
     } else if T == u32 {
         return (v: T) -> void {
-            c.printf("%u".data, v);
+            printf("%u".data, v);
             return;
         };
     } else if T == u64 {
         return (v: T) -> void {
-            c.printf("%llu".data, v);
+            printf("%llu".data, v);
             return;
         };
     } else if T == usize {
         return (v: T) -> void {
-            c.printf("%llu".data, cast(u64)v);
+            printf("%llu".data, cast(u64)v);
             return;
         };
     } else if T == f32 {
         return (v: T) -> void {
-            c.printf("%f".data, v);
+            printf("%f".data, v);
             return;
         };
     } else if T == f64 {
         return (v: T) -> void {
-            c.printf("%f".data, v);
+            printf("%f".data, v);
             return;
         };
     } else if T == bool {
         return (v: T) -> void {
             if v {
-                c.printf("true".data);
+                printf("true".data);
             } else {
-                c.printf("false".data);
+                printf("false".data);
             }
             return;
         };
     } else if T == string {
         return (v: T) -> void {
-            c.printf("%.*s".data, cast(i32)v.count, v.data);
+            printf("%.*s".data, cast(i32)v.count, v.data);
             return;
         };
     } else {

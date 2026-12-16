@@ -5,7 +5,7 @@ mem_copy :: (dest: []u8, src: []u8) -> void {
     if dest.count < n {
         n = dest.count;
     }
-    c.memcpy(cast(*void) dest.data, cast(*void) src.data, cast(u64) n);
+    memcpy(cast(*void) dest.data, cast(*void) src.data, cast(u64) n);
     return;
 }
 
@@ -14,11 +14,11 @@ mem_move :: (dest: []u8, src: []u8) -> void {
     if dest.count < n {
         n = dest.count;
     }
-    c.memmove(cast(*void) dest.data, cast(*void) src.data, cast(u64) n);
+    memmove(cast(*void) dest.data, cast(*void) src.data, cast(u64) n);
     return;
 }
 
 mem_set :: (dest: []u8, byte: u8) -> void {
-    c.memset(cast(*void) dest.data, cast(i32) byte, cast(u64) dest.count);
+    memset(cast(*void) dest.data, cast(i32) byte, cast(u64) dest.count);
     return;
 }

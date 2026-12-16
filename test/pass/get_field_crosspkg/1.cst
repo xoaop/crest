@@ -11,9 +11,9 @@ main :: () -> i32 {
     p.x = 3
     p.y = 4
 
-    if foo.count_of(p) != 2 { return 1; }
-    if foo.first_of(p) != 3 { return 2; }
-    if foo.second_of(p) != 4 { return 3; }
+    if count_of(p) != 2 { return 1; }
+    if first_of(p) != 3 { return 2; }
+    if second_of(p) != 4 { return 3; }
 
     return 0;
 }

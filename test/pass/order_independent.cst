@@ -11,7 +11,7 @@ foo :: $(n: i32) -> i32 {
 main :: () -> i32 {
     x := foo(5);   // comptime 调用 → 实例 → 按需分析 X
     y := X;        // main 再读 X
-    c.printf("x=%d y=%d\n".data, x, y);
+    printf("x=%d y=%d\n".data, x, y);
     if x != 105 { return 1; }
     if y != 100 { return 2; }
     return 0;

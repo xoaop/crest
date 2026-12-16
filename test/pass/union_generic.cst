@@ -67,6 +67,6 @@ main :: () -> i32 {
     mf.c = 5.0;
     if mf.c != 5.0 { return 9; }
 
-    c.printf("u_i32.a=%d u_f32.b=%f\n".data, u_i32.a, u_f32.b);
+    printf("u_i32.a=%d u_f32.b=%f\n".data, u_i32.a, u_f32.b);
     return 0;
 }

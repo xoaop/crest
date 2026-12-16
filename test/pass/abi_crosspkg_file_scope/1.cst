@@ -7,5 +7,5 @@ import "a"
 import "b"
 
 main :: () -> i32 {
-    return a.pub_a() + b.pub_b() - 3;
+    return pub_a() + pub_b() - 3;
 }

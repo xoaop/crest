@@ -9,7 +9,7 @@ func_in_main :: () -> i32 {
 }
 
 func_in_main_2 :: () -> i32 {
-    return foo.func_in_foo();
+    return func_in_foo();
 }
 
 
@@ -24,13 +24,13 @@ main :: () -> i32 {
     if func_in_main() != 114 { return 1; }
 
     // 2. Call imported function (cross-package)
-    if foo.func_in_foo() != 514 { return 2; }
+    if func_in_foo() != 514 { return 2; }
 
     // 3. Call function that chains to imported function
     if func_in_main_2() != 514 { return 3; }
 
     // 4. Cross-package struct init + field access
-    foo_struct : foo.struct_in_foo = foo.struct_in_foo.{10, 3.14};
+    foo_struct : struct_in_foo = struct_in_foo.{10, 3.14};
     if foo_struct.a != 10 { return 4; }
     foo_struct.a = foo_struct.a + func_in_main();
     if foo_struct.a != 124 { return 5; }
@@ -45,7 +45,7 @@ main :: () -> i32 {
     if (^(ptr_test_struct + 1 - 1)).a != 1 { return 8; }
 
     // 7. Cross-package call + pointer deref combined
-    a := foo.func_in_foo() + (^(ptr_test_struct + 1 - 1)).a;
+    a := func_in_foo() + (^(ptr_test_struct + 1 - 1)).a;
     if a != 515 { return 9; }
 
     // 8. Call cross-file function (defined in 3.cst same package)

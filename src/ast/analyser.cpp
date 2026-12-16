@@ -98,10 +98,43 @@ void collect_top_level_symbols_in_file(AstFile *ast_file, PackageRef curr_pkg) {
     }
 }
 
+static void inject_import_symbols(Ast *import_ast, Analyser analyser) {
+    CIRBuildContext ctx = CIRBuildContext::init(analyser.pkg->stage_allocator);
+    defer(CIRBuildContext::free(ctx));
+
+    ctx.pkg_ref = analyser.pkg;
+    ctx.pkg = get_cir_package(analyser.pkg);
+    ctx.scope = analyser.current_scope;
+
+    CIRBlockRef blk = CIRBuilder::build_block_inst_for_expr(ctx, import_ast, true, true);
+
+    Interpreter interp(ctx.allocator, analyser.pkg, EvalInstance::make(ctx.pkg, 0, ctx.allocator));
+    CIRInstructionRef blk_ref(blk, ctx.pkg);
+    interp.analyze_block(blk);
+
+    if (!interp.result_context().has_result_val(blk_ref)) {
+        return;
+    }
+    Value pkg_val = interp.result_context().result_value_opt(blk_ref).value();
+    if (!is_package_type(pkg_val.type)) {
+        return;
+    }
+
+    PackageRef target_pkg = pkg_val.package_val();
+    ScopeRef target_scope = target_pkg->package_scope;
+    analyser.current_scope->kid_scopes.push_back(target_scope);
+}
+
 void collect_const_decl_symbol(Ast *const_decl_ast, Analyser analyser, bool under_file_scope) {
     ASSERT(const_decl_ast->type == AstType_ConstDecl);
 
     Ast *value_ast = const_decl_ast->ConstDecl.value_ast;
+
+    if (value_ast != nullptr && value_ast->type == AstType_Import
+        && const_decl_ast->ConstDecl.name == GLOBAL_STRING_NONE) {
+        inject_import_symbols(value_ast, analyser);
+        return;
+    }
 
     // #builtin 无值；import 和 #under_is_file_scope 之下的声明落文件作用域，其余（含
     // builtin）落包作用域

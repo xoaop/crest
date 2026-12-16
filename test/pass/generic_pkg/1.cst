@@ -3,9 +3,9 @@ import "foo"
 
 
 main :: () -> i32 {
-    foo.b();
-    foo.c()();
-    foo.d()()()()();
+    b();
+    c()();
+    d()()()()();
 
-    return foo.generate_func(i32)();
+    return generate_func(i32)();
 }

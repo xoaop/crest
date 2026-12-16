@@ -3,7 +3,7 @@
 
 import "foo"
 
-#if foo.FLAG {
+#if FLAG {
     x :: 1
 } else {
     x :: 2

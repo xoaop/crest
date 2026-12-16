@@ -17,6 +17,6 @@ main :: () -> i32 {
     // 十进制
     d1 := 12345;   if d1 != 12345 { return 8; }
 
-    c.printf("h2=0x%x d=%d\n".data, h2, b2);
+    printf("h2=0x%x d=%d\n".data, h2, b2);
     return 0;
 }

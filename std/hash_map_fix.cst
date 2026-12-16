@@ -127,4 +127,4 @@ hash_map_fix_remove :: $(K: type, V: type, Capacity: isize) -> ? {
 #under_is_file_scope
 
 
-import "std/c"
+c :: import "std/c"

@@ -5,5 +5,5 @@
 import "foo"
 
 main :: () -> i32 {
-    return foo.pub_a() + foo.pub_b() - 3;
+    return pub_a() + pub_b() - 3;
 }
