@@ -615,7 +615,7 @@ static AnalyzeResult make_result(std::initializer_list<ResultWrite> writes) {
 AnalyzeResult Interpreter::analyze_ConstantValue(
     const CIRConstantValueInfo& info, CIRInstructionRef pc_ref, const AnalyzeParams& params
 ) {
-    Value val = inst(pc_ref).info<CIROperator::ConstantValue>().value;
+    Value val = info.value;
     return make_result(pc_ref, ResultDesc::make_value(val.type, val));
 }
 
@@ -626,7 +626,7 @@ AnalyzeResult Interpreter::analyze_StringLiteral(
     // 从 IdentVal 依赖获取 string 类型（由 std/builtin/string.cst 注册并解析）
     const auto string_val =
         result_context()
-            .result_value_opt(inst(pc_ref).info<CIROperator::StringLiteral>().string_type_inst)
+            .result_value_opt(info.string_type_inst)
             .value_or(make_value());
     if (!string_val) {
         return {};
@@ -673,8 +673,7 @@ AnalyzeResult Interpreter::analyze_StringLiteral(
 AnalyzeResult Interpreter::analyze_PointerType(
     const CIRPointerTypeInfo& info, CIRInstructionRef pc_ref, const AnalyzeParams& params
 ) {
-    CIRInstructionRef pointed_inst =
-        inst(pc_ref).info<CIROperator::PointerType>().pointed_type_inst;
+    CIRInstructionRef pointed_inst = info.pointed_type_inst;
 
     TypeRef pointed_type = result_context().result_type_opt(pointed_inst).value_or(INVALID_TYPE);
     if (!pointed_type) {
@@ -708,7 +707,7 @@ AnalyzeResult Interpreter::analyze_PointerType(
 AnalyzeResult Interpreter::analyze_LoadLValToRVal(
     const CIRLoadLValToRValInfo& info, CIRInstructionRef pc_ref, const AnalyzeParams& params
 ) {
-    CIRInstructionRef ptr_inst = inst(pc_ref).info<CIROperator::LoadLValToRVal>().ptr_inst;
+    CIRInstructionRef ptr_inst = info.ptr_inst;
 
     if (result_context().is_lvalue(ptr_inst)) {
         TypeRef loaded_type = result_context().result_type_opt(ptr_inst).value_or(INVALID_TYPE);
@@ -735,7 +734,7 @@ AnalyzeResult Interpreter::analyze_LoadLValToRVal(
 AnalyzeResult Interpreter::analyze_Deref(
     const CIRDerefInfo& info, CIRInstructionRef pc_ref, const AnalyzeParams& params
 ) {
-    CIRInstructionRef ptr_inst = inst(pc_ref).info<CIROperator::Deref>().operand_inst;
+    CIRInstructionRef ptr_inst = info.operand_inst;
 
     const auto ptr_type = result_context().result_type_opt(ptr_inst).value_or(INVALID_TYPE);
     if (!ptr_type) {
@@ -777,10 +776,8 @@ AnalyzeResult Interpreter::analyze_Unary(
         return {};
     }
 
-    auto& unary_info = inst(pc_ref).info<CIROperator::Unary>();
-
-    auto op = unary_info.op;
-    auto operand_inst = unary_info.operand_inst;
+    auto op = info.op;
+    auto operand_inst = info.operand_inst;
 
     const auto operand_type = result_context().result_type_opt(operand_inst).value_or(INVALID_TYPE);
     if (!operand_type) {
@@ -856,10 +853,8 @@ AnalyzeResult Interpreter::analyze_Cast(
         return {};
     }
 
-    auto& cast_info = inst(pc_ref).info<CIROperator::Cast>();
-
-    auto expr_inst = cast_info.expr_inst;
-    auto target_type_inst = cast_info.target_type_inst;
+    auto expr_inst = info.expr_inst;
+    auto target_type_inst = info.target_type_inst;
 
     if (!result_context().has_result_val(target_type_inst)) {
         return {};
@@ -1053,7 +1048,7 @@ AnalyzeResult Interpreter::analyze_TypeOfInstResult(
         return {};
     }
 
-    auto target_inst = inst(pc_ref).info<CIROperator::TypeOfInstResult>().target_inst;
+    auto target_inst = info.target_inst;
 
     // 目标是 $T 模板的未解析函数值：签名待实例化，类型未知，依赖未就绪 → 等
     if (result_context().has_result_val(target_inst)
@@ -1693,7 +1688,7 @@ AnalyzeResult Interpreter::analyze_Index(
 AnalyzeResult Interpreter::analyze_StructField(
     const CIRStructFieldInfo& info, CIRInstructionRef pc_ref, const AnalyzeParams& params
 ) {
-    auto type_block_inst = inst(pc_ref).info<CIROperator::StructField>().type_block_inst;
+    auto type_block_inst = info.type_block_inst;
 
     if (result_context().has_result_type(type_block_inst)) {
         ResultDesc r;
@@ -2182,10 +2177,9 @@ AnalyzeResult Interpreter::analyze_Binary(
         return {};
     }
 
-    auto& binary_info = inst(pc_ref).info<CIROperator::Binary>();
-    auto op = binary_info.op;
-    auto left_inst = binary_info.left_inst;
-    auto right_inst = binary_info.right_inst;
+    auto op = info.op;
+    auto left_inst = info.left_inst;
+    auto right_inst = info.right_inst;
 
     TypeRef left_type = result_context().result_type_opt(left_inst).value_or(nullptr);
     TypeRef right_type = result_context().result_type_opt(right_inst).value_or(nullptr);
@@ -2523,9 +2517,8 @@ AnalyzeResult Interpreter::analyze_TypeAscribe(
 AnalyzeResult Interpreter::analyze_Store(
     const CIRStoreInfo& info, CIRInstructionRef pc_ref, const AnalyzeParams& params
 ) {
-    auto& store_info = inst(pc_ref).info<CIROperator::Store>();
-    CIRInstructionRef var_inst = store_info.var_inst;
-    CIRInstructionRef value_inst = store_info.value_inst;
+    CIRInstructionRef var_inst = info.var_inst;
+    CIRInstructionRef value_inst = info.value_inst;
 
     const auto var_type = result_context().result_type_opt(var_inst).value_or(INVALID_TYPE);
     if (!var_type) {
@@ -2546,7 +2539,7 @@ AnalyzeResult Interpreter::analyze_Store(
 
     if (target_type == undefined_type()) {
         const auto inferred =
-            result_context().result_type_opt(store_info.value_inst).value_or(INVALID_TYPE);
+            result_context().result_type_opt(value_inst).value_or(INVALID_TYPE);
         if (!inferred) {
             return {};
         }
@@ -2559,7 +2552,7 @@ AnalyzeResult Interpreter::analyze_Store(
         return make_result(var_inst, ResultDesc::make_type_only(inferred));
     } else {
         const auto value_type =
-            result_context().result_type_opt(store_info.value_inst).value_or(INVALID_TYPE);
+            result_context().result_type_opt(value_inst).value_or(INVALID_TYPE);
         if (!value_type) {
             return {};
         }
@@ -2569,7 +2562,7 @@ AnalyzeResult Interpreter::analyze_Store(
             );
         }
         std::optional<TypeRef> implicit_type =
-            result_context().result_of(store_info.value_inst).implicit_type;
+            result_context().result_of(value_inst).implicit_type;
         if (value_type != target_type
             && ((!implicit_type.has_value()) || implicit_type.value() != target_type)) {
             return make_result(
@@ -2586,8 +2579,8 @@ AnalyzeResult Interpreter::analyze_Store(
 
     if (curr_eval_mode() == EvalMode::FullEval && has_instance()) {
         // 泛型运行时调用：comptime 结果是 type value 或无值，实际运行时值由 LLVM 单态化提供
-        if (result_context().has_result_val(store_info.value_inst)) {
-            Value val = result_context().result_value_opt(store_info.value_inst).value();
+        if (result_context().has_result_val(value_inst)) {
+            Value val = result_context().result_value_opt(value_inst).value();
             if (val.type == type_type() && target_type != type_type()) {
                 return {}; // 跳过 comptime Store，由 LLVM 生成
             }
@@ -2759,8 +2752,7 @@ AnalyzeResult Interpreter::analyze_ConstDecl(
 AnalyzeResult Interpreter::analyze_VariableDecl(
     const CIRVariableDeclInfo& info, CIRInstructionRef pc_ref, const AnalyzeParams& params
 ) {
-    auto& vd = inst(pc_ref).info<CIROperator::VariableDecl>();
-    SymbolInfo& sym = *vd.symbol;
+    SymbolInfo& sym = *info.symbol;
 
     // 副作用：符号绑定到本指令结果 + Solved（类型由 TypeAscribe 后续补全）
     sym.val(CIRInstResultRef::init(pc_ref));
@@ -3147,7 +3139,7 @@ AnalyzeResult Interpreter::analyze_GetOrInitStruct(
 AnalyzeResult Interpreter::analyze_BlockRef(
     const CIRBlockRefInfo& info, CIRInstructionRef pc_ref, const AnalyzeParams& params
 ) {
-    CIRBlockRef blk = inst(pc_ref).info<CIROperator::BlockRef>().block_ref;
+    CIRBlockRef blk = info.block_ref;
     // BlockRef 的结果 = 它指向的块自己的结果（块内 Break 打裸块句柄 {blk,-1}）；回填给消费方
     auto blk_key = CIRInstructionRef(blk, pkg);
 
@@ -3182,12 +3174,9 @@ AnalyzeResult Interpreter::analyze_BlockRef(
 AnalyzeResult Interpreter::analyze_CondBr(
     const CIRCondBrInfo& info, CIRInstructionRef pc_ref, const AnalyzeParams& params
 ) {
-    ASSERT(inst(pc_ref).op == CIROperator::CondBr);
-
-    auto& if_info = inst(pc_ref).info<CIROperator::CondBr>();
-    auto cond_inst = if_info.condition_inst;
-    CIRBlockRef true_blk = if_info.true_block;
-    CIRBlockRef false_blk = if_info.false_block;
+    auto cond_inst = info.condition_inst;
+    CIRBlockRef true_blk = info.true_block;
+    CIRBlockRef false_blk = info.false_block;
 
     ASSERT(cond_inst != INVALID_INST);
 
@@ -3229,7 +3218,7 @@ AnalyzeResult Interpreter::analyze_CondBr(
         // 死分支（右操作数）整体跳过：常量错误不报，也不产出任何结果
         // （codegen 端同样跳过该分支，见 CondBr 生成逻辑）。
         // cond 未知（左操作数为运行时值）时两分支都分析，照常求值定型。
-        if (if_info.is_short_circuit && result_context().has_result_val(cond_inst)) {
+        if (info.is_short_circuit && result_context().has_result_val(cond_inst)) {
             CIRBlockRef live_blk = result_context().result_value_opt(cond_inst).value().bool_val()
                                        ? true_blk
                                        : false_blk;
@@ -3349,7 +3338,7 @@ AnalyzeResult Interpreter::analyze_IfExpr(
 AnalyzeResult Interpreter::analyze_FunctionDecl(
     const CIRFunctionDeclInfo& info, CIRInstructionRef pc_ref, const AnalyzeParams& params
 ) {
-    auto& func = inst(pc_ref).info<CIROperator::FunctionDecl>();
+    const auto& func = info;
 
     // extern "C" 符号名不做 mangle：泛型多实例会生成同名符号，直接拒绝
     if (func.is_extern_c && func.has_generic_param_type) {
@@ -3646,7 +3635,7 @@ AnalyzeResult Interpreter::analyze_InstantiateFunc(
 AnalyzeResult Interpreter::analyze_Call(
     const CIRCallInfo& info, CIRInstructionRef pc_ref, const AnalyzeParams& params
 ) {
-    auto& call_info = inst(pc_ref).info<CIROperator::Call>();
+    const auto& call_info = info;
     CIRInstructionRef called_inst = call_info.called_thing;
 
     TypeRef called_type = result_context().result_type_opt(called_inst).value_or(INVALID_TYPE);
@@ -3880,7 +3869,7 @@ AnalyzeResult Interpreter::analyze_IdentRef(
             inst_error(
                 pc_ref,
                 "未定义标识符 '{}'",
-                get_global_string(inst(pc_ref).info<CIROperator::IdentRef>().ident)
+                get_global_string(info.ident)
             )
         );
     }
@@ -3993,7 +3982,7 @@ AnalyzeResult Interpreter::analyze_IdentVal(
             inst_error(
                 pc_ref,
                 "未定义标识符 '{}'",
-                get_global_string(inst(pc_ref).info<CIROperator::IdentVal>().ident)
+                get_global_string(info.ident)
             )
         );
     }
