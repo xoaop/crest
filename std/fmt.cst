@@ -1,12 +1,12 @@
 import "std/c"
 
-print :: (v: $T) -> void {
-    print_value(v);
+print :: (fmt: string, args: $T) -> void {
+    print_fields(0, field_count(T), T)(fmt, 0, args);
     return;
 }
 
-println :: (v: $T) -> void {
-    print_value(v);
+println :: (fmt: string, args: $T) -> void {
+    print(fmt, args);
     c.printf("\n".data);
     return;
 }
@@ -18,17 +18,42 @@ print_value :: (v: $T) -> void {
     return;
 }
 
+print_literal :: (fmt: string, start: isize, end: isize) -> void {
+    if end <= start {
+        return;
+    }
+    c.printf("%.*s".data, cast(i32)(end - start), fmt.data + start);
+    return;
+}
+
+find_placeholder :: (fmt: string, pos: isize) -> isize {
+    for i: isize in pos..fmt.count - 1 {
+        if fmt[i] == 123 {
+            if fmt[i + 1] == 125 {
+                return i;
+            }
+        }
+    }
+    return -1;
+}
 
 print_fields :: $(i: isize, n: isize, T: type) -> ? {
     if i >= n {
-        return (v: T) -> void {
+        return (fmt: string, pos: isize, args: T) -> void {
+            print_literal(fmt, pos, fmt.count);
             return;
         };
     }
 
-    return (v: T) -> void {
-        print_value(get_field(v, i));
-        print_fields(i + 1, n, T)(v);
+    return (fmt: string, pos: isize, args: T) -> void {
+        next := find_placeholder(fmt, pos);
+        if next < 0 {
+            print_literal(fmt, pos, fmt.count);
+            return;
+        }
+        print_literal(fmt, pos, next);
+        print_value(get_field(args, i));
+        print_fields(i + 1, n, T)(fmt, next + 2, args);
         return;
     };
 }
@@ -110,8 +135,22 @@ printer :: $(T: type) -> ? {
         };
     } else {
         return (v: T) -> void {
-            print_fields(0, field_count(T), T)(v);
+            print_all_fields(0, field_count(T), T)(v);
             return;
         };
+    };
+}
+
+print_all_fields :: $(i: isize, n: isize, T: type) -> ? {
+    if i >= n {
+        return (v: T) -> void {
+            return;
+        };
+    }
+
+    return (v: T) -> void {
+        print_value(get_field(v, i));
+        print_all_fields(i + 1, n, T)(v);
+        return;
     };
 }
