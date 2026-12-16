@@ -211,7 +211,7 @@ bool Interpreter::analyze_instruction(
     }
 }
 
-bool Interpreter::analyze_instruction_at(CIRInstructionRef at_ref, std::optional<EvalMode> mode) {
+void Interpreter::analyze_instruction_at(CIRInstructionRef at_ref, std::optional<EvalMode> mode) {
     BlockFrame frame = {
         .blk = at_ref.block_ref,
         .pc = at_ref,
@@ -223,7 +223,6 @@ bool Interpreter::analyze_instruction_at(CIRInstructionRef at_ref, std::optional
     const isize depth = frames.count;
     frames.push_back(frame);
     run_until(depth);
-    return true;
 }
 
 void Interpreter::analyze_block(CIRBlockRef blk, std::optional<EvalMode> force_eval_mode) {
@@ -328,7 +327,7 @@ std::optional<FuncCallKey> Interpreter::curr_cache_key() const {
     return std::nullopt;
 }
 
-CIRResultContext Interpreter::result_context() const {
+const CIRResultContext& Interpreter::result_context() const {
     if (frames.count > 0 && frames.back().ctx_override.has_value()) {
         return frames.back().ctx_override.value();
     }

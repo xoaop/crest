@@ -179,7 +179,7 @@ struct Interpreter {
     bool analyze_instruction(
         std::optional<CIROperator> expected_op = std::nullopt, AnalyzeParams params = {}
     );
-    bool analyze_instruction_at(
+    void analyze_instruction_at(
         CIRInstructionRef at_ref, std::optional<EvalMode> mode = std::nullopt
     ); // 压单指令帧并当场跑完
 
@@ -206,7 +206,7 @@ struct Interpreter {
 
     std::optional<FuncCallKey> curr_cache_key() const;
 
-    CIRResultContext result_context() const;
+    const CIRResultContext& result_context() const;
 
     EvalInstance *curr_instance(); // 当前调用帧；在根（没进调用）时 nullptr
 
