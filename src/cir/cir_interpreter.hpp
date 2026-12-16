@@ -63,6 +63,10 @@ struct ResultDesc {
             || src.state == CIRResultState::Error
         );
 
+        if (src.state == CIRResultState::Error) {
+            return ResultDesc::make_error();
+        }
+
         ResultDesc r;
         r.state = src.state;
         r.value_kind = src.value_kind;
