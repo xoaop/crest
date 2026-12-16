@@ -45,7 +45,7 @@ string_reserve :: (s: *String, needed: isize) -> void {
 string_append :: (s: *String, text: string) -> void {
     string_reserve(s, s.data.count + text.count);
 
-    mem_move(s.data.data + s.data.count, text.data, text.count);
+    mem_move([]u8.{ s.data.data + s.data.count, text.count }, text);
     s.data.count = s.data.count + text.count;
     return;
 }
@@ -155,7 +155,7 @@ string_substr :: (s: string, start: isize, end: isize) -> string {
 
 string_to_c_string :: (allocator: Allocator, s: string) -> *u8 {
     buf := cast(*u8) alloc(&allocator, s.count + 1);
-    mem_copy(buf, s.data, s.count);
+    mem_copy([]u8.{ buf, s.count }, s);
 
     p := buf + s.count;
     ^p = 0;

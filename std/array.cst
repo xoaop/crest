@@ -49,7 +49,11 @@ array_insert :: $(T: type) -> ? {
         }
 
         shift_count := arr.data.count - index;
-        mem_move(&arr.data[index + 1], &arr.data[index], shift_count * cast(isize)sizeof(T));
+        shift_bytes := shift_count * cast(isize)sizeof(T);
+        mem_move(
+            []u8.{ cast(*u8) &arr.data[index + 1], shift_bytes },
+            []u8.{ cast(*u8) &arr.data[index], shift_bytes }
+        );
 
         arr.data[index] = value;
         arr.data.count = arr.data.count + 1;
@@ -64,7 +68,11 @@ array_remove :: $(T: type) -> ? {
         assert(index >= 0 && index < arr.data.count);
 
         shift_count := arr.data.count - index - 1;
-        mem_move(&arr.data[index], &arr.data[index + 1], shift_count * cast(isize)sizeof(T));
+        shift_bytes := shift_count * cast(isize)sizeof(T);
+        mem_move(
+            []u8.{ cast(*u8) &arr.data[index], shift_bytes },
+            []u8.{ cast(*u8) &arr.data[index + 1], shift_bytes }
+        );
 
         arr.data.count = arr.data.count - 1;
 

@@ -1,16 +1,24 @@
 import "std/c"
 
-mem_copy :: (dest: *void, src: *void, size: isize) -> void {
-    c.memcpy(dest, src, cast(u64) size);
+mem_copy :: (dest: []u8, src: []u8) -> void {
+    n := src.count;
+    if dest.count < n {
+        n = dest.count;
+    }
+    c.memcpy(cast(*void) dest.data, cast(*void) src.data, cast(u64) n);
     return;
 }
 
-mem_move :: (dest: *void, src: *void, size: isize) -> void {
-    c.memmove(dest, src, cast(u64) size);
+mem_move :: (dest: []u8, src: []u8) -> void {
+    n := src.count;
+    if dest.count < n {
+        n = dest.count;
+    }
+    c.memmove(cast(*void) dest.data, cast(*void) src.data, cast(u64) n);
     return;
 }
 
-mem_set :: (dest: *void, byte: u8, size: isize) -> void {
-    c.memset(dest, cast(i32) byte, cast(u64) size);
+mem_set :: (dest: []u8, byte: u8) -> void {
+    c.memset(cast(*void) dest.data, cast(i32) byte, cast(u64) dest.count);
     return;
 }

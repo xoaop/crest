@@ -89,7 +89,7 @@ hash_map_extend :: $(K: type, V: type) -> ? {
         new_entries.data = cast(*Entry) raw;
         new_entries.count = new_capacity;
 
-        mem_set(raw, 0, new_capacity * cast(isize)sizeof(Entry));
+        mem_set([]u8.{ cast(*u8) raw, new_capacity * cast(isize)sizeof(Entry) }, 0);
 
         if map.entries.data != null {
             mask: u64 = cast(u64)(new_capacity - 1);
