@@ -57,7 +57,7 @@ static void crest_helper() {
     println_out(
         "  -crt <k>       CRT kind: static (default) | dynamic | static-debug | dynamic-debug (MSVC only)"
     );
-    println_out("  -linker <arg>  Pass an argument through to the linker, verbatim (repeatable)");
+    println_out("  -linker <args> Pass arguments through to the linker, verbatim (repeatable)");
 }
 
 static void crest_targets() {
