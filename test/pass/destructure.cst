@@ -1,0 +1,72 @@
+// @pass
+// @run
+
+make_pair :: () -> struct { i32, i32 } {
+    return .{ 3, 4 };
+}
+
+bump :: (p: *i32) -> struct { i32, i32 } {
+    ^p = ^p + 1;
+    return .{ ^p, ^p * 2 };
+}
+
+add_one_pair :: (p: *i32) -> struct { i32, i32 } {
+    return .{ ^p + 1, 7 };
+}
+
+id :: (v: $T) -> T {
+    return v;
+}
+
+main :: () -> i32 {
+    a, b := .{ 1, 2 };
+    if a != 1 { return 1; }
+    if b != 2 { return 2; }
+
+    x, y := make_pair();
+    if x != 3 { return 3; }
+    if y != 4 { return 4; }
+
+    named := .{ p = 5, q = 6 };
+    u, v := named;
+    if u != 5 { return 5; }
+    if v != 6 { return 6; }
+
+    hi, hj := .{ 7, 8i64 };
+    if hi != 7 { return 7; }
+    if hj != cast(i64)8 { return 8; }
+
+    outer, tail := .{ .{ 10, 20 }, 30 };
+    oa, ob := outer;
+    if oa != 10 { return 9; }
+    if ob != 20 { return 10; }
+    if tail != 30 { return 11; }
+
+    cnt := 0;
+    c1, c2 := bump(&cnt);
+    if cnt != 1 { return 12; }
+    if c1 != 1 { return 13; }
+    if c2 != 2 { return 14; }
+
+    shadow := 100;
+    {
+        shadow, other := add_one_pair(&shadow);
+        if shadow != 101 { return 15; }
+        if other != 7 { return 16; }
+    }
+    if shadow != 100 { return 17; }
+
+    a = 42;
+    pa := &a;
+    if ^pa != 42 { return 18; }
+    if id(a) != 42 { return 19; }
+
+    sum := 0;
+    for i in 0..3 {
+        l, r := .{ i, i + 1 };
+        sum = sum + l + r;
+    }
+    if sum != 9 { return 20; }
+
+    return 0;
+}

@@ -74,7 +74,7 @@ struct Ast;
     AST_INFO(DeferStmt, "defer statement", struct { Ast *defered_statement; })                     \
     AST_INFO(                                                                                      \
         VariableDecl, "variable decl", struct {                                                    \
-            GlobalStringIndex var_name;                                                            \
+            Array<GlobalStringIndex> var_names;                                                    \
             Ast *expr;                                                                             \
             Ast *type_ast;                                                                         \
             bool no_zero_init;                                                                     \

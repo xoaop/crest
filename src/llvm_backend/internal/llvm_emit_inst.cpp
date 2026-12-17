@@ -61,6 +61,7 @@ void LLVMGenerator::gen_ir_inst(CIRInstructionRef ref, LLVMBasicBlockMapper& blk
         case CIROperator::AnonStructType:
         case CIROperator::TypeAscribe:
         case CIROperator::DetermineType:
+        case CIROperator::DestructureCheck:
         case CIROperator::GetOrInitStruct:
         case CIROperator::StructField:
         case CIROperator::FinishStruct:

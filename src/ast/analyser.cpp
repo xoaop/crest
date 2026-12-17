@@ -183,24 +183,32 @@ void collect_var_decl_symbol(Ast *var_decl_ast, Analyser analyser, bool under_fi
         return;
     }
 
-    GlobalStringIndex name = var_decl_ast->VariableDecl.var_name;
+    auto& names = var_decl_ast->VariableDecl.var_names;
+    ASSERT(names.count > 0);
 
-    SymbolInfoRef info = find_symbol_ref_curr(analyser.current_scope, name);
-    if (info != SymbolInfoRef::INVALID_REF) {
-        context()->reporter.report_error(
-            var_decl_ast->src_loc, "symbol '{}' repeated definition", get_global_string(name)
-        );
-        return;
+    FOR(names) {
+        GlobalStringIndex name = it;
+
+        SymbolInfoRef info = find_symbol_ref_curr(analyser.current_scope, name);
+        if (info != SymbolInfoRef::INVALID_REF) {
+            context()->reporter.report_error(
+                var_decl_ast->src_loc, "symbol '{}' repeated definition", get_global_string(name)
+            );
+            return;
+        }
+
+        if (shadow_blocked(analyser.current_scope, var_decl_ast, name)) {
+            return;
+        }
+
+        auto new_symbol = make_symbol(name, analyser.pkg, analyser.curr_ast_file, var_decl_ast);
+        add_symbol_to_scope(&*analyser.current_scope, name, new_symbol);
+
+        // TODO: 事实上没用, 因为多变量, 这是兼容
+        if (it_index == 0) {
+            var_decl_ast->ast_symbol = SymbolInfoRef{.scope = analyser.current_scope, .name = name};
+        }
     }
-
-    if (shadow_blocked(analyser.current_scope, var_decl_ast, name)) {
-        return;
-    }
-
-    auto new_symbol = make_symbol(name, analyser.pkg, analyser.curr_ast_file, var_decl_ast);
-    add_symbol_to_scope(&*analyser.current_scope, name, new_symbol);
-
-    var_decl_ast->ast_symbol = SymbolInfoRef{.scope = analyser.current_scope, .name = name};
 }
 
 // 目标作用域里有不可遮蔽的符号则报错，返回 true
@@ -1150,17 +1158,8 @@ void resolve_defer_stmt(Ast *stmt_ast, Analyser analyser) {
 }
 
 void resolve_var_decl(Ast *var_decl_ast, Analyser analyser) {
-    SymbolInfoRef existing =
-        find_symbol_ref_curr(analyser.current_scope, var_decl_ast->VariableDecl.var_name);
-    if (existing != SymbolInfoRef::INVALID_REF) {
-        context()->reporter.report_error(
-            var_decl_ast->src_loc,
-            "symbol '{}' already declared in the same scope",
-            get_global_string(var_decl_ast->VariableDecl.var_name)
-        );
-
-        return;
-    }
+    auto& names = var_decl_ast->VariableDecl.var_names;
+    ASSERT(names.count > 0);
 
     // 无类型标注且显式不初始化（---）→ 类型无法推断, 非法
     if (var_decl_ast->VariableDecl.no_zero_init && var_decl_ast->VariableDecl.type_ast == NULL) {
@@ -1176,24 +1175,35 @@ void resolve_var_decl(Ast *var_decl_ast, Analyser analyser) {
         resolve_expr(var_decl_ast->VariableDecl.expr, analyser);
     }
 
-    const auto *shadowed =
-        find_symbol_until_global(&*analyser.current_scope, var_decl_ast->VariableDecl.var_name);
-    if (shadowed != nullptr && shadowed->no_shadow) {
-        context()->reporter.report_error(
-            var_decl_ast->src_loc,
-            "symbol '{}' cannot be shadowed",
-            get_global_string(var_decl_ast->VariableDecl.var_name)
-        );
-        return;
-    }
+    FOR(names) {
+        GlobalStringIndex name = it;
 
-    const auto info = make_symbol(
-        var_decl_ast->VariableDecl.var_name, analyser.pkg, analyser.curr_ast_file, var_decl_ast
-    );
-    add_symbol_to_scope(&*analyser.current_scope, var_decl_ast->VariableDecl.var_name, info);
-    var_decl_ast->ast_symbol =
-        SymbolInfoRef{.scope = analyser.current_scope, .name = var_decl_ast->VariableDecl.var_name};
-    return;
+        SymbolInfoRef existing = find_symbol_ref_curr(analyser.current_scope, name);
+        if (existing != SymbolInfoRef::INVALID_REF) {
+            context()->reporter.report_error(
+                var_decl_ast->src_loc,
+                "symbol '{}' already declared in the same scope",
+                get_global_string(name)
+            );
+            break;
+        }
+
+        const auto *shadowed = find_symbol_until_global(&*analyser.current_scope, name);
+        if (shadowed != nullptr && shadowed->no_shadow) {
+            context()->reporter.report_error(
+                var_decl_ast->src_loc, "symbol '{}' cannot be shadowed", get_global_string(name)
+            );
+            break;
+        }
+
+        const auto info = make_symbol(name, analyser.pkg, analyser.curr_ast_file, var_decl_ast);
+        add_symbol_to_scope(&*analyser.current_scope, name, info);
+
+        // TODO: 事实上没用, 因为多变量, 这是兼容
+        if (it_index == 0) {
+            var_decl_ast->ast_symbol = SymbolInfoRef{.scope = analyser.current_scope, .name = name};
+        }
+    }
 }
 
 void resolve_if_expr(Ast *expr_ast, std::function<void(Ast *, Analyser)> body, Analyser analyser) {

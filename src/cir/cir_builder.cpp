@@ -524,7 +524,8 @@ static CIRInstructionRef alloc_internal_var(
 
     Ast *decl = ast_alloc(AstType_VariableDecl);
     decl->src_loc = src_ast != nullptr ? src_ast->src_loc : SourceLocation{};
-    decl->VariableDecl.var_name = name;
+    decl->VariableDecl.var_names = make_array<GlobalStringIndex>(ast_allocator());
+    decl->VariableDecl.var_names.push_back(name);
     decl->VariableDecl.expr = init_expr;
     decl->VariableDecl.type_ast = nullptr;
     decl->VariableDecl.no_zero_init = false;
@@ -712,74 +713,124 @@ void CIRBuilder::build_inst_for_for_stmt(CIRBuildContext& ctx, Ast *stmt) {
     New_BlockRef(ctx, stmt, loop_blk); // 父块线性扫描下降标记
 }
 
+static CIRInstructionRef build_field_access_by_index(
+    CIRBuildContext& ctx, Ast *ast, CIRInstructionRef parent_inst, CIRInstructionRef index_inst
+) {
+    return CIRBuilder::Make_Instruction<CIROperator::FieldAccess>(
+        ctx,
+        ast,
+        {
+            .parent_inst = parent_inst,
+            .field_name = GLOBAL_STRING_NONE,
+            .field_index_inst = index_inst,
+        }
+    );
+}
+
 CIRInstructionRef CIRBuilder::build_inst_for_var_decl(CIRBuildContext& ctx, Ast *var_decl_ast) {
     ASSERT(var_decl_ast->type == AstType_VariableDecl);
 
     auto& vd_ast = var_decl_ast->VariableDecl;
+    auto& names = vd_ast.var_names;
+    ASSERT(names.count > 0);
 
-    // 1. 变量声明（分配存储空间）
-    // 有初始值时由下面的 Store 完成初始化，不必再零初始化
-    auto vd = Alloc_Var(
-        ctx, vd_ast.var_name, false, vd_ast.no_zero_init || vd_ast.expr != nullptr, var_decl_ast
-    );
-    Instruction(ctx, vd).src_loc = var_decl_ast->src_loc;
+    const auto is_multi_name = names.count > 1;
 
-    // 2. 类型归属 — 仅当有显式类型标注时才发射
-    //    没有 TypeAscribe 意味着类型由后续 store 的值推导
     CIRInstructionRef type_block_inst = INVALID_INST;
     if (vd_ast.type_ast != nullptr) {
         type_block_inst = build_block_ref_inst_for_expr(ctx, vd_ast.type_ast, true, true);
-        auto ta = Make_Instruction<CIROperator::TypeAscribe>(
+    }
+
+    CIRInstructionRef value_inst = INVALID_INST;
+    if (vd_ast.expr != nullptr) {
+        value_inst = build_inst_for_expr(ctx, vd_ast.expr, type_block_inst);
+    }
+
+    // TODO: LIMIT: 目前先把多变量声明 *限制* 在只能够用于匿名结构体解包
+    if (is_multi_name && value_inst != INVALID_INST) {
+        Make_Instruction<CIROperator::DestructureCheck>(
             ctx,
-            vd_ast.type_ast,
+            var_decl_ast,
             {
-                .var_inst = vd,
-                .type_inst = type_block_inst,
+                .parent_inst = value_inst,
+                .field_count = names.count,
             }
         );
     }
 
-    // 3. 有初始值则发射 DetermineType + Store
-    if (vd_ast.expr != nullptr) {
-        auto value_inst = build_inst_for_expr(ctx, vd_ast.expr, type_block_inst);
-
-        CIRInstructionRef type_inst =
-            (type_block_inst != INVALID_INST) ? type_block_inst : INVALID_INST;
-        auto determine_type = Make_Instruction<CIROperator::DetermineType>(
-            ctx,
-            vd_ast.expr,
-            {
-                .determining_inst = value_inst,
-                .type_inst = type_inst,
-            }
+    CIRInstructionRef last_vd = INVALID_INST;
+    FOR(names) {
+        GlobalStringIndex name = it;
+        auto vd = Alloc_Var(
+            ctx, name, false, vd_ast.no_zero_init || vd_ast.expr != nullptr, var_decl_ast
         );
 
-        // 无显式类型标注时，补 TypeOfInstResult + TypeAscribe 以分配内存
-        if (type_block_inst == INVALID_INST) {
-            auto type_of = Make_Instruction<CIROperator::TypeOfInstResult>(
-                ctx, vd_ast.expr, {.target_inst = value_inst}
-            );
+        // TODO: 原来的ast_symbol(只有一个变量的symbol)在AstVariableDecl支持多变量声明后不够用了
+        // TODO: 所以这这里只能现查, 以后可以加个Array<SymbolInfoRef> var_symbols 去掉重复查询
+        const auto sym = find_symbol_ref_curr(ctx.scope, name);
+        ASSERT(sym != SymbolInfoRef::INVALID_REF);
+        Instruction(ctx, vd).info<CIROperator::VariableDecl>().symbol = sym;
+
+        if (vd_ast.type_ast != nullptr) {
             auto ta = Make_Instruction<CIROperator::TypeAscribe>(
                 ctx,
-                vd_ast.expr,
+                vd_ast.type_ast,
                 {
                     .var_inst = vd,
-                    .type_inst = type_of,
+                    .type_inst = type_block_inst,
                 }
             );
         }
 
-        auto st = Make_Instruction<CIROperator::Store>(
-            ctx,
-            var_decl_ast,
-            {
-                .var_inst = vd,
-                .value_inst = value_inst,
+        // TODO: NOTE: 解包, is_multi_name 由于目前的 *LIMIT*,
+        // 可以直接代表 匿名结构体解包, 所以直接硬编码 field_access_by_index
+        CIRInstructionRef var_value_inst = value_inst;
+        if (is_multi_name && value_inst != INVALID_INST) {
+            Value index_val = make_value(easy_type(Type_isize));
+            index_val.integer_val(it_index);
+            auto index_inst = Make_Instruction<CIROperator::ConstantValue>(
+                ctx, var_decl_ast, {.value = index_val}
+            );
+
+            var_value_inst = build_field_access_by_index(ctx, var_decl_ast, value_inst, index_inst);
+        }
+
+        if (var_value_inst != INVALID_INST) {
+            auto *value_ast = is_multi_name ? var_decl_ast : vd_ast.expr;
+            auto determine_type = Make_Instruction<CIROperator::DetermineType>(
+                ctx,
+                value_ast,
+                {
+                    .determining_inst = var_value_inst,
+                    .type_inst = type_block_inst,
+                }
+            );
+            if (type_block_inst == INVALID_INST) {
+                auto type_of = Make_Instruction<CIROperator::TypeOfInstResult>(
+                    ctx, value_ast, {.target_inst = var_value_inst}
+                );
+                auto ta = Make_Instruction<CIROperator::TypeAscribe>(
+                    ctx,
+                    value_ast,
+                    {
+                        .var_inst = vd,
+                        .type_inst = type_of,
+                    }
+                );
             }
-        );
+            auto st = Make_Instruction<CIROperator::Store>(
+                ctx,
+                var_decl_ast,
+                {
+                    .var_inst = vd,
+                    .value_inst = var_value_inst,
+                }
+            );
+        }
+        last_vd = vd;
     }
 
-    return vd;
+    return last_vd;
 }
 
 CIRInstructionRef CIRBuilder::build_inst_for_global_var_decl(
@@ -813,12 +864,11 @@ CIRInstructionRef CIRBuilder::build_inst_for_global_var_decl(
         ctx,
         var_decl_ast,
         {
-            .name = vd_ast.var_name,
+            .name = vd_ast.var_names[0],
             .symbol = var_decl_ast->ast_symbol,
             .value_inst = value_inst,
         }
     );
-    Instruction(ctx, gvd).src_loc = var_decl_ast->src_loc;
 
     return gvd;
 }
@@ -1039,21 +1089,13 @@ CIRInstructionRef CIRBuilder::build_inst_for_expr(
                             result = Make_Instruction<CIROperator::ConstantValue>(
                                 ctx, expr, {.value = err_val}
                             );
-                        } else {
-                            auto parent_inst =
-                                build_inst_for_expr(ctx, expr->FunctionCallExpr.args[0]);
-                            auto index_inst =
-                                build_inst_for_expr(ctx, expr->FunctionCallExpr.args[1]);
-                            result = Make_Instruction<CIROperator::FieldAccess>(
-                                ctx,
-                                expr,
-                                {
-                                    .parent_inst = parent_inst,
-                                    .field_name = GLOBAL_STRING_NONE,
-                                    .field_index_inst = index_inst,
-                                }
-                            );
+
+                            break;
                         }
+
+                        auto parent_inst = build_inst_for_expr(ctx, expr->FunctionCallExpr.args[0]);
+                        auto index_inst = build_inst_for_expr(ctx, expr->FunctionCallExpr.args[1]);
+                        result = build_field_access_by_index(ctx, expr, parent_inst, index_inst);
                     } else {
                         auto hook_args =
                             make_array<CIRInstructionRef>(ctx.pkg_ref->stage_allocator);
@@ -1069,6 +1111,7 @@ CIRInstructionRef CIRBuilder::build_inst_for_expr(
                             }
                         );
                     }
+
                     break;
                 }
             }

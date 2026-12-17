@@ -624,9 +624,7 @@ AnalyzeResult Interpreter::analyze_StringLiteral(
 ) {
     // 从 IdentVal 依赖获取 string 类型（由 std/builtin/string.cst 注册并解析）
     const auto string_val =
-        result_context()
-            .result_value_opt(info.string_type_inst)
-            .value_or(make_value());
+        result_context().result_value_opt(info.string_type_inst).value_or(make_value());
     if (!string_val) {
         return {};
     }
@@ -1901,6 +1899,40 @@ AnalyzeResult Interpreter::analyze_FieldAccess(
     }
 }
 
+AnalyzeResult Interpreter::analyze_DestructureCheck(
+    const CIRDestructureCheckInfo& info, CIRInstructionRef pc_ref, const AnalyzeParams& params
+) {
+    const auto parent_type =
+        result_context().result_type_opt(info.parent_inst).value_or(INVALID_TYPE);
+    if (!parent_type) {
+        return {};
+    }
+    if (parent_type == error_type()) {
+        return make_result(pc_ref, ResultDesc::make_error());
+    }
+
+    if (!is_anon_struct_type(parent_type)) {
+        return make_result(
+            pc_ref, inst_error(pc_ref, "解包右边必须是匿名结构体，实际 '{}'", parent_type->name())
+        );
+    }
+
+    const isize actual_count = parent_type->struct_info.struct_fields.count;
+    if (actual_count != info.field_count) {
+        return make_result(
+            pc_ref,
+            inst_error(
+                pc_ref,
+                "解包变量数量 ({}) 与匿名结构体字段数 ({}) 不匹配",
+                info.field_count,
+                actual_count
+            )
+        );
+    }
+
+    return {};
+}
+
 // handler: FieldPtr（结果 = LValue）
 AnalyzeResult Interpreter::analyze_FieldPtr(
     const CIRFieldPtrInfo& info, CIRInstructionRef pc_ref, const AnalyzeParams& params
@@ -2537,8 +2569,7 @@ AnalyzeResult Interpreter::analyze_Store(
     }
 
     if (target_type == undefined_type()) {
-        const auto inferred =
-            result_context().result_type_opt(value_inst).value_or(INVALID_TYPE);
+        const auto inferred = result_context().result_type_opt(value_inst).value_or(INVALID_TYPE);
         if (!inferred) {
             return {};
         }
@@ -2550,8 +2581,7 @@ AnalyzeResult Interpreter::analyze_Store(
         // 类型推断：写 var_inst
         return make_result(var_inst, ResultDesc::make_type_only(inferred));
     } else {
-        const auto value_type =
-            result_context().result_type_opt(value_inst).value_or(INVALID_TYPE);
+        const auto value_type = result_context().result_type_opt(value_inst).value_or(INVALID_TYPE);
         if (!value_type) {
             return {};
         }
@@ -2560,8 +2590,7 @@ AnalyzeResult Interpreter::analyze_Store(
                 pc_ref, inst_error(pc_ref, "不能将函数值赋值给变量，请使用 '&' 显式取地址")
             );
         }
-        std::optional<TypeRef> implicit_type =
-            result_context().result_of(value_inst).implicit_type;
+        std::optional<TypeRef> implicit_type = result_context().result_of(value_inst).implicit_type;
         if (value_type != target_type
             && ((!implicit_type.has_value()) || implicit_type.value() != target_type)) {
             return make_result(
@@ -3864,12 +3893,7 @@ AnalyzeResult Interpreter::analyze_IdentRef(
 
     if (sym == SymbolInfoRef::INVALID_REF) {
         return make_result(
-            pc_ref,
-            inst_error(
-                pc_ref,
-                "未定义标识符 '{}'",
-                get_global_string(info.ident)
-            )
+            pc_ref, inst_error(pc_ref, "未定义标识符 '{}'", get_global_string(info.ident))
         );
     }
 
@@ -3977,12 +4001,7 @@ AnalyzeResult Interpreter::analyze_IdentVal(
 
     if (sym == SymbolInfoRef::INVALID_REF) {
         return make_result(
-            pc_ref,
-            inst_error(
-                pc_ref,
-                "未定义标识符 '{}'",
-                get_global_string(info.ident)
-            )
+            pc_ref, inst_error(pc_ref, "未定义标识符 '{}'", get_global_string(info.ident))
         );
     }
 

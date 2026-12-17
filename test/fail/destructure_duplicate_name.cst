@@ -1,0 +1,7 @@
+// @fail
+// @error "already declared in the same scope"
+
+main :: () -> i32 {
+    a, a := .{ 1, 2 };
+    return a;
+}

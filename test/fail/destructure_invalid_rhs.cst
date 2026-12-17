@@ -1,0 +1,21 @@
+// @fail
+// @error "解包右边必须是匿名结构体"
+
+Point :: struct { x: i32; y: i32; }
+
+make :: () -> struct { x: i32; y: i32; } {
+    return .{ x = 1, y = 2 };
+}
+
+main :: () -> i32 {
+    a, b := 5;
+    p := Point.{ x = 1, y = 2 };
+    c, d := p;
+    v := make();
+    e, f := v;
+    u := .{ 1, 2 };
+    ptr := &u;
+    g, h := ptr;
+    i, j := "hi";
+    return 0;
+}

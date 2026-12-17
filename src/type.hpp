@@ -201,6 +201,7 @@ bool is_array_type(TypeRef type);
 bool is_type_type(TypeRef type);
 bool is_package_type(TypeRef type);
 bool is_slice_struct_type(TypeRef type);
+bool is_anon_struct_type(TypeRef type);
 bool is_value_type(TypeRef type);
 bool is_var_arg_function(TypeRef type);
 bool is_named_type(TypeRef type);

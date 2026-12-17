@@ -76,6 +76,7 @@ static void collect_refs_impl(F& f, Array<CIRInstructionRef>& r, xpAllocator a) 
     X(Binary)                                                                                      \
     X(Unary)                                                                                       \
     X(FieldAccess)                                                                                 \
+    X(DestructureCheck)                                                                            \
     X(FieldPtr)                                                                                    \
     X(Call)                                                                                        \
     X(ConstantValue)                                                                               \
@@ -301,6 +302,13 @@ struct CIRFieldAccessInfo {
         INVALID_INST; // 非 INVALID 时按编译期常量下标取字段（get_field）
 
     CIR_REFS(&CIRFieldAccessInfo::parent_inst, &CIRFieldAccessInfo::field_index_inst)
+};
+
+struct CIRDestructureCheckInfo {
+    CIRInstructionRef parent_inst;
+    isize field_count = 0;
+
+    CIR_REFS(&CIRDestructureCheckInfo::parent_inst)
 };
 
 struct CIRIndexInfo {

@@ -92,6 +92,8 @@ Ast *parse_single_ident_or_field_access_with_pure_ident(Parser *p);
 
 Ast *parse_stmt(Parser *p);
 
+Ast *parse_var_decl(Parser *p);
+
 Ast *parse_const_decl(Parser *p);
 
 Parser parser_make(Array<Token> tokens) {
@@ -584,6 +586,21 @@ Ast *parse_var_decl(Parser *p) {
     auto name_succ = expect2(p, TokenType::Ident);
     name_token = name_succ.first;
 
+    // TEMP: 集中检查匿名结构体解包, 为了不扩大改动, 接受提前return
+    auto var_names = make_array<GlobalStringIndex>(ast_allocator());
+    var_names.push_back(name_token.token_str);
+    while (curr_token(p).type == TokenType::Comma) {
+        advance_token(p);
+        Token extra_name = expect(p, TokenType::Ident);
+        var_names.push_back(extra_name.token_str);
+    }
+    if (var_names.count > 1 && curr_token(p).type != TokenType::ColonEqual) {
+        Token bad = curr_token(p);
+        context()->reporter.report_error(bad.src_loc, "变量声明多个名字时只支持 ':='");
+        advance_token(p);
+        return ast_alloc(AstType_BadStmt, name_token);
+    }
+
     Ast *a = nullptr;
     Token curr = curr_token(p);
     switch (curr.type) {
@@ -594,7 +611,7 @@ Ast *parse_var_decl(Parser *p) {
 
             a = ast_alloc(AstType_VariableDecl, name_token);
 
-            a->VariableDecl.var_name = name_token.token_str;
+            a->VariableDecl.var_names = var_names;
 
             Token curr = curr_token(p);
             if (curr.type == TokenType::TripleMinus) {
@@ -624,7 +641,7 @@ Ast *parse_var_decl(Parser *p) {
 
             a = ast_alloc(AstType_VariableDecl, name_token);
 
-            a->VariableDecl.var_name = name_token.token_str;
+            a->VariableDecl.var_names = var_names;
 
             a->VariableDecl.type_ast = parse_type(p);
 
@@ -715,7 +732,8 @@ Ast *parse_stmt(Parser *p) {
             break;
 
         case TokenType::Ident:
-            if (next.type == TokenType::ColonEqual || next.type == TokenType::Colon) {
+            if (next.type == TokenType::ColonEqual || next.type == TokenType::Colon
+                || next.type == TokenType::Comma) {
                 a = parse_var_decl(p);
 
             } else if (next.type == TokenType::DoubleColon) {
@@ -937,7 +955,8 @@ Ast *parse_for(Parser *p) {
         Token item_tok = expect(p, TokenType::Ident);
 
         Ast *var_decl = ast_alloc(AstType_VariableDecl, item_tok);
-        var_decl->VariableDecl.var_name = item_tok.token_str;
+        var_decl->VariableDecl.var_names = make_array<GlobalStringIndex>(ast_allocator());
+        var_decl->VariableDecl.var_names.push_back(item_tok.token_str);
         var_decl->VariableDecl.expr = nullptr;
         var_decl->VariableDecl.no_zero_init = false;
 
@@ -952,7 +971,8 @@ Ast *parse_for(Parser *p) {
             expect(p, TokenType::Comma);
             Token idx_tok = expect(p, TokenType::Ident);
             Ast *idx_decl = ast_alloc(AstType_VariableDecl, idx_tok);
-            idx_decl->VariableDecl.var_name = idx_tok.token_str;
+            idx_decl->VariableDecl.var_names = make_array<GlobalStringIndex>(ast_allocator());
+            idx_decl->VariableDecl.var_names.push_back(idx_tok.token_str);
             idx_decl->VariableDecl.expr = nullptr;
             idx_decl->VariableDecl.no_zero_init = false;
 

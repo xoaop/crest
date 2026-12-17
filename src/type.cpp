@@ -407,6 +407,11 @@ bool is_slice_struct_type(TypeRef type) {
     return true;
 }
 
+bool is_anon_struct_type(TypeRef type) {
+    return is_struct_type(type) && !is_slice_struct_type(type)
+           && type->struct_info.hash_key.decl_ast == nullptr;
+}
+
 bool is_value_type(TypeRef type) {
     return is_integer_or_untyped_type(type) || is_float_or_untyped_type(type)
            || type->kind == Type_bool || is_pointer_type(type) || is_struct_type(type)
