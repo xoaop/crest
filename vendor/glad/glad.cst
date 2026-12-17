@@ -2719,19 +2719,19 @@ GladPtrInt :: union {
     n: isize;
 }
 
-glad_win32_resolve :: (lib: *std.DynamicLibrary, wgl: GLADloadproc, name: *u8) -> *void {
+glad_win32_resolve :: (lib: *DynamicLibrary, wgl: GLADloadproc, name: *u8) -> *void {
     p := wgl(name);
 
     u : GladPtrInt;
     u.p = p;
     if u.n == 0 || u.n == 1 || u.n == 2 || u.n == 3 || u.n == -1 {
-        p = std.dynamic_library_symbol(lib, name);
+        p = dynamic_library_symbol(lib, name);
     }
     return p;
 }
 
 // POSIX failure sentinels: fall back to dlsym on the dlopen handle
-glad_posix_resolve :: (lib: *std.DynamicLibrary, get_proc: GLADloadproc, name: *u8) -> *void {
+glad_posix_resolve :: (lib: *DynamicLibrary, get_proc: GLADloadproc, name: *u8) -> *void {
     p : *void = null;
     if get_proc != null {
         p = get_proc(name);
@@ -2740,18 +2740,18 @@ glad_posix_resolve :: (lib: *std.DynamicLibrary, get_proc: GLADloadproc, name: *
     u : GladPtrInt;
     u.p = p;
     if u.n == 0 || u.n == 1 || u.n == 2 || u.n == 3 || u.n == -1 {
-        p = std.dynamic_library_symbol(lib, name);
+        p = dynamic_library_symbol(lib, name);
     }
     return p;
 }
 
 #if TARGET_IS_WINDOWS {
     glad_load_gl :: (gl: *GL) -> bool {
-        lib := std.make_dynamic_library("opengl32.dll".data);
+        lib := make_dynamic_library("opengl32.dll".data);
         if lib.handle == null {
             return false;
         }
-        wgl := cast(GLADloadproc) std.dynamic_library_symbol(&lib, "wglGetProcAddress".data);
+        wgl := cast(GLADloadproc) dynamic_library_symbol(&lib, "wglGetProcAddress".data);
         if wgl == null {
             return false;
         }
@@ -3417,23 +3417,23 @@ glad_posix_resolve :: (lib: *std.DynamicLibrary, get_proc: GLADloadproc, name: *
 } else {
     // POSIX：libGL + glXGetProcAddress；macOS 的 OpenGL framework 直接 dlsym
     glad_load_gl :: (gl: *GL) -> bool {
-        lib := std.make_dynamic_library("libGL.so.1".data);
+        lib := make_dynamic_library("libGL.so.1".data);
         if lib.handle == null {
-            lib = std.make_dynamic_library("libGL.so".data);
+            lib = make_dynamic_library("libGL.so".data);
         }
         if lib.handle == null {
-            lib = std.make_dynamic_library("libOpenGL.so.0".data);
+            lib = make_dynamic_library("libOpenGL.so.0".data);
         }
         if lib.handle == null {
-            lib = std.make_dynamic_library("/System/Library/Frameworks/OpenGL.framework/OpenGL".data);
+            lib = make_dynamic_library("/System/Library/Frameworks/OpenGL.framework/OpenGL".data);
         }
         if lib.handle == null {
             return false;
         }
 
-        gp := std.dynamic_library_symbol(&lib, "glXGetProcAddressARB".data);
+        gp := dynamic_library_symbol(&lib, "glXGetProcAddressARB".data);
         if gp == null {
-            gp = std.dynamic_library_symbol(&lib, "glXGetProcAddress".data);
+            gp = dynamic_library_symbol(&lib, "glXGetProcAddress".data);
         }
         get_proc := cast(GLADloadproc) gp;
 

@@ -1,0 +1,52 @@
+// user32.dll
+
+RegisterClassExW :: (wnd_class: *WNDCLASSEXW) -> ATOM extern_C
+UnregisterClassW :: (class_name: LPCWSTR, instance: HINSTANCE) -> BOOL extern_C
+CreateWindowExW :: (ex_style: DWORD, class_name: LPCWSTR, window_name: LPCWSTR, style: DWORD, x: i32, y: i32, width: i32, height: i32, parent: HWND, menu: HMENU, instance: HINSTANCE, param: LPVOID) -> HWND extern_C
+DestroyWindow :: (hwnd: HWND) -> BOOL extern_C
+ShowWindow :: (hwnd: HWND, cmd_show: i32) -> BOOL extern_C
+UpdateWindow :: (hwnd: HWND) -> BOOL extern_C
+InvalidateRect :: (hwnd: HWND, rect: *RECT, erase: BOOL) -> BOOL extern_C
+SetWindowTextW :: (hwnd: HWND, text: LPCWSTR) -> BOOL extern_C
+GetWindowTextW :: (hwnd: HWND, text: LPWSTR, max_count: i32) -> i32 extern_C
+GetWindowTextLengthW :: (hwnd: HWND) -> i32 extern_C
+SetWindowPos :: (hwnd: HWND, insert_after: HWND, x: i32, y: i32, cx: i32, cy: i32, flags: UINT) -> BOOL extern_C
+GetWindowRect :: (hwnd: HWND, rect: *RECT) -> BOOL extern_C
+GetClientRect :: (hwnd: HWND, rect: *RECT) -> BOOL extern_C
+MoveWindow :: (hwnd: HWND, x: i32, y: i32, width: i32, height: i32, repaint: BOOL) -> BOOL extern_C
+AdjustWindowRectEx :: (rect: *RECT, style: DWORD, menu: BOOL, ex_style: DWORD) -> BOOL extern_C
+ClientToScreen :: (hwnd: HWND, point: *POINT) -> BOOL extern_C
+ScreenToClient :: (hwnd: HWND, point: *POINT) -> BOOL extern_C
+GetCursorPos :: (point: *POINT) -> BOOL extern_C
+SetCursorPos :: (x: i32, y: i32) -> BOOL extern_C
+SetCursor :: (cursor: HCURSOR) -> HCURSOR extern_C
+LoadCursorW :: (instance: HINSTANCE, cursor_name: LPCWSTR) -> HCURSOR extern_C
+ShowCursor :: (show: BOOL) -> i32 extern_C
+ClipCursor :: (rect: *RECT) -> BOOL extern_C
+GetDC :: (hwnd: HWND) -> HDC extern_C
+ReleaseDC :: (hwnd: HWND, hdc: HDC) -> i32 extern_C
+DefWindowProcW :: (hwnd: HWND, msg: UINT, w_param: WPARAM, l_param: LPARAM) -> LRESULT extern_C
+PeekMessageW :: (msg: *MSG, hwnd: HWND, min_msg: UINT, max_msg: UINT, remove_msg: UINT) -> BOOL extern_C
+GetMessageW :: (msg: *MSG, hwnd: HWND, min_msg: UINT, max_msg: UINT) -> BOOL extern_C
+TranslateMessage :: (msg: *MSG) -> BOOL extern_C
+DispatchMessageW :: (msg: *MSG) -> LRESULT extern_C
+PostQuitMessage :: (exit_code: i32) -> void extern_C
+PostMessageW :: (hwnd: HWND, msg: UINT, w_param: WPARAM, l_param: LPARAM) -> BOOL extern_C
+SendMessageW :: (hwnd: HWND, msg: UINT, w_param: WPARAM, l_param: LPARAM) -> LRESULT extern_C
+GetAsyncKeyState :: (vkey: i32) -> i16 extern_C
+GetKeyState :: (vkey: i32) -> i16 extern_C
+IsWindow :: (hwnd: HWND) -> BOOL extern_C
+IsWindowVisible :: (hwnd: HWND) -> BOOL extern_C
+IsIconic :: (hwnd: HWND) -> BOOL extern_C
+IsZoomed :: (hwnd: HWND) -> BOOL extern_C
+GetForegroundWindow :: () -> HWND extern_C
+SetForegroundWindow :: (hwnd: HWND) -> BOOL extern_C
+SetFocus :: (hwnd: HWND) -> HWND extern_C
+GetFocus :: () -> HWND extern_C
+SetCapture :: (hwnd: HWND) -> HWND extern_C
+ReleaseCapture :: () -> BOOL extern_C
+GetWindowLongPtrW :: (hwnd: HWND, index: i32) -> isize extern_C
+SetWindowLongPtrW :: (hwnd: HWND, index: i32, value: isize) -> isize extern_C
+GetSystemMetrics :: (index: i32) -> i32 extern_C
+MessageBeep :: (beep_type: u32) -> BOOL extern_C
+MessageBoxW :: (hwnd: HWND, text: LPCWSTR, caption: LPCWSTR, box_type: UINT) -> i32 extern_C

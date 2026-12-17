@@ -1,0 +1,517 @@
+// libX11
+
+Display :: struct {}
+Screen :: struct {}
+Visual :: struct {}
+GC :: struct {}
+XErrorEvent :: struct {
+    type: i32;
+    display: *Display;
+    resource_id: usize;
+    serial: usize;
+    error_code: u8;
+    request_code: u8;
+    minor_code: u8;
+}
+
+XID :: usize
+Window :: XID
+Drawable :: XID
+Pixmap :: XID
+Colormap :: XID
+Cursor :: XID
+Atom :: usize
+VisualID :: usize
+Time :: usize
+KeySym :: usize
+KeyCode :: u8
+Bool :: i32
+Status :: i32
+
+XErrorHandler :: *(*Display, *XErrorEvent) -> i32
+
+XVisualInfo :: struct {
+    visual: *Visual;
+    visualid: VisualID;
+    screen: i32;
+    depth: i32;
+    class: i32;
+    red_mask: usize;
+    green_mask: usize;
+    blue_mask: usize;
+    colormap_size: i32;
+    bits_per_rgb: i32;
+}
+
+XSetWindowAttributes :: struct {
+    background_pixmap: Pixmap;
+    background_pixel: usize;
+    border_pixmap: Pixmap;
+    border_pixel: usize;
+    bit_gravity: i32;
+    win_gravity: i32;
+    backing_store: i32;
+    backing_planes: usize;
+    backing_pixel: usize;
+    save_under: Bool;
+    event_mask: isize;
+    do_not_propagate_mask: isize;
+    override_redirect: Bool;
+    colormap: Colormap;
+    cursor: Cursor;
+}
+
+XWindowAttributes :: struct {
+    x: i32;
+    y: i32;
+    width: i32;
+    height: i32;
+    border_width: i32;
+    depth: i32;
+    visual: *Visual;
+    root: Window;
+    class: i32;
+    bit_gravity: i32;
+    win_gravity: i32;
+    backing_store: i32;
+    backing_planes: usize;
+    backing_pixel: usize;
+    save_under: Bool;
+    colormap: Colormap;
+    map_installed: Bool;
+    map_state: i32;
+    all_event_masks: isize;
+    your_event_mask: isize;
+    do_not_propagate_mask: isize;
+    override_redirect: Bool;
+    screen: *Screen;
+}
+
+XAnyEvent :: struct {
+    type: i32;
+    serial: usize;
+    send_event: Bool;
+    display: *Display;
+    window: Window;
+}
+
+XKeyEvent :: struct {
+    type: i32;
+    serial: usize;
+    send_event: Bool;
+    display: *Display;
+    window: Window;
+    root: Window;
+    subwindow: Window;
+    time: Time;
+    x: i32;
+    y: i32;
+    x_root: i32;
+    y_root: i32;
+    state: u32;
+    keycode: u32;
+    same_screen: Bool;
+}
+
+XButtonEvent :: struct {
+    type: i32;
+    serial: usize;
+    send_event: Bool;
+    display: *Display;
+    window: Window;
+    root: Window;
+    subwindow: Window;
+    time: Time;
+    x: i32;
+    y: i32;
+    x_root: i32;
+    y_root: i32;
+    state: u32;
+    button: u32;
+    same_screen: Bool;
+}
+
+XMotionEvent :: struct {
+    type: i32;
+    serial: usize;
+    send_event: Bool;
+    display: *Display;
+    window: Window;
+    root: Window;
+    subwindow: Window;
+    time: Time;
+    x: i32;
+    y: i32;
+    x_root: i32;
+    y_root: i32;
+    state: u32;
+    is_hint: u8;
+    same_screen: Bool;
+}
+
+XCrossingEvent :: struct {
+    type: i32;
+    serial: usize;
+    send_event: Bool;
+    display: *Display;
+    window: Window;
+    root: Window;
+    subwindow: Window;
+    time: Time;
+    x: i32;
+    y: i32;
+    x_root: i32;
+    y_root: i32;
+    mode: i32;
+    detail: i32;
+    same_screen: Bool;
+    focus: Bool;
+    state: u32;
+}
+
+XFocusChangeEvent :: struct {
+    type: i32;
+    serial: usize;
+    send_event: Bool;
+    display: *Display;
+    window: Window;
+    mode: i32;
+    detail: i32;
+}
+
+XExposeEvent :: struct {
+    type: i32;
+    serial: usize;
+    send_event: Bool;
+    display: *Display;
+    window: Window;
+    x: i32;
+    y: i32;
+    width: i32;
+    height: i32;
+    count: i32;
+}
+
+XCreateWindowEvent :: struct {
+    type: i32;
+    serial: usize;
+    send_event: Bool;
+    display: *Display;
+    parent: Window;
+    window: Window;
+    x: i32;
+    y: i32;
+    width: i32;
+    height: i32;
+    border_width: i32;
+    override_redirect: Bool;
+}
+
+XDestroyWindowEvent :: struct {
+    type: i32;
+    serial: usize;
+    send_event: Bool;
+    display: *Display;
+    event: Window;
+    window: Window;
+}
+
+XMapRequestEvent :: struct {
+    type: i32;
+    serial: usize;
+    send_event: Bool;
+    display: *Display;
+    parent: Window;
+    window: Window;
+}
+
+XConfigureEvent :: struct {
+    type: i32;
+    serial: usize;
+    send_event: Bool;
+    display: *Display;
+    event: Window;
+    window: Window;
+    x: i32;
+    y: i32;
+    width: i32;
+    height: i32;
+    border_width: i32;
+    above: Window;
+    override_redirect: Bool;
+}
+
+XPropertyEvent :: struct {
+    type: i32;
+    serial: usize;
+    send_event: Bool;
+    display: *Display;
+    window: Window;
+    atom: Atom;
+    time: Time;
+    state: i32;
+}
+
+XClientMessageEvent :: struct {
+    type: i32;
+    serial: usize;
+    send_event: Bool;
+    display: *Display;
+    window: Window;
+    message_type: Atom;
+    format: i32;
+    data: [5]usize;
+}
+
+XMappingEvent :: struct {
+    type: i32;
+    serial: usize;
+    send_event: Bool;
+    display: *Display;
+    window: Window;
+    request: i32;
+    first_keycode: i32;
+    count: i32;
+}
+
+XVisibilityEvent :: struct {
+    type: i32;
+    serial: usize;
+    send_event: Bool;
+    display: *Display;
+    window: Window;
+    state: i32;
+}
+
+XEvent :: union {
+    type: i32;
+    any: XAnyEvent;
+    key: XKeyEvent;
+    button: XButtonEvent;
+    motion: XMotionEvent;
+    crossing: XCrossingEvent;
+    focus: XFocusChangeEvent;
+    expose: XExposeEvent;
+    create_window: XCreateWindowEvent;
+    destroy_window: XDestroyWindowEvent;
+    map_request: XMapRequestEvent;
+    configure: XConfigureEvent;
+    property: XPropertyEvent;
+    client: XClientMessageEvent;
+    mapping: XMappingEvent;
+    visibility: XVisibilityEvent;
+    pad: [24]usize;
+}
+
+// 事件掩码
+KeyPressMask :: 0x00000001
+KeyReleaseMask :: 0x00000002
+ButtonPressMask :: 0x00000004
+ButtonReleaseMask :: 0x00000008
+EnterWindowMask :: 0x00000010
+LeaveWindowMask :: 0x00000020
+PointerMotionMask :: 0x00000040
+PointerMotionHintMask :: 0x00000080
+Button1MotionMask :: 0x00000100
+Button2MotionMask :: 0x00000200
+Button3MotionMask :: 0x00000400
+Button4MotionMask :: 0x00000800
+Button5MotionMask :: 0x00001000
+ButtonMotionMask :: 0x00002000
+KeymapStateMask :: 0x00004000
+ExposureMask :: 0x00008000
+VisibilityChangeMask :: 0x00010000
+StructureNotifyMask :: 0x00020000
+ResizeRedirectMask :: 0x00040000
+SubstructureNotifyMask :: 0x00080000
+SubstructureRedirectMask :: 0x00100000
+FocusChangeMask :: 0x00200000
+PropertyChangeMask :: 0x00400000
+ColormapChangeMask :: 0x00800000
+OwnerGrabButtonMask :: 0x01000000
+
+// 事件类型
+KeyPress :: 2
+KeyRelease :: 3
+ButtonPress :: 4
+ButtonRelease :: 5
+MotionNotify :: 6
+EnterNotify :: 7
+LeaveNotify :: 8
+FocusIn :: 9
+FocusOut :: 10
+KeymapNotify :: 11
+Expose :: 12
+GraphicsExpose :: 13
+NoExpose :: 14
+VisibilityNotify :: 15
+CreateNotify :: 16
+DestroyNotify :: 17
+UnmapNotify :: 18
+MapNotify :: 19
+MapRequest :: 20
+ReparentNotify :: 21
+ConfigureNotify :: 22
+ConfigureRequest :: 23
+GravityNotify :: 24
+ResizeRequest :: 25
+CirculateNotify :: 26
+CirculateRequest :: 27
+PropertyNotify :: 28
+SelectionClear :: 29
+SelectionRequest :: 30
+SelectionNotify :: 31
+ColormapNotify :: 32
+ClientMessage :: 33
+MappingNotify :: 34
+GenericEvent :: 35
+
+// XSetWindowAttributes 掩码
+CWBackPixmap :: 0x0001
+CWBackPixel :: 0x0002
+CWBorderPixmap :: 0x0004
+CWBorderPixel :: 0x0008
+CWBitGravity :: 0x0010
+CWWinGravity :: 0x0020
+CWBackingStore :: 0x0040
+CWBackingPlanes :: 0x0080
+CWBackingPixel :: 0x0100
+CWOverrideRedirect :: 0x0200
+CWSaveUnder :: 0x0400
+CWEventMask :: 0x0800
+CWDontPropagate :: 0x1000
+CWColormap :: 0x2000
+CWCursor :: 0x4000
+
+// XCreateWindow class
+InputOutput :: 1
+InputOnly :: 2
+
+// XSetInputFocus
+RevertToNone :: 0
+RevertToPointerRoot :: 1
+RevertToParent :: 2
+
+// 修饰键与鼠标键
+ShiftMask :: 1
+LockMask :: 2
+ControlMask :: 4
+Mod1Mask :: 8
+Mod2Mask :: 16
+Mod3Mask :: 32
+Mod4Mask :: 64
+Mod5Mask :: 128
+Button1Mask :: 256
+Button2Mask :: 512
+Button3Mask :: 1024
+Button4Mask :: 2048
+Button5Mask :: 4096
+Button1 :: 1
+Button2 :: 2
+Button3 :: 3
+Button4 :: 4
+Button5 :: 5
+
+// 常用 KeySym
+XK_BackSpace :: 0xff08
+XK_Tab :: 0xff09
+XK_Linefeed :: 0xff0a
+XK_Clear :: 0xff0b
+XK_Return :: 0xff0d
+XK_Pause :: 0xff13
+XK_Scroll_Lock :: 0xff14
+XK_Sys_Req :: 0xff15
+XK_Escape :: 0xff1b
+XK_Delete :: 0xffff
+XK_Home :: 0xff50
+XK_Left :: 0xff51
+XK_Up :: 0xff52
+XK_Right :: 0xff53
+XK_Down :: 0xff54
+XK_Prior :: 0xff55
+XK_Next :: 0xff56
+XK_End :: 0xff57
+XK_Begin :: 0xff58
+XK_Insert :: 0xff63
+XK_Shift_L :: 0xffe1
+XK_Shift_R :: 0xffe2
+XK_Control_L :: 0xffe3
+XK_Control_R :: 0xffe4
+XK_Caps_Lock :: 0xffe5
+XK_Shift_Lock :: 0xffe6
+XK_Meta_L :: 0xffe7
+XK_Meta_R :: 0xffe8
+XK_Alt_L :: 0xffe9
+XK_Alt_R :: 0xffea
+XK_Super_L :: 0xffeb
+XK_Super_R :: 0xffec
+XK_Hyper_L :: 0xffed
+XK_Hyper_R :: 0xffee
+XK_F1 :: 0xffbe
+XK_F2 :: 0xffbf
+XK_F3 :: 0xffc0
+XK_F4 :: 0xffc1
+XK_F5 :: 0xffc2
+XK_F6 :: 0xffc3
+XK_F7 :: 0xffc4
+XK_F8 :: 0xffc5
+XK_F9 :: 0xffc6
+XK_F10 :: 0xffc7
+XK_F11 :: 0xffc8
+XK_F12 :: 0xffc9
+
+// libX11 函数
+XA_ATOM :: 4
+XA_CARDINAL :: 6
+XA_STRING :: 31
+
+PropModeReplace :: 0
+PropModePrepend :: 1
+PropModeAppend :: 2
+
+CurrentTime :: 0
+
+XOpenDisplay :: (display_name: *u8) -> *Display extern_C
+XCloseDisplay :: (display: *Display) -> i32 extern_C
+XDefaultScreen :: (display: *Display) -> i32 extern_C
+XRootWindow :: (display: *Display, screen_number: i32) -> Window extern_C
+XDefaultRootWindow :: (display: *Display) -> Window extern_C
+XCreateColormap :: (display: *Display, w: Window, visual: *Visual, alloc: i32) -> Colormap extern_C
+XFreeColormap :: (display: *Display, colormap: Colormap) -> i32 extern_C
+XCreateWindow :: (display: *Display, parent: Window, x: i32, y: i32, width: u32, height: u32, border_width: u32, depth: i32, class: u32, visual: *Visual, valuemask: usize, attributes: *XSetWindowAttributes) -> Window extern_C
+XDestroyWindow :: (display: *Display, w: Window) -> i32 extern_C
+XMapWindow :: (display: *Display, w: Window) -> i32 extern_C
+XUnmapWindow :: (display: *Display, w: Window) -> i32 extern_C
+XRaiseWindow :: (display: *Display, w: Window) -> i32 extern_C
+XLowerWindow :: (display: *Display, w: Window) -> i32 extern_C
+XStoreName :: (display: *Display, w: Window, name: *u8) -> i32 extern_C
+XSetWMProtocols :: (display: *Display, w: Window, protocols: *Atom, count: i32) -> i32 extern_C
+XInternAtom :: (display: *Display, atom_name: *u8, only_if_exists: Bool) -> Atom extern_C
+XFlush :: (display: *Display) -> i32 extern_C
+XSync :: (display: *Display, discard: Bool) -> i32 extern_C
+XPending :: (display: *Display) -> i32 extern_C
+XPeekEvent :: (display: *Display, event_return: *XEvent) -> i32 extern_C
+XNextEvent :: (display: *Display, event_return: *XEvent) -> i32 extern_C
+XSendEvent :: (display: *Display, w: Window, propagate: Bool, event_mask: isize, event_send: *XEvent) -> i32 extern_C
+XLookupKeysym :: (key_event: *XKeyEvent, index: i32) -> KeySym extern_C
+XLookupString :: (key_event: *XKeyEvent, buffer: *u8, bytes_buffer: i32, keysym_return: *KeySym, status_in_out: *void) -> i32 extern_C
+XKeysymToKeycode :: (display: *Display, keysym: KeySym) -> KeyCode extern_C
+XFree :: (data: *void) -> i32 extern_C
+XSelectInput :: (display: *Display, w: Window, event_mask: isize) -> i32 extern_C
+XResizeWindow :: (display: *Display, w: Window, width: u32, height: u32) -> i32 extern_C
+XMoveWindow :: (display: *Display, w: Window, x: i32, y: i32) -> i32 extern_C
+XMoveResizeWindow :: (display: *Display, w: Window, x: i32, y: i32, width: u32, height: u32) -> i32 extern_C
+XGetWindowAttributes :: (display: *Display, w: Window, attributes: *XWindowAttributes) -> i32 extern_C
+XGetGeometry :: (display: *Display, d: Drawable, root_return: *Window, x: *i32, y: *i32, width: *u32, height: *u32, border_width: *u32, depth: *u32) -> i32 extern_C
+XTranslateCoordinates :: (display: *Display, src: Window, dest: Window, src_x: i32, src_y: i32, dest_x: *i32, dest_y: *i32, child: *Window) -> i32 extern_C
+XSetInputFocus :: (display: *Display, focus: Window, revert_to: i32, time: Time) -> i32 extern_C
+XGetInputFocus :: (display: *Display, focus: *Window, revert_to: *i32) -> i32 extern_C
+XQueryPointer :: (display: *Display, w: Window, root_return: *Window, child_return: *Window, root_x: *i32, root_y: *i32, win_x: *i32, win_y: *i32, mask_return: *u32) -> i32 extern_C
+XIconifyWindow :: (display: *Display, w: Window, screen_number: i32) -> i32 extern_C
+XDefineCursor :: (display: *Display, w: Window, cursor: Cursor) -> i32 extern_C
+XUndefineCursor :: (display: *Display, w: Window) -> i32 extern_C
+XCreateFontCursor :: (display: *Display, shape: u32) -> Cursor extern_C
+XFreeCursor :: (display: *Display, cursor: Cursor) -> i32 extern_C
+XSetErrorHandler :: (handler: XErrorHandler) -> XErrorHandler extern_C
+XChangeProperty :: (display: *Display, w: Window, property: Atom, type: Atom, format: i32, mode: i32, data: *u8, nelements: i32) -> i32 extern_C
+XDeleteProperty :: (display: *Display, w: Window, property: Atom) -> i32 extern_C

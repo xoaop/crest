@@ -1,0 +1,8 @@
+// kernel32.dll
+
+CP_UTF8 :: 65001
+
+GetModuleHandleW :: (module_name: LPCWSTR) -> HMODULE extern_C
+MultiByteToWideChar :: (code_page: u32, flags: u32, multi_byte_str: *u8, cb_multi_byte: i32, wide_char_str: *u16, cch_wide_char: i32) -> i32 extern_C
+WideCharToMultiByte :: (code_page: u32, flags: u32, wide_char_str: *u16, cch_wide_char: i32, multi_byte_str: *u8, cb_multi_byte: i32, default_char: *u8, used_default_char: *i32) -> i32 extern_C
+GetLastError :: () -> u32 extern_C

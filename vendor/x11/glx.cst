@@ -1,0 +1,59 @@
+// libGL（GLX）
+
+GLXContext :: *void
+GLXDrawable :: XID
+GLXWindow :: XID
+GLXPixmap :: XID
+GLXFBConfig :: *void
+
+GLX_RGBA :: 4
+GLX_DOUBLEBUFFER :: 5
+GLX_RED_SIZE :: 8
+GLX_GREEN_SIZE :: 9
+GLX_BLUE_SIZE :: 10
+GLX_ALPHA_SIZE :: 11
+GLX_DEPTH_SIZE :: 12
+GLX_STENCIL_SIZE :: 13
+GLX_ACCUM_RED_SIZE :: 14
+GLX_ACCUM_GREEN_SIZE :: 15
+GLX_ACCUM_BLUE_SIZE :: 16
+GLX_ACCUM_ALPHA_SIZE :: 17
+GLX_X_VISUAL_TYPE :: 0x22
+GLX_CONFIG_CAVEAT :: 0x20
+GLX_VISUAL_ID :: 0x800B
+GLX_DRAWABLE_TYPE :: 0x8010
+GLX_RENDER_TYPE :: 0x8011
+GLX_X_RENDERABLE :: 0x8012
+GLX_FBCONFIG_ID :: 0x8013
+GLX_WINDOW_BIT :: 0x00000001
+GLX_PIXMAP_BIT :: 0x00000002
+GLX_PBUFFER_BIT :: 0x00000004
+GLX_RGBA_BIT :: 0x00000001
+GLX_TRUE_COLOR :: 0x8002
+GLX_DIRECT_COLOR :: 0x8003
+GLX_NONE :: 0x8000
+GLX_CONTEXT_MAJOR_VERSION_ARB :: 0x2091
+GLX_CONTEXT_MINOR_VERSION_ARB :: 0x2092
+GLX_CONTEXT_FLAGS_ARB :: 0x2094
+GLX_CONTEXT_PROFILE_MASK_ARB :: 0x9126
+GLX_CONTEXT_CORE_PROFILE_BIT_ARB :: 0x00000001
+GLX_CONTEXT_COMPATIBILITY_PROFILE_BIT_ARB :: 0x00000002
+GLX_CONTEXT_DEBUG_BIT_ARB :: 0x00000001
+GLX_CONTEXT_FORWARD_COMPATIBLE_BIT_ARB :: 0x00000002
+
+glXChooseVisual :: (display: *Display, screen: i32, attrib_list: *i32) -> *XVisualInfo extern_C
+glXCreateContext :: (display: *Display, visual: *XVisualInfo, share_list: GLXContext, direct: i32) -> GLXContext extern_C
+glXDestroyContext :: (display: *Display, ctx: GLXContext) -> void extern_C
+glXMakeCurrent :: (display: *Display, drawable: GLXDrawable, ctx: GLXContext) -> i32 extern_C
+glXSwapBuffers :: (display: *Display, drawable: GLXDrawable) -> void extern_C
+glXGetProcAddressARB :: (proc_name: *u8) -> *void extern_C
+glXChooseFBConfig :: (display: *Display, screen: i32, attrib_list: *i32, nelements: *i32) -> *GLXFBConfig extern_C
+glXGetVisualFromFBConfig :: (display: *Display, config: GLXFBConfig) -> *XVisualInfo extern_C
+glXCreateNewContext :: (display: *Display, config: GLXFBConfig, render_type: i32, share_list: GLXContext, direct: i32) -> GLXContext extern_C
+glXCreateWindow :: (display: *Display, config: GLXFBConfig, win: Window, attrib_list: *i32) -> GLXWindow extern_C
+glXDestroyWindow :: (display: *Display, window: GLXWindow) -> void extern_C
+glXMakeContextCurrent :: (display: *Display, draw: GLXDrawable, read: GLXDrawable, ctx: GLXContext) -> i32 extern_C
+glXQueryVersion :: (display: *Display, major: *i32, minor: *i32) -> i32 extern_C
+glXGetCurrentContext :: () -> GLXContext extern_C
+glXGetCurrentDrawable :: () -> GLXDrawable extern_C
+glXGetCurrentDisplay :: () -> *Display extern_C

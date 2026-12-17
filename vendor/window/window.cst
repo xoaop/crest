@@ -1,634 +1,1883 @@
-// 跨平台窗口 + OpenGL 上下文（Windows: Win32 + WGL；Linux: X11 + GLX）
-// 用法：import "vendor/window"，包名 window
+// 跨平台窗口
 
 import "std"
 
-Window :: struct {
-    handle: *void;      // 原生窗口句柄
-    context: *void;     // OpenGL 上下文
+WindowFlags :: u32
+
+WINDOW_RESIZABLE :: 1u32 << 0
+WINDOW_HIDDEN :: 1u32 << 1
+WINDOW_BORDERLESS :: 1u32 << 2
+WINDOW_FULLSCREEN :: 1u32 << 3
+WINDOW_MAXIMIZED :: 1u32 << 4
+WINDOW_MINIMIZED :: 1u32 << 5
+WINDOW_ALWAYS_ON_TOP :: 1u32 << 6
+
+EventType :: enum u8 {
+    Quit :: 0;
+    CloseRequested;
+    Resized;
+    Moved;
+    FocusGained;
+    FocusLost;
+    KeyDown;
+    KeyUp;
+    TextInput;
+    MouseMove;
+    MouseDown;
+    MouseUp;
+    MouseWheel;
+}
+
+Key :: enum u16 {
+    Unknown :: 0;
+    A;
+    B;
+    C;
+    D;
+    E;
+    F;
+    G;
+    H;
+    I;
+    J;
+    K;
+    L;
+    M;
+    N;
+    O;
+    P;
+    Q;
+    R;
+    S;
+    T;
+    U;
+    V;
+    W;
+    X;
+    Y;
+    Z;
+    Num0;
+    Num1;
+    Num2;
+    Num3;
+    Num4;
+    Num5;
+    Num6;
+    Num7;
+    Num8;
+    Num9;
+    Escape;
+    Enter;
+    Backspace;
+    Tab;
+    Space;
+    Left;
+    Right;
+    Up;
+    Down;
+    Home;
+    End;
+    PageUp;
+    PageDown;
+    Insert;
+    Delete;
+    F1;
+    F2;
+    F3;
+    F4;
+    F5;
+    F6;
+    F7;
+    F8;
+    F9;
+    F10;
+    F11;
+    F12;
+    LeftShift;
+    RightShift;
+    LeftControl;
+    RightControl;
+    LeftAlt;
+    RightAlt;
+    LeftSuper;
+    RightSuper;
+    CapsLock;
+    NumLock;
+    ScrollLock;
+    PrintScreen;
+    Pause;
+    Minus;
+    Equal;
+    LeftBracket;
+    RightBracket;
+    Backslash;
+    Semicolon;
+    Apostrophe;
+    Grave;
+    Comma;
+    Period;
+    Slash;
+    Numpad0;
+    Numpad1;
+    Numpad2;
+    Numpad3;
+    Numpad4;
+    Numpad5;
+    Numpad6;
+    Numpad7;
+    Numpad8;
+    Numpad9;
+}
+
+KeyMods :: u32
+
+MOD_SHIFT :: 1u32 << 0
+MOD_CONTROL :: 1u32 << 1
+MOD_ALT :: 1u32 << 2
+MOD_SUPER :: 1u32 << 3
+
+MouseButton :: enum u8 {
+    Left :: 0;
+    Right;
+    Middle;
+    X1;
+    X2;
+}
+
+ResizeEvent :: struct {
+    type: EventType;
     width: i32;
     height: i32;
-    should_close: bool;
-    backend: *void;     // 平台私有数据，后端自己解释
+}
+
+MoveEvent :: struct {
+    type: EventType;
+    x: i32;
+    y: i32;
+}
+
+FocusEvent :: struct {
+    type: EventType;
+    focused: bool;
+}
+
+KeyEvent :: struct {
+    type: EventType;
+    key: Key;
+    mods: KeyMods;
+    repeat: bool;
+}
+
+TextInputEvent :: struct {
+    type: EventType;
+    codepoint: u32;
+}
+
+MouseMoveEvent :: struct {
+    type: EventType;
+    x: i32;
+    y: i32;
+    dx: i32;
+    dy: i32;
+    mods: KeyMods;
+}
+
+MouseButtonEvent :: struct {
+    type: EventType;
+    button: MouseButton;
+    pressed: bool;
+    x: i32;
+    y: i32;
+    mods: KeyMods;
+}
+
+MouseWheelEvent :: struct {
+    type: EventType;
+    dx: f32;
+    dy: f32;
+    mods: KeyMods;
+}
+
+Event :: union {
+    type: EventType;
+    resize: ResizeEvent;
+    move: MoveEvent;
+    focus: FocusEvent;
+    key: KeyEvent;
+    text: TextInputEvent;
+    mouse_move: MouseMoveEvent;
+    mouse_button: MouseButtonEvent;
+    mouse_wheel: MouseWheelEvent;
+}
+
+Window :: struct {
+    data: *void;
+}
+
+window_valid :: (w: Window) -> bool {
+    return w.data != null;
 }
 
 #if TARGET_IS_WINDOWS {
-    Win32PixelFormatDescriptor :: struct {
-        n_size: u16;
-        n_version: u16;
-        dw_flags: u32;
-        i_pixel_type: u8;
-        c_color_bits: u8;
-        c_red_bits: u8;
-        c_red_shift: u8;
-        c_green_bits: u8;
-        c_green_shift: u8;
-        c_blue_bits: u8;
-        c_blue_shift: u8;
-        c_alpha_bits: u8;
-        c_alpha_shift: u8;
-        c_accum_bits: u8;
-        c_accum_red_bits: u8;
-        c_accum_green_bits: u8;
-        c_accum_blue_bits: u8;
-        c_accum_alpha_bits: u8;
-        c_depth_bits: u8;
-        c_stencil_bits: u8;
-        c_aux_buffers: u8;
-        i_layer_type: u8;
-        b_reserved: u8;
-        dw_layer_mask: u32;
-        dw_visible_mask: u32;
-        dw_damage_mask: u32;
-    }
+    WIN32 :: import "vendor/win32"
 
-    Win32Point :: struct {
-        x: i32;
-        y: i32;
-    }
-
-    Win32Rect :: struct {
-        left: i32;
-        top: i32;
-        right: i32;
-        bottom: i32;
-    }
-
-    Win32Msg :: struct {
-        hwnd: *void;
-        message: u32;
-        w_param: u64;
-        l_param: u64;
-        time: u32;
-        pt: Win32Point;
-        l_private: u32;
-    }
-
-    Win32CreateWindowExAFn :: *(u32, *u8, *u8, u32, i32, i32, i32, i32, *void, *void, *void, *void) -> *void;
-    Win32ShowWindowFn :: *(*void, i32) -> i32;
-    Win32GetDCFn :: *(*void) -> *void;
-    Win32ReleaseDCFn :: *(*void, *void) -> i32;
-    Win32DestroyWindowFn :: *(*void) -> i32;
-    Win32IsWindowFn :: *(*void) -> i32;
-    Win32PeekMessageWFn :: *(*Win32Msg, *void, u32, u32, u32) -> i32;
-    Win32TranslateMessageFn :: *(*Win32Msg) -> i32;
-    Win32DispatchMessageWFn :: *(*Win32Msg) -> isize;
-    Win32GetAsyncKeyStateFn :: *(i32) -> i16;
-    Win32GetClientRectFn :: *(*void, *Win32Rect) -> i32;
-    Win32ChoosePixelFormatFn :: *(*void, *Win32PixelFormatDescriptor) -> i32;
-    Win32SetPixelFormatFn :: *(*void, i32, *Win32PixelFormatDescriptor) -> i32;
-    Win32SwapBuffersFn :: *(*void) -> i32;
-    Win32WglCreateContextFn :: *(*void) -> *void;
-    Win32WglMakeCurrentFn :: *(*void, *void) -> i32;
-    Win32WglDeleteContextFn :: *(*void) -> i32;
-
-    Win32Backend :: struct {
-        hwnd: *void;
-        hdc: *void;
-        hglrc: *void;
-        lib_user32: std.DynamicLibrary;
-        lib_gdi32: std.DynamicLibrary;
-        lib_opengl32: std.DynamicLibrary;
-        create_window: Win32CreateWindowExAFn;
-        show_window: Win32ShowWindowFn;
-        get_dc: Win32GetDCFn;
-        release_dc: Win32ReleaseDCFn;
-        destroy_window: Win32DestroyWindowFn;
-        is_window: Win32IsWindowFn;
-        peek_message: Win32PeekMessageWFn;
-        translate_message: Win32TranslateMessageFn;
-        dispatch_message: Win32DispatchMessageWFn;
-        get_async_key_state: Win32GetAsyncKeyStateFn;
-        get_client_rect: Win32GetClientRectFn;
-        choose_pixel_format: Win32ChoosePixelFormatFn;
-        set_pixel_format: Win32SetPixelFormatFn;
-        swap_buffers: Win32SwapBuffersFn;
-        wgl_create_context: Win32WglCreateContextFn;
-        wgl_make_current: Win32WglMakeCurrentFn;
-        wgl_delete_context: Win32WglDeleteContextFn;
-    }
-
-    win32_abandon :: (backend: *Win32Backend) -> void {
-        std.dynamic_library_free(&backend.lib_user32);
-        std.dynamic_library_free(&backend.lib_gdi32);
-        std.dynamic_library_free(&backend.lib_opengl32);
-
-        allocator := std.heap_allocator();
-        std.free(&allocator, cast(*void) backend);
-        return;
-    }
-
-    win32_make_window :: (title: *u8, width: i32, height: i32) -> Window {
-        w : Window;
-        w.width = width;
-        w.height = height;
-        w.should_close = false;
-
-        allocator := std.heap_allocator();
-        backend := cast(*Win32Backend) std.alloc(&allocator, cast(isize)sizeof(Win32Backend));
-        if backend == null {
-            return w;
-        }
-        w.backend = cast(*void) backend;
-
-        backend.lib_user32 = std.make_dynamic_library("user32.dll".data);
-        backend.lib_gdi32 = std.make_dynamic_library("gdi32.dll".data);
-        backend.lib_opengl32 = std.make_dynamic_library("opengl32.dll".data);
-        if backend.lib_user32.handle == null || backend.lib_gdi32.handle == null || backend.lib_opengl32.handle == null {
-            win32_abandon(backend);
-            w.backend = null;
-            return w;
-        }
-
-        backend.create_window = cast(Win32CreateWindowExAFn) std.dynamic_library_symbol(&backend.lib_user32, "CreateWindowExA".data);
-        backend.show_window = cast(Win32ShowWindowFn) std.dynamic_library_symbol(&backend.lib_user32, "ShowWindow".data);
-        backend.get_dc = cast(Win32GetDCFn) std.dynamic_library_symbol(&backend.lib_user32, "GetDC".data);
-        backend.release_dc = cast(Win32ReleaseDCFn) std.dynamic_library_symbol(&backend.lib_user32, "ReleaseDC".data);
-        backend.destroy_window = cast(Win32DestroyWindowFn) std.dynamic_library_symbol(&backend.lib_user32, "DestroyWindow".data);
-        backend.is_window = cast(Win32IsWindowFn) std.dynamic_library_symbol(&backend.lib_user32, "IsWindow".data);
-        backend.peek_message = cast(Win32PeekMessageWFn) std.dynamic_library_symbol(&backend.lib_user32, "PeekMessageW".data);
-        backend.translate_message = cast(Win32TranslateMessageFn) std.dynamic_library_symbol(&backend.lib_user32, "TranslateMessage".data);
-        backend.dispatch_message = cast(Win32DispatchMessageWFn) std.dynamic_library_symbol(&backend.lib_user32, "DispatchMessageW".data);
-        backend.get_async_key_state = cast(Win32GetAsyncKeyStateFn) std.dynamic_library_symbol(&backend.lib_user32, "GetAsyncKeyState".data);
-        backend.get_client_rect = cast(Win32GetClientRectFn) std.dynamic_library_symbol(&backend.lib_user32, "GetClientRect".data);
-        backend.choose_pixel_format = cast(Win32ChoosePixelFormatFn) std.dynamic_library_symbol(&backend.lib_gdi32, "ChoosePixelFormat".data);
-        backend.set_pixel_format = cast(Win32SetPixelFormatFn) std.dynamic_library_symbol(&backend.lib_gdi32, "SetPixelFormat".data);
-        backend.swap_buffers = cast(Win32SwapBuffersFn) std.dynamic_library_symbol(&backend.lib_gdi32, "SwapBuffers".data);
-        backend.wgl_create_context = cast(Win32WglCreateContextFn) std.dynamic_library_symbol(&backend.lib_opengl32, "wglCreateContext".data);
-        backend.wgl_make_current = cast(Win32WglMakeCurrentFn) std.dynamic_library_symbol(&backend.lib_opengl32, "wglMakeCurrent".data);
-        backend.wgl_delete_context = cast(Win32WglDeleteContextFn) std.dynamic_library_symbol(&backend.lib_opengl32, "wglDeleteContext".data);
-        if backend.create_window == null
-            || backend.show_window == null
-            || backend.get_dc == null
-            || backend.release_dc == null
-            || backend.destroy_window == null
-            || backend.is_window == null
-            || backend.peek_message == null
-            || backend.translate_message == null
-            || backend.dispatch_message == null
-            || backend.get_async_key_state == null
-            || backend.get_client_rect == null
-            || backend.choose_pixel_format == null
-            || backend.set_pixel_format == null
-            || backend.swap_buffers == null
-            || backend.wgl_create_context == null
-            || backend.wgl_make_current == null
-            || backend.wgl_delete_context == null {
-            win32_abandon(backend);
-            w.backend = null;
-            return w;
-        }
-
-        WS_OVERLAPPEDWINDOW :: 0x00CF0000;
-        WS_VISIBLE :: 0x10000000;
-
-        // STATIC 是系统注册的窗口类，hInstance 传 null 即可
-        backend.hwnd = backend.create_window(0, "STATIC".data, title, WS_OVERLAPPEDWINDOW | WS_VISIBLE, 100, 100, width, height, null, null, null, null);
-        if backend.hwnd == null {
-            win32_abandon(backend);
-            w.backend = null;
-            return w;
-        }
-        backend.show_window(backend.hwnd, 5);   // SW_SHOW
-
-        backend.hdc = backend.get_dc(backend.hwnd);
-        if backend.hdc == null {
-            backend.destroy_window(backend.hwnd);
-            win32_abandon(backend);
-            w.backend = null;
-            return w;
-        }
-
-        pfd : Win32PixelFormatDescriptor;
-        pfd.n_size = 40;
-        pfd.n_version = 1;
-        pfd.dw_flags = 0x4 | 0x20 | 0x1;    // DRAW_TO_WINDOW | SUPPORT_OPENGL | DOUBLEBUFFER
-        pfd.i_pixel_type = 0;               // RGBA
-        pfd.c_color_bits = 32;
-        pfd.c_depth_bits = 24;
-
-        format := backend.choose_pixel_format(backend.hdc, &pfd);
-        if format == 0 {
-            backend.release_dc(backend.hwnd, backend.hdc);
-            backend.destroy_window(backend.hwnd);
-            win32_abandon(backend);
-            w.backend = null;
-            return w;
-        }
-        if backend.set_pixel_format(backend.hdc, format, &pfd) == 0 {
-            backend.release_dc(backend.hwnd, backend.hdc);
-            backend.destroy_window(backend.hwnd);
-            win32_abandon(backend);
-            w.backend = null;
-            return w;
-        }
-
-        backend.hglrc = backend.wgl_create_context(backend.hdc);
-        if backend.hglrc == null {
-            backend.release_dc(backend.hwnd, backend.hdc);
-            backend.destroy_window(backend.hwnd);
-            win32_abandon(backend);
-            w.backend = null;
-            return w;
-        }
-        if backend.wgl_make_current(backend.hdc, backend.hglrc) == 0 {
-            backend.wgl_delete_context(backend.hglrc);
-            backend.release_dc(backend.hwnd, backend.hdc);
-            backend.destroy_window(backend.hwnd);
-            win32_abandon(backend);
-            w.backend = null;
-            return w;
-        }
-
-        w.handle = backend.hwnd;
-        w.context = backend.hglrc;
-
-        rect : Win32Rect;
-        if backend.get_client_rect(backend.hwnd, &rect) != 0 {
-            w.width = rect.right - rect.left;
-            w.height = rect.bottom - rect.top;
-        }
-        return w;
-    }
-
-    win32_poll_events :: (w: *Window) -> void {
-        backend := cast(*Win32Backend) w.backend;
-        if backend == null {
-            w.should_close = true;
-            return;
-        }
-
-        msg : Win32Msg;
-        for {
-            has := backend.peek_message(&msg, null, 0, 0, 1);   // PM_REMOVE
-            if has == 0 {
-                break;
-            }
-            if msg.message == 0x0012 {                          // WM_QUIT
-                w.should_close = true;
-                break;
-            }
-            backend.translate_message(&msg);
-            backend.dispatch_message(&msg);
-        }
-
-        if backend.is_window(backend.hwnd) == 0 {
-            w.should_close = true;
-        }
-        if backend.get_async_key_state(27) < 0 {                // VK_ESCAPE
-            w.should_close = true;
-        }
-
-        rect : Win32Rect;
-        if backend.get_client_rect(backend.hwnd, &rect) != 0 {
-            w.width = rect.right - rect.left;
-            w.height = rect.bottom - rect.top;
-        }
-        return;
-    }
-
-    win32_make_current :: (w: *Window) -> void {
-        backend := cast(*Win32Backend) w.backend;
-        if backend == null {
-            return;
-        }
-        backend.wgl_make_current(backend.hdc, backend.hglrc);
-        return;
-    }
-
-    win32_swap_buffers :: (w: *Window) -> void {
-        backend := cast(*Win32Backend) w.backend;
-        if backend == null {
-            return;
-        }
-        backend.swap_buffers(backend.hdc);
-        return;
-    }
-
-    win32_free :: (w: *Window) -> void {
-        backend := cast(*Win32Backend) w.backend;
-        if backend == null {
-            return;
-        }
-
-        backend.wgl_make_current(null, null);
-        backend.wgl_delete_context(backend.hglrc);
-        backend.release_dc(backend.hwnd, backend.hdc);
-        backend.destroy_window(backend.hwnd);
-        win32_abandon(backend);
-
-        w.handle = null;
-        w.context = null;
-        w.backend = null;
-        w.should_close = true;
-        return;
-    }
-
-    make_window :: (title: *u8, width: i32, height: i32) -> Window {
-        return win32_make_window(title, width, height);
-    }
-
-    window_poll_events :: (w: *Window) -> void {
-        win32_poll_events(w);
-        return;
-    }
-
-    window_swap_buffers :: (w: *Window) -> void {
-        win32_swap_buffers(w);
-        return;
-    }
-
-    window_free :: (w: *Window) -> void {
-        win32_free(w);
-        return;
-    }
-
-    window_make_current :: (w: *Window) -> void {
-        win32_make_current(w);
-        return;
-    }
-} else {
-    // Linux（X11 + GLX）。库和函数全部运行时加载，不引入链接期依赖。
-    XVisualInfo :: struct {
-        visual: *void;
-        visualid: usize;
-        screen: i32;
-        depth: i32;
-        klass: i32;
-        red_mask: usize;
-        green_mask: usize;
-        blue_mask: usize;
-        colormap_size: i32;
-        bits_per_rgb: i32;
-    }
-
-    // 与 C 的 XSetWindowAttributes 布局一致（Bool 是 int）
-    XSetWindowAttributes :: struct {
-        background_pixmap: usize;
-        background_pixel: usize;
-        border_pixmap: usize;
-        border_pixel: usize;
-        bit_gravity: i32;
-        win_gravity: i32;
-        backing_store: i32;
-        backing_planes: usize;
-        backing_pixel: usize;
-        save_under: i32;
-        event_mask: isize;
-        do_not_propagate_mask: isize;
-        override_redirect: i32;
-        colormap: usize;
-    }
-
-    XKeyEvent :: struct {
-        ev_type: i32;
-        serial: usize;
-        send_event: i32;
-        display: *void;
-        window: usize;
-        root: usize;
-        subwindow: usize;
-        time: usize;
-        x: i32;
-        y: i32;
-        x_root: i32;
-        y_root: i32;
-        state: u32;
-        keycode: u32;
-        same_screen: i32;
-    }
-
-    XConfigureEvent :: struct {
-        ev_type: i32;
-        serial: usize;
-        send_event: i32;
-        display: *void;
-        event: usize;
-        window: usize;
-        x: i32;
-        y: i32;
+    Win32Window :: struct {
+        hwnd: WIN32.HWND;
+        flags: WindowFlags;
         width: i32;
         height: i32;
-        border_width: i32;
-        above: usize;
-        override_redirect: i32;
+        events: Array(Event);
+        last_mouse_x: i32;
+        last_mouse_y: i32;
+        has_mouse: bool;
+        saved_rect: WIN32.RECT;
     }
 
-    XClientMessageEvent :: struct {
-        ev_type: i32;
-        serial: usize;
-        send_event: i32;
-        display: *void;
-        window: usize;
-        message_type: usize;
-        format: i32;
-        data: [5]usize;
+    Win32HandleBits :: union {
+        n: isize;
+        p: *void;
     }
 
-    // XEvent 是 192 字节的 union，用这个 pad 撑到实际大小
-    XEventPad :: struct {
-        p0: usize;  p1: usize;  p2: usize;  p3: usize;
-        p4: usize;  p5: usize;  p6: usize;  p7: usize;
-        p8: usize;  p9: usize;  p10: usize; p11: usize;
-        p12: usize; p13: usize; p14: usize; p15: usize;
-        p16: usize; p17: usize; p18: usize; p19: usize;
-        p20: usize; p21: usize; p22: usize; p23: usize;
+    win32_ptr_to_int :: (ptr: *void) -> isize {
+        bits : Win32HandleBits;
+        bits.p = ptr;
+        return bits.n;
     }
 
-    XEvent :: union {
-        event_type: i32;
-        key: XKeyEvent;
-        configure: XConfigureEvent;
-        client: XClientMessageEvent;
-        pad: XEventPad;
+    win32_int_to_ptr :: (value: isize) -> *void {
+        bits : Win32HandleBits;
+        bits.n = value;
+        return bits.p;
     }
 
-    // XID（usize）与 *void 句柄互转
+    win32_int_resource :: (value: isize) -> *u16 {
+        return cast(*u16) win32_int_to_ptr(value);
+    }
+
+    win32_utf8_to_wide :: (text: string) -> *u16 {
+        allocator := heap_allocator();
+        wide := cast(*u16) alloc(&allocator, (text.count + 1) * cast(isize)2);
+        if wide == null {
+            return null;
+        }
+        if text.count > 0 {
+            written := WIN32.MultiByteToWideChar(WIN32.CP_UTF8, 0, text.data, cast(i32)text.count, wide, cast(i32)(text.count + 1));
+            if written < 0 {
+                written = 0;
+            }
+            tail := wide + cast(isize) written;
+            ^tail = 0;
+        } else {
+            ^wide = 0;
+        }
+        return wide;
+    }
+
+    win32_free_wide :: (text: *u16) -> void {
+        if text == null {
+            return;
+        }
+        allocator := heap_allocator();
+        free(&allocator, cast(*void) text);
+        return;
+        return;
+    }
+
+    win32_push_event :: (ww: *Win32Window, ev: Event) -> void {
+        array_push_back(Event)(&ww.events, ev);
+        return;
+        return;
+    }
+
+    win32_from_hwnd :: (hwnd: WIN32.HWND) -> *Win32Window {
+        value := WIN32.GetWindowLongPtrW(hwnd, WIN32.GWLP_USERDATA);
+        return cast(*Win32Window) win32_int_to_ptr(value);
+    }
+
+    win32_current_mods :: () -> KeyMods {
+        mods : KeyMods = 0;
+        if WIN32.GetKeyState(WIN32.VK_SHIFT) < 0 {
+            mods = mods | MOD_SHIFT;
+        }
+        if WIN32.GetKeyState(WIN32.VK_CONTROL) < 0 {
+            mods = mods | MOD_CONTROL;
+        }
+        if WIN32.GetKeyState(WIN32.VK_MENU) < 0 {
+            mods = mods | MOD_ALT;
+        }
+        if WIN32.GetKeyState(WIN32.VK_LWIN) < 0 || WIN32.GetKeyState(WIN32.VK_RWIN) < 0 {
+            mods = mods | MOD_SUPER;
+        }
+        return mods;
+    }
+
+    win32_key_from_vk :: (vk: u32) -> Key {
+        if vk >= 0x41 && vk <= 0x5A {
+            if vk == 0x41 {
+                return Key.A;
+            }
+            if vk == 0x42 {
+                return Key.B;
+            }
+            if vk == 0x43 {
+                return Key.C;
+            }
+            if vk == 0x44 {
+                return Key.D;
+            }
+            if vk == 0x45 {
+                return Key.E;
+            }
+            if vk == 0x46 {
+                return Key.F;
+            }
+            if vk == 0x47 {
+                return Key.G;
+            }
+            if vk == 0x48 {
+                return Key.H;
+            }
+            if vk == 0x49 {
+                return Key.I;
+            }
+            if vk == 0x4A {
+                return Key.J;
+            }
+            if vk == 0x4B {
+                return Key.K;
+            }
+            if vk == 0x4C {
+                return Key.L;
+            }
+            if vk == 0x4D {
+                return Key.M;
+            }
+            if vk == 0x4E {
+                return Key.N;
+            }
+            if vk == 0x4F {
+                return Key.O;
+            }
+            if vk == 0x50 {
+                return Key.P;
+            }
+            if vk == 0x51 {
+                return Key.Q;
+            }
+            if vk == 0x52 {
+                return Key.R;
+            }
+            if vk == 0x53 {
+                return Key.S;
+            }
+            if vk == 0x54 {
+                return Key.T;
+            }
+            if vk == 0x55 {
+                return Key.U;
+            }
+            if vk == 0x56 {
+                return Key.V;
+            }
+            if vk == 0x57 {
+                return Key.W;
+            }
+            if vk == 0x58 {
+                return Key.X;
+            }
+            if vk == 0x59 {
+                return Key.Y;
+            }
+            if vk == 0x5A {
+                return Key.Z;
+            }
+        }
+        if vk >= 0x30 && vk <= 0x39 {
+            if vk == 0x30 {
+                return Key.Num0;
+            }
+            if vk == 0x31 {
+                return Key.Num1;
+            }
+            if vk == 0x32 {
+                return Key.Num2;
+            }
+            if vk == 0x33 {
+                return Key.Num3;
+            }
+            if vk == 0x34 {
+                return Key.Num4;
+            }
+            if vk == 0x35 {
+                return Key.Num5;
+            }
+            if vk == 0x36 {
+                return Key.Num6;
+            }
+            if vk == 0x37 {
+                return Key.Num7;
+            }
+            if vk == 0x38 {
+                return Key.Num8;
+            }
+            if vk == 0x39 {
+                return Key.Num9;
+            }
+        }
+        if vk >= 0x60 && vk <= 0x69 {
+            if vk == 0x60 {
+                return Key.Numpad0;
+            }
+            if vk == 0x61 {
+                return Key.Numpad1;
+            }
+            if vk == 0x62 {
+                return Key.Numpad2;
+            }
+            if vk == 0x63 {
+                return Key.Numpad3;
+            }
+            if vk == 0x64 {
+                return Key.Numpad4;
+            }
+            if vk == 0x65 {
+                return Key.Numpad5;
+            }
+            if vk == 0x66 {
+                return Key.Numpad6;
+            }
+            if vk == 0x67 {
+                return Key.Numpad7;
+            }
+            if vk == 0x68 {
+                return Key.Numpad8;
+            }
+            if vk == 0x69 {
+                return Key.Numpad9;
+            }
+        }
+        if vk == WIN32.VK_ESCAPE {
+            return Key.Escape;
+        }
+        if vk == WIN32.VK_RETURN {
+            return Key.Enter;
+        }
+        if vk == WIN32.VK_BACK {
+            return Key.Backspace;
+        }
+        if vk == WIN32.VK_TAB {
+            return Key.Tab;
+        }
+        if vk == WIN32.VK_SPACE {
+            return Key.Space;
+        }
+        if vk == WIN32.VK_LEFT {
+            return Key.Left;
+        }
+        if vk == WIN32.VK_RIGHT {
+            return Key.Right;
+        }
+        if vk == WIN32.VK_UP {
+            return Key.Up;
+        }
+        if vk == WIN32.VK_DOWN {
+            return Key.Down;
+        }
+        if vk == WIN32.VK_HOME {
+            return Key.Home;
+        }
+        if vk == WIN32.VK_END {
+            return Key.End;
+        }
+        if vk == WIN32.VK_PRIOR {
+            return Key.PageUp;
+        }
+        if vk == WIN32.VK_NEXT {
+            return Key.PageDown;
+        }
+        if vk == WIN32.VK_INSERT {
+            return Key.Insert;
+        }
+        if vk == WIN32.VK_DELETE {
+            return Key.Delete;
+        }
+        if vk == WIN32.VK_F1 {
+            return Key.F1;
+        }
+        if vk == WIN32.VK_F2 {
+            return Key.F2;
+        }
+        if vk == WIN32.VK_F3 {
+            return Key.F3;
+        }
+        if vk == WIN32.VK_F4 {
+            return Key.F4;
+        }
+        if vk == WIN32.VK_F5 {
+            return Key.F5;
+        }
+        if vk == WIN32.VK_F6 {
+            return Key.F6;
+        }
+        if vk == WIN32.VK_F7 {
+            return Key.F7;
+        }
+        if vk == WIN32.VK_F8 {
+            return Key.F8;
+        }
+        if vk == WIN32.VK_F9 {
+            return Key.F9;
+        }
+        if vk == WIN32.VK_F10 {
+            return Key.F10;
+        }
+        if vk == WIN32.VK_F11 {
+            return Key.F11;
+        }
+        if vk == WIN32.VK_F12 {
+            return Key.F12;
+        }
+        if vk == WIN32.VK_SHIFT {
+            if WIN32.GetKeyState(WIN32.VK_RSHIFT) < 0 {
+                return Key.RightShift;
+            }
+            return Key.LeftShift;
+        }
+        if vk == WIN32.VK_LSHIFT {
+            return Key.LeftShift;
+        }
+        if vk == WIN32.VK_RSHIFT {
+            return Key.RightShift;
+        }
+        if vk == WIN32.VK_CONTROL {
+            if WIN32.GetKeyState(WIN32.VK_RCONTROL) < 0 {
+                return Key.RightControl;
+            }
+            return Key.LeftControl;
+        }
+        if vk == WIN32.VK_LCONTROL {
+            return Key.LeftControl;
+        }
+        if vk == WIN32.VK_RCONTROL {
+            return Key.RightControl;
+        }
+        if vk == WIN32.VK_MENU {
+            if WIN32.GetKeyState(WIN32.VK_RMENU) < 0 {
+                return Key.RightAlt;
+            }
+            return Key.LeftAlt;
+        }
+        if vk == WIN32.VK_LMENU {
+            return Key.LeftAlt;
+        }
+        if vk == WIN32.VK_RMENU {
+            return Key.RightAlt;
+        }
+        if vk == WIN32.VK_LWIN {
+            return Key.LeftSuper;
+        }
+        if vk == WIN32.VK_RWIN {
+            return Key.RightSuper;
+        }
+        if vk == WIN32.VK_CAPITAL {
+            return Key.CapsLock;
+        }
+        if vk == WIN32.VK_NUMLOCK {
+            return Key.NumLock;
+        }
+        if vk == WIN32.VK_SCROLL {
+            return Key.ScrollLock;
+        }
+        if vk == WIN32.VK_SNAPSHOT {
+            return Key.PrintScreen;
+        }
+        if vk == WIN32.VK_PAUSE {
+            return Key.Pause;
+        }
+        if vk == WIN32.VK_OEM_MINUS {
+            return Key.Minus;
+        }
+        if vk == WIN32.VK_OEM_PLUS {
+            return Key.Equal;
+        }
+        if vk == WIN32.VK_OEM_4 {
+            return Key.LeftBracket;
+        }
+        if vk == WIN32.VK_OEM_6 {
+            return Key.RightBracket;
+        }
+        if vk == WIN32.VK_OEM_5 {
+            return Key.Backslash;
+        }
+        if vk == WIN32.VK_OEM_1 {
+            return Key.Semicolon;
+        }
+        if vk == WIN32.VK_OEM_7 {
+            return Key.Apostrophe;
+        }
+        if vk == WIN32.VK_OEM_3 {
+            return Key.Grave;
+        }
+        if vk == WIN32.VK_OEM_COMMA {
+            return Key.Comma;
+        }
+        if vk == WIN32.VK_OEM_PERIOD {
+            return Key.Period;
+        }
+        if vk == WIN32.VK_OEM_2 {
+            return Key.Slash;
+        }
+        return Key.Unknown;
+    }
+
+    win32_window_proc :: (hwnd: WIN32.HWND, msg: WIN32.UINT, w_param: WIN32.WPARAM, l_param: WIN32.LPARAM) -> WIN32.LRESULT {
+        if msg == WIN32.WM_NCCREATE {
+            create_struct := cast(*WIN32.CREATESTRUCTW) win32_int_to_ptr(cast(isize) l_param);
+            bits : Win32HandleBits;
+            bits.p = create_struct.lp_create_params;
+            WIN32.SetWindowLongPtrW(hwnd, WIN32.GWLP_USERDATA, bits.n);
+            ww := cast(*Win32Window) create_struct.lp_create_params;
+            if ww != null {
+                ww.hwnd = hwnd;
+            }
+            return WIN32.DefWindowProcW(hwnd, msg, w_param, l_param);
+        }
+        ww := win32_from_hwnd(hwnd);
+        if ww == null {
+            return WIN32.DefWindowProcW(hwnd, msg, w_param, l_param);
+        }
+        if msg == WIN32.WM_CLOSE {
+            ev : Event;
+            ev.type = EventType.CloseRequested;
+            win32_push_event(ww, ev);
+            return 0;
+        }
+        if msg == WIN32.WM_SIZE {
+            size_state := cast(u32) w_param;
+            if size_state == WIN32.SIZE_MINIMIZED {
+                ww.flags = ww.flags | WINDOW_MINIMIZED;
+                return 0;
+            }
+            ww.flags = ww.flags & ~WINDOW_MINIMIZED;
+            if size_state == WIN32.SIZE_MAXIMIZED {
+                ww.flags = ww.flags | WINDOW_MAXIMIZED;
+            } else if size_state == WIN32.SIZE_RESTORED {
+                ww.flags = ww.flags & ~WINDOW_MAXIMIZED;
+            }
+            new_w := cast(i32)(l_param & 0xFFFF);
+            new_h := cast(i32)((l_param >> 16) & 0xFFFF);
+            if new_w > 0 && new_h > 0 {
+                ww.width = new_w;
+                ww.height = new_h;
+                ev : Event;
+                ev.type = EventType.Resized;
+                ev.resize = ResizeEvent.{ type = EventType.Resized, width = new_w, height = new_h };
+                win32_push_event(ww, ev);
+            }
+            return 0;
+        }
+        if msg == WIN32.WM_MOVE {
+            x := cast(i32) cast(i16) (l_param & 0xFFFF);
+            y := cast(i32) cast(i16) ((l_param >> 16) & 0xFFFF);
+            ev : Event;
+            ev.type = EventType.Moved;
+            ev.move = MoveEvent.{ type = EventType.Moved, x = x, y = y };
+            win32_push_event(ww, ev);
+            return 0;
+        }
+        if msg == WIN32.WM_SETFOCUS {
+            ev : Event;
+            ev.type = EventType.FocusGained;
+            ev.focus = FocusEvent.{ type = EventType.FocusGained, focused = true };
+            win32_push_event(ww, ev);
+            return 0;
+        }
+        if msg == WIN32.WM_KILLFOCUS {
+            ev : Event;
+            ev.type = EventType.FocusLost;
+            ev.focus = FocusEvent.{ type = EventType.FocusLost, focused = false };
+            win32_push_event(ww, ev);
+            return 0;
+        }
+        if msg == WIN32.WM_KEYDOWN || msg == WIN32.WM_SYSKEYDOWN || msg == WIN32.WM_KEYUP || msg == WIN32.WM_SYSKEYUP {
+            is_down := msg == WIN32.WM_KEYDOWN || msg == WIN32.WM_SYSKEYDOWN;
+            key := win32_key_from_vk(cast(u32) w_param);
+            mods := win32_current_mods();
+            repeat_bit := (cast(u64) l_param >> 30) & 1;
+            ev : Event;
+            if is_down {
+                ev.type = EventType.KeyDown;
+            } else {
+                ev.type = EventType.KeyUp;
+            }
+            ev.key = KeyEvent.{ type = ev.type, key = key, mods = mods, repeat = repeat_bit != 0 };
+            win32_push_event(ww, ev);
+            return 0;
+        }
+        if msg == WIN32.WM_CHAR {
+            ev : Event;
+            ev.type = EventType.TextInput;
+            ev.text = TextInputEvent.{ type = EventType.TextInput, codepoint = cast(u32) w_param };
+            win32_push_event(ww, ev);
+            return 0;
+        }
+        if msg == WIN32.WM_MOUSEMOVE {
+            x := cast(i32) cast(i16) (l_param & 0xFFFF);
+            y := cast(i32) cast(i16) ((l_param >> 16) & 0xFFFF);
+            dx := x - ww.last_mouse_x;
+            dy := y - ww.last_mouse_y;
+            if !ww.has_mouse {
+                dx = 0;
+                dy = 0;
+                ww.has_mouse = true;
+            }
+            ww.last_mouse_x = x;
+            ww.last_mouse_y = y;
+            ev : Event;
+            ev.type = EventType.MouseMove;
+            ev.mouse_move = MouseMoveEvent.{ type = EventType.MouseMove, x = x, y = y, dx = dx, dy = dy, mods = win32_current_mods() };
+            win32_push_event(ww, ev);
+            return 0;
+        }
+        if msg == WIN32.WM_LBUTTONDOWN || msg == WIN32.WM_LBUTTONUP || msg == WIN32.WM_RBUTTONDOWN || msg == WIN32.WM_RBUTTONUP || msg == WIN32.WM_MBUTTONDOWN || msg == WIN32.WM_MBUTTONUP || msg == WIN32.WM_XBUTTONDOWN || msg == WIN32.WM_XBUTTONUP {
+            button : MouseButton = MouseButton.Left;
+            down := false;
+            if msg == WIN32.WM_LBUTTONDOWN {
+                button = MouseButton.Left;
+                down = true;
+            } else if msg == WIN32.WM_LBUTTONUP {
+                button = MouseButton.Left;
+            } else if msg == WIN32.WM_RBUTTONDOWN {
+                button = MouseButton.Right;
+                down = true;
+            } else if msg == WIN32.WM_RBUTTONUP {
+                button = MouseButton.Right;
+            } else if msg == WIN32.WM_MBUTTONDOWN {
+                button = MouseButton.Middle;
+                down = true;
+            } else if msg == WIN32.WM_MBUTTONUP {
+                button = MouseButton.Middle;
+            } else if msg == WIN32.WM_XBUTTONDOWN || msg == WIN32.WM_XBUTTONUP {
+                xbutton := (cast(u64) w_param >> 16) & 0xFFFF;
+                if xbutton == 1 {
+                    button = MouseButton.X1;
+                } else {
+                    button = MouseButton.X2;
+                }
+                down = msg == WIN32.WM_XBUTTONDOWN;
+            }
+            x := cast(i32) cast(i16) (l_param & 0xFFFF);
+            y := cast(i32) cast(i16) ((l_param >> 16) & 0xFFFF);
+            ww.last_mouse_x = x;
+            ww.last_mouse_y = y;
+            ww.has_mouse = true;
+            ev : Event;
+            if down {
+                ev.type = EventType.MouseDown;
+            } else {
+                ev.type = EventType.MouseUp;
+            }
+            ev.mouse_button = MouseButtonEvent.{ type = ev.type, button = button, pressed = down, x = x, y = y, mods = win32_current_mods() };
+            win32_push_event(ww, ev);
+            return 0;
+        }
+        if msg == WIN32.WM_MOUSEWHEEL || msg == WIN32.WM_MOUSEHWHEEL {
+            delta := cast(i16) ((cast(u64) w_param >> 16) & 0xFFFF);
+            value := cast(f32) delta / cast(f32) 120;
+            ev : Event;
+            ev.type = EventType.MouseWheel;
+            if msg == WIN32.WM_MOUSEWHEEL {
+                ev.mouse_wheel = MouseWheelEvent.{ type = EventType.MouseWheel, dx = 0.0, dy = value, mods = win32_current_mods() };
+            } else {
+                ev.mouse_wheel = MouseWheelEvent.{ type = EventType.MouseWheel, dx = value, dy = 0.0, mods = win32_current_mods() };
+            }
+            win32_push_event(ww, ev);
+            return 0;
+        }
+        return WIN32.DefWindowProcW(hwnd, msg, w_param, l_param);
+    }
+
+    win32_ensure_class :: () -> void {
+        class_name := win32_utf8_to_wide("CrestWindow");
+        if class_name == null {
+            return;
+        }
+        wc : WIN32.WNDCLASSEXW;
+        wc.cb_size = cast(u32) sizeof(WIN32.WNDCLASSEXW);
+        wc.style = WIN32.CS_HREDRAW | WIN32.CS_VREDRAW | WIN32.CS_OWNDC;
+        wc.lpfn_wnd_proc = &win32_window_proc;
+        wc.cb_cls_extra = 0;
+        wc.cb_wnd_extra = 0;
+        wc.h_instance = WIN32.GetModuleHandleW(null);
+        wc.h_icon = null;
+        wc.h_cursor = WIN32.LoadCursorW(null, win32_int_resource(32512));
+        wc.hbr_background = null;
+        wc.lpsz_menu_name = null;
+        wc.lpsz_class_name = class_name;
+        wc.h_icon_sm = null;
+        WIN32.RegisterClassExW(&wc);
+        win32_free_wide(class_name);
+        return;
+        return;
+    }
+
+    win32_apply_style :: (ww: *Win32Window) -> void {
+        if ww.hwnd == null {
+            return;
+        }
+        style : WIN32.DWORD = 0;
+        if (ww.flags & WINDOW_FULLSCREEN) != 0 {
+            style = WIN32.WS_POPUP;
+        } else if (ww.flags & WINDOW_BORDERLESS) != 0 {
+            style = WIN32.WS_POPUP;
+            if (ww.flags & WINDOW_RESIZABLE) != 0 {
+                style = style | WIN32.WS_THICKFRAME;
+            }
+        } else if (ww.flags & WINDOW_RESIZABLE) != 0 {
+            style = WIN32.WS_OVERLAPPEDWINDOW;
+        } else {
+            style = WIN32.WS_OVERLAPPED | WIN32.WS_CAPTION | WIN32.WS_SYSMENU | WIN32.WS_MINIMIZEBOX;
+        }
+        if WIN32.IsWindowVisible(ww.hwnd) != 0 {
+            style = style | WIN32.WS_VISIBLE;
+        }
+        ex_style : WIN32.DWORD = 0;
+        if (ww.flags & WINDOW_ALWAYS_ON_TOP) != 0 {
+            ex_style = WIN32.WS_EX_TOPMOST;
+        }
+        WIN32.SetWindowLongPtrW(ww.hwnd, WIN32.GWL_STYLE, cast(isize) style);
+        WIN32.SetWindowLongPtrW(ww.hwnd, WIN32.GWL_EXSTYLE, cast(isize) ex_style);
+        WIN32.SetWindowPos(ww.hwnd, null, 0, 0, 0, 0, WIN32.SWP_NOMOVE | WIN32.SWP_NOSIZE | WIN32.SWP_NOZORDER | WIN32.SWP_NOACTIVATE | WIN32.SWP_FRAMECHANGED);
+        return;
+    }
+
+    win32_set_fullscreen_impl :: (ww: *Win32Window, fullscreen: bool) -> void {
+        if fullscreen {
+            if (ww.flags & WINDOW_FULLSCREEN) != 0 {
+                return;
+            }
+            rect : WIN32.RECT;
+            if WIN32.GetWindowRect(ww.hwnd, &rect) != 0 {
+                ww.saved_rect = rect;
+            }
+            ww.flags = ww.flags | WINDOW_FULLSCREEN;
+            win32_apply_style(ww);
+            WIN32.SetWindowPos(ww.hwnd, null, 0, 0, WIN32.GetSystemMetrics(WIN32.SM_CXSCREEN), WIN32.GetSystemMetrics(WIN32.SM_CYSCREEN), WIN32.SWP_NOZORDER | WIN32.SWP_NOACTIVATE | WIN32.SWP_FRAMECHANGED);
+        } else {
+            if (ww.flags & WINDOW_FULLSCREEN) == 0 {
+                return;
+            }
+            ww.flags = ww.flags & ~WINDOW_FULLSCREEN;
+            win32_apply_style(ww);
+            WIN32.SetWindowPos(ww.hwnd, null, ww.saved_rect.left, ww.saved_rect.top, ww.saved_rect.right - ww.saved_rect.left, ww.saved_rect.bottom - ww.saved_rect.top, WIN32.SWP_NOZORDER | WIN32.SWP_NOACTIVATE | WIN32.SWP_FRAMECHANGED);
+        }
+        return;
+    }
+
+    create_window :: (title: string, width: i32, height: i32, flags: WindowFlags) -> Window {
+        result : Window;
+        if width <= 0 || height <= 0 {
+            return result;
+        }
+        win32_ensure_class();
+        allocator := heap_allocator();
+        raw := alloc(&allocator, cast(isize) sizeof(Win32Window));
+        if raw == null {
+            return result;
+        }
+        ww := cast(*Win32Window) raw;
+        ww.hwnd = null;
+        ww.flags = flags;
+        ww.width = width;
+        ww.height = height;
+        ww.events = make_array(Event)(allocator);
+        ww.last_mouse_x = 0;
+        ww.last_mouse_y = 0;
+        ww.has_mouse = false;
+        ww.saved_rect.left = 0;
+        ww.saved_rect.top = 0;
+        ww.saved_rect.right = 0;
+        ww.saved_rect.bottom = 0;
+
+        style : WIN32.DWORD = WIN32.WS_OVERLAPPEDWINDOW;
+        ex_style : WIN32.DWORD = 0;
+        if (flags & WINDOW_BORDERLESS) != 0 {
+            style = WIN32.WS_POPUP;
+        } else if (flags & WINDOW_RESIZABLE) == 0 {
+            style = WIN32.WS_OVERLAPPED | WIN32.WS_CAPTION | WIN32.WS_SYSMENU | WIN32.WS_MINIMIZEBOX;
+        }
+        if (flags & WINDOW_ALWAYS_ON_TOP) != 0 {
+            ex_style = WIN32.WS_EX_TOPMOST;
+        }
+        rect : WIN32.RECT;
+        rect.left = 0;
+        rect.top = 0;
+        rect.right = width;
+        rect.bottom = height;
+        WIN32.AdjustWindowRectEx(&rect, style, 0, ex_style);
+        outer_w := rect.right - rect.left;
+        outer_h := rect.bottom - rect.top;
+
+        class_name := win32_utf8_to_wide("CrestWindow");
+        wide_title := win32_utf8_to_wide(title);
+        if class_name != null && wide_title != null {
+            ww.hwnd = WIN32.CreateWindowExW(ex_style, class_name, wide_title, style, WIN32.CW_USEDEFAULT, WIN32.CW_USEDEFAULT, outer_w, outer_h, null, null, WIN32.GetModuleHandleW(null), cast(*void) ww);
+        }
+        win32_free_wide(class_name);
+        win32_free_wide(wide_title);
+        if ww.hwnd == null {
+            free_array(Event)(&ww.events);
+            free(&allocator, raw);
+            return result;
+        }
+
+        if (flags & WINDOW_HIDDEN) != 0 {
+            // 保持隐藏
+        } else if (flags & WINDOW_MAXIMIZED) != 0 {
+            WIN32.ShowWindow(ww.hwnd, WIN32.SW_SHOWMAXIMIZED);
+        } else if (flags & WINDOW_MINIMIZED) != 0 {
+            WIN32.ShowWindow(ww.hwnd, WIN32.SW_SHOWMINIMIZED);
+        } else {
+            WIN32.ShowWindow(ww.hwnd, WIN32.SW_SHOWNORMAL);
+        }
+        if (flags & WINDOW_FULLSCREEN) != 0 {
+            ww.flags = ww.flags & ~WINDOW_FULLSCREEN;
+            win32_set_fullscreen_impl(ww, true);
+        }
+        client : WIN32.RECT;
+        if WIN32.GetClientRect(ww.hwnd, &client) != 0 {
+            ww.width = client.right - client.left;
+            ww.height = client.bottom - client.top;
+        }
+        result.data = cast(*void) ww;
+        return result;
+    }
+
+    destroy_window :: (w: *Window) -> void {
+        if w == null || w.data == null {
+            return;
+        }
+        ww := cast(*Win32Window) w.data;
+        WIN32.SetWindowLongPtrW(ww.hwnd, WIN32.GWLP_USERDATA, 0);
+        WIN32.DestroyWindow(ww.hwnd);
+        w.data = null;
+        free_array(Event)(&ww.events);
+        allocator := heap_allocator();
+        free(&allocator, cast(*void) ww);
+        return;
+        return;
+    }
+
+    window_get_flags :: (w: *Window) -> WindowFlags {
+        if w == null || w.data == null {
+            return 0;
+        }
+        ww := cast(*Win32Window) w.data;
+        flags := ww.flags;
+        if WIN32.IsIconic(ww.hwnd) != 0 {
+            flags = flags | WINDOW_MINIMIZED;
+        } else {
+            flags = flags & ~WINDOW_MINIMIZED;
+        }
+        if WIN32.IsZoomed(ww.hwnd) != 0 {
+            flags = flags | WINDOW_MAXIMIZED;
+        } else {
+            flags = flags & ~WINDOW_MAXIMIZED;
+        }
+        if WIN32.IsWindowVisible(ww.hwnd) == 0 {
+            flags = flags | WINDOW_HIDDEN;
+        } else {
+            flags = flags & ~WINDOW_HIDDEN;
+        }
+        ww.flags = flags;
+        return flags;
+    }
+
+    window_set_title :: (w: *Window, title: string) -> void {
+        if w == null || w.data == null {
+            return;
+        }
+        ww := cast(*Win32Window) w.data;
+        wide := win32_utf8_to_wide(title);
+        if wide == null {
+            return;
+        }
+        WIN32.SetWindowTextW(ww.hwnd, wide);
+        win32_free_wide(wide);
+        return;
+    }
+
+    window_get_size :: (w: *Window) -> struct { i32, i32 } {
+        if w == null || w.data == null {
+            return .{ 0i32, 0i32 };
+        }
+        ww := cast(*Win32Window) w.data;
+        rect : WIN32.RECT;
+        if WIN32.GetClientRect(ww.hwnd, &rect) != 0 {
+            ww.width = rect.right - rect.left;
+            ww.height = rect.bottom - rect.top;
+        }
+        return .{ ww.width, ww.height };
+    }
+
+    window_set_size :: (w: *Window, width: i32, height: i32) -> void {
+        if w == null || w.data == null || width <= 0 || height <= 0 {
+            return;
+        }
+        ww := cast(*Win32Window) w.data;
+        style := cast(u32) WIN32.GetWindowLongPtrW(ww.hwnd, WIN32.GWL_STYLE);
+        ex_style := cast(u32) WIN32.GetWindowLongPtrW(ww.hwnd, WIN32.GWL_EXSTYLE);
+        rect : WIN32.RECT;
+        rect.left = 0;
+        rect.top = 0;
+        rect.right = width;
+        rect.bottom = height;
+        WIN32.AdjustWindowRectEx(&rect, style, 0, ex_style);
+        outer_w := rect.right - rect.left;
+        outer_h := rect.bottom - rect.top;
+        WIN32.SetWindowPos(ww.hwnd, null, 0, 0, outer_w, outer_h, WIN32.SWP_NOMOVE | WIN32.SWP_NOZORDER | WIN32.SWP_NOACTIVATE);
+        ww.width = width;
+        ww.height = height;
+        return;
+    }
+
+    window_get_position :: (w: *Window) -> struct { i32, i32 } {
+        if w == null || w.data == null {
+            return .{ 0i32, 0i32 };
+        }
+        ww := cast(*Win32Window) w.data;
+        rect : WIN32.RECT;
+        if WIN32.GetWindowRect(ww.hwnd, &rect) != 0 {
+            return .{ rect.left, rect.top };
+        }
+        return .{ 0i32, 0i32 };
+    }
+
+    window_set_position :: (w: *Window, x: i32, y: i32) -> void {
+        if w == null || w.data == null {
+            return;
+        }
+        ww := cast(*Win32Window) w.data;
+        WIN32.SetWindowPos(ww.hwnd, null, x, y, 0, 0, WIN32.SWP_NOSIZE | WIN32.SWP_NOZORDER | WIN32.SWP_NOACTIVATE);
+        return;
+    }
+
+    window_show :: (w: *Window) -> void {
+        if w == null || w.data == null {
+            return;
+        }
+        ww := cast(*Win32Window) w.data;
+        WIN32.ShowWindow(ww.hwnd, WIN32.SW_SHOW);
+        return;
+    }
+
+    window_hide :: (w: *Window) -> void {
+        if w == null || w.data == null {
+            return;
+        }
+        ww := cast(*Win32Window) w.data;
+        WIN32.ShowWindow(ww.hwnd, WIN32.SW_HIDE);
+        return;
+    }
+
+    window_focus :: (w: *Window) -> void {
+        if w == null || w.data == null {
+            return;
+        }
+        ww := cast(*Win32Window) w.data;
+        if WIN32.IsIconic(ww.hwnd) != 0 {
+            WIN32.ShowWindow(ww.hwnd, WIN32.SW_RESTORE);
+        }
+        WIN32.SetForegroundWindow(ww.hwnd);
+        WIN32.SetFocus(ww.hwnd);
+        return;
+    }
+
+    window_maximize :: (w: *Window) -> void {
+        if w == null || w.data == null {
+            return;
+        }
+        ww := cast(*Win32Window) w.data;
+        WIN32.ShowWindow(ww.hwnd, WIN32.SW_SHOWMAXIMIZED);
+        return;
+    }
+
+    window_minimize :: (w: *Window) -> void {
+        if w == null || w.data == null {
+            return;
+        }
+        ww := cast(*Win32Window) w.data;
+        WIN32.ShowWindow(ww.hwnd, WIN32.SW_SHOWMINIMIZED);
+        return;
+    }
+
+    window_restore :: (w: *Window) -> void {
+        if w == null || w.data == null {
+            return;
+        }
+        ww := cast(*Win32Window) w.data;
+        WIN32.ShowWindow(ww.hwnd, WIN32.SW_RESTORE);
+        return;
+    }
+
+    window_set_fullscreen :: (w: *Window, fullscreen: bool) -> void {
+        if w == null || w.data == null {
+            return;
+        }
+        ww := cast(*Win32Window) w.data;
+        win32_set_fullscreen_impl(ww, fullscreen);
+        return;
+    }
+
+    window_set_resizable :: (w: *Window, resizable: bool) -> void {
+        if w == null || w.data == null {
+            return;
+        }
+        ww := cast(*Win32Window) w.data;
+        if resizable {
+            ww.flags = ww.flags | WINDOW_RESIZABLE;
+        } else {
+            ww.flags = ww.flags & ~WINDOW_RESIZABLE;
+        }
+        win32_apply_style(ww);
+        return;
+    }
+
+    window_set_borderless :: (w: *Window, borderless: bool) -> void {
+        if w == null || w.data == null {
+            return;
+        }
+        ww := cast(*Win32Window) w.data;
+        if borderless {
+            ww.flags = ww.flags | WINDOW_BORDERLESS;
+        } else {
+            ww.flags = ww.flags & ~WINDOW_BORDERLESS;
+        }
+        win32_apply_style(ww);
+        return;
+    }
+
+    window_set_always_on_top :: (w: *Window, on_top: bool) -> void {
+        if w == null || w.data == null {
+            return;
+        }
+        ww := cast(*Win32Window) w.data;
+        if on_top {
+            ww.flags = ww.flags | WINDOW_ALWAYS_ON_TOP;
+            WIN32.SetWindowPos(ww.hwnd, win32_int_to_ptr(-1), 0, 0, 0, 0, WIN32.SWP_NOMOVE | WIN32.SWP_NOSIZE | WIN32.SWP_NOACTIVATE);
+        } else {
+            ww.flags = ww.flags & ~WINDOW_ALWAYS_ON_TOP;
+            WIN32.SetWindowPos(ww.hwnd, win32_int_to_ptr(-2), 0, 0, 0, 0, WIN32.SWP_NOMOVE | WIN32.SWP_NOSIZE | WIN32.SWP_NOACTIVATE);
+        }
+        return;
+    }
+
+    window_get_handle :: (w: *Window) -> *void {
+        if w == null || w.data == null {
+            return null;
+        }
+        ww := cast(*Win32Window) w.data;
+        return ww.hwnd;
+    }
+
+    window_get_display :: (w: *Window) -> *void {
+        return null;
+    }
+
+    poll_event :: (w: *Window, out: *Event) -> bool {
+        if w == null || w.data == null {
+            return false;
+        }
+        ww := cast(*Win32Window) w.data;
+        msg : WIN32.MSG;
+        for WIN32.PeekMessageW(&msg, null, 0, 0, WIN32.PM_REMOVE) != 0 {
+            if msg.message == WIN32.WM_QUIT {
+                ev : Event;
+                ev.type = EventType.Quit;
+                win32_push_event(ww, ev);
+            } else {
+                WIN32.TranslateMessage(&msg);
+                WIN32.DispatchMessageW(&msg);
+            }
+        }
+        if ww.events.data.count == 0 {
+            return false;
+        }
+        ev := ww.events.data[0];
+        array_remove(Event)(&ww.events, 0);
+        ^out = ev;
+        return true;
+    }
+} else {
+    X11 :: import "vendor/x11"
+
     WindowIdBits :: union {
         n: usize;
         p: *void;
     }
 
-    XOpenDisplayFn :: *(*u8) -> *void;
-    XCloseDisplayFn :: *(*void) -> i32;
-    XDefaultScreenFn :: *(*void) -> i32;
-    XRootWindowFn :: *(*void, i32) -> usize;
-    XCreateColormapFn :: *(*void, usize, *void, i32) -> usize;
-    XCreateWindowFn :: *(*void, usize, i32, i32, u32, u32, u32, i32, u32, *void, usize, *void) -> usize;
-    XMapWindowFn :: *(*void, usize) -> i32;
-    XStoreNameFn :: *(*void, usize, *u8) -> i32;
-    XFlushFn :: *(*void) -> i32;
-    XPendingFn :: *(*void) -> i32;
-    XNextEventFn :: *(*void, *void) -> i32;
-    XDestroyWindowFn :: *(*void, usize) -> i32;
-    XFreeColormapFn :: *(*void, usize) -> i32;
-    XFreeFn :: *(*void) -> i32;
-    XLookupKeysymFn :: *(*void, i32) -> usize;
-    XInternAtomFn :: *(*void, *u8, i32) -> usize;
-    XSetWMProtocolsFn :: *(*void, usize, *usize, i32) -> i32;
-    GlxChooseVisualFn :: *(*void, i32, *[15]i32) -> *void;
-    GlxCreateContextFn :: *(*void, *void, *void, i32) -> *void;
-    GlxMakeCurrentFn :: *(*void, usize, *void) -> i32;
-    GlxSwapBuffersFn :: *(*void, usize) -> void;
-    GlxDestroyContextFn :: *(*void, *void) -> void;
-
-    X11Backend :: struct {
-        display: *void;
-        window_id: usize;
-        colormap: usize;
-        context: *void;
-        visual: *void;
+    X11Window :: struct {
+        display: *X11.Display;
+        window_id: X11.Window;
         screen: i32;
-        delete_atom: usize;
-        lib_x11: std.DynamicLibrary;
-        lib_gl: std.DynamicLibrary;
-        open_display: XOpenDisplayFn;
-        close_display: XCloseDisplayFn;
-        default_screen: XDefaultScreenFn;
-        root_window: XRootWindowFn;
-        create_colormap: XCreateColormapFn;
-        create_window: XCreateWindowFn;
-        map_window: XMapWindowFn;
-        store_name: XStoreNameFn;
-        flush: XFlushFn;
-        pending: XPendingFn;
-        next_event: XNextEventFn;
-        destroy_window: XDestroyWindowFn;
-        free_colormap: XFreeColormapFn;
-        xfree: XFreeFn;
-        lookup_keysym: XLookupKeysymFn;
-        intern_atom: XInternAtomFn;
-        set_wm_protocols: XSetWMProtocolsFn;
-        glx_choose_visual: GlxChooseVisualFn;
-        glx_create_context: GlxCreateContextFn;
-        glx_make_current: GlxMakeCurrentFn;
-        glx_swap_buffers: GlxSwapBuffersFn;
-        glx_destroy_context: GlxDestroyContextFn;
+        flags: WindowFlags;
+        width: i32;
+        height: i32;
+        last_x: i32;
+        last_y: i32;
+        last_mouse_x: i32;
+        last_mouse_y: i32;
+        has_mouse: bool;
+        events: Array(Event);
+        delete_atom: X11.Atom;
+        protocols_atom: X11.Atom;
+        wm_state_atom: X11.Atom;
+        fullscreen_atom: X11.Atom;
+        above_atom: X11.Atom;
+        maximized_vert_atom: X11.Atom;
+        maximized_horz_atom: X11.Atom;
+        saved_x: i32;
+        saved_y: i32;
+        saved_width: i32;
+        saved_height: i32;
     }
 
-    x11_abandon :: (backend: *X11Backend) -> void {
-        std.dynamic_library_free(&backend.lib_x11);
-        std.dynamic_library_free(&backend.lib_gl);
-
-        allocator := std.heap_allocator();
-        std.free(&allocator, cast(*void) backend);
+    x11_push_event :: (ww: *X11Window, ev: Event) -> void {
+        array_push_back(Event)(&ww.events, ev);
+        return;
         return;
     }
 
-    x11_destroy :: (backend: *X11Backend) -> void {
-        if backend.display != null {
-            if backend.glx_make_current != null {
-                backend.glx_make_current(backend.display, 0, null);
-            }
-            if backend.context != null && backend.glx_destroy_context != null {
-                backend.glx_destroy_context(backend.display, backend.context);
-            }
-            if backend.window_id != 0 && backend.destroy_window != null {
-                backend.destroy_window(backend.display, backend.window_id);
-            }
-            if backend.colormap != 0 && backend.free_colormap != null {
-                backend.free_colormap(backend.display, backend.colormap);
-            }
-            if backend.visual != null && backend.xfree != null {
-                backend.xfree(backend.visual);
-            }
-            if backend.close_display != null {
-                backend.close_display(backend.display);
-            }
+    x11_to_cstr :: (text: string) -> *u8 {
+        allocator := heap_allocator();
+        buf := cast(*u8) alloc(&allocator, text.count + 1);
+        if buf == null {
+            return null;
         }
-        x11_abandon(backend);
+        if text.count > 0 {
+            mem_copy([]u8.{ buf, text.count }, text);
+        }
+        tail := buf + text.count;
+        ^tail = 0;
+        return buf;
+    }
+
+    x11_free_cstr :: (text: *u8) -> void {
+        if text == null {
+            return;
+        }
+        allocator := heap_allocator();
+        free(&allocator, cast(*void) text);
         return;
     }
 
-    x11_make_window :: (title: *u8, width: i32, height: i32) -> Window {
-        w : Window;
-        w.width = width;
-        w.height = height;
-        w.should_close = false;
-
-        allocator := std.heap_allocator();
-        backend := cast(*X11Backend) std.alloc(&allocator, cast(isize)sizeof(X11Backend));
-        if backend == null {
-            return w;
+    x11_key_from_keysym :: (ks: X11.KeySym) -> Key {
+        if ks >= 0x61 && ks <= 0x7A {
+            if ks == 0x61 {
+                return Key.A;
+            }
+            if ks == 0x62 {
+                return Key.B;
+            }
+            if ks == 0x63 {
+                return Key.C;
+            }
+            if ks == 0x64 {
+                return Key.D;
+            }
+            if ks == 0x65 {
+                return Key.E;
+            }
+            if ks == 0x66 {
+                return Key.F;
+            }
+            if ks == 0x67 {
+                return Key.G;
+            }
+            if ks == 0x68 {
+                return Key.H;
+            }
+            if ks == 0x69 {
+                return Key.I;
+            }
+            if ks == 0x6A {
+                return Key.J;
+            }
+            if ks == 0x6B {
+                return Key.K;
+            }
+            if ks == 0x6C {
+                return Key.L;
+            }
+            if ks == 0x6D {
+                return Key.M;
+            }
+            if ks == 0x6E {
+                return Key.N;
+            }
+            if ks == 0x6F {
+                return Key.O;
+            }
+            if ks == 0x70 {
+                return Key.P;
+            }
+            if ks == 0x71 {
+                return Key.Q;
+            }
+            if ks == 0x72 {
+                return Key.R;
+            }
+            if ks == 0x73 {
+                return Key.S;
+            }
+            if ks == 0x74 {
+                return Key.T;
+            }
+            if ks == 0x75 {
+                return Key.U;
+            }
+            if ks == 0x76 {
+                return Key.V;
+            }
+            if ks == 0x77 {
+                return Key.W;
+            }
+            if ks == 0x78 {
+                return Key.X;
+            }
+            if ks == 0x79 {
+                return Key.Y;
+            }
+            if ks == 0x7A {
+                return Key.Z;
+            }
         }
-        w.backend = cast(*void) backend;
-
-        backend.lib_x11 = std.make_dynamic_library("libX11.so.6".data);
-        backend.lib_gl = std.make_dynamic_library("libGL.so.1".data);
-        if backend.lib_x11.handle == null || backend.lib_gl.handle == null {
-            x11_abandon(backend);
-            w.backend = null;
-            return w;
+        if ks >= 0x41 && ks <= 0x5A {
+            if ks == 0x41 {
+                return Key.A;
+            }
+            if ks == 0x42 {
+                return Key.B;
+            }
+            if ks == 0x43 {
+                return Key.C;
+            }
+            if ks == 0x44 {
+                return Key.D;
+            }
+            if ks == 0x45 {
+                return Key.E;
+            }
+            if ks == 0x46 {
+                return Key.F;
+            }
+            if ks == 0x47 {
+                return Key.G;
+            }
+            if ks == 0x48 {
+                return Key.H;
+            }
+            if ks == 0x49 {
+                return Key.I;
+            }
+            if ks == 0x4A {
+                return Key.J;
+            }
+            if ks == 0x4B {
+                return Key.K;
+            }
+            if ks == 0x4C {
+                return Key.L;
+            }
+            if ks == 0x4D {
+                return Key.M;
+            }
+            if ks == 0x4E {
+                return Key.N;
+            }
+            if ks == 0x4F {
+                return Key.O;
+            }
+            if ks == 0x50 {
+                return Key.P;
+            }
+            if ks == 0x51 {
+                return Key.Q;
+            }
+            if ks == 0x52 {
+                return Key.R;
+            }
+            if ks == 0x53 {
+                return Key.S;
+            }
+            if ks == 0x54 {
+                return Key.T;
+            }
+            if ks == 0x55 {
+                return Key.U;
+            }
+            if ks == 0x56 {
+                return Key.V;
+            }
+            if ks == 0x57 {
+                return Key.W;
+            }
+            if ks == 0x58 {
+                return Key.X;
+            }
+            if ks == 0x59 {
+                return Key.Y;
+            }
+            if ks == 0x5A {
+                return Key.Z;
+            }
         }
-
-        backend.open_display = cast(XOpenDisplayFn) std.dynamic_library_symbol(&backend.lib_x11, "XOpenDisplay".data);
-        backend.close_display = cast(XCloseDisplayFn) std.dynamic_library_symbol(&backend.lib_x11, "XCloseDisplay".data);
-        backend.default_screen = cast(XDefaultScreenFn) std.dynamic_library_symbol(&backend.lib_x11, "XDefaultScreen".data);
-        backend.root_window = cast(XRootWindowFn) std.dynamic_library_symbol(&backend.lib_x11, "XRootWindow".data);
-        backend.create_colormap = cast(XCreateColormapFn) std.dynamic_library_symbol(&backend.lib_x11, "XCreateColormap".data);
-        backend.create_window = cast(XCreateWindowFn) std.dynamic_library_symbol(&backend.lib_x11, "XCreateWindow".data);
-        backend.map_window = cast(XMapWindowFn) std.dynamic_library_symbol(&backend.lib_x11, "XMapWindow".data);
-        backend.store_name = cast(XStoreNameFn) std.dynamic_library_symbol(&backend.lib_x11, "XStoreName".data);
-        backend.flush = cast(XFlushFn) std.dynamic_library_symbol(&backend.lib_x11, "XFlush".data);
-        backend.pending = cast(XPendingFn) std.dynamic_library_symbol(&backend.lib_x11, "XPending".data);
-        backend.next_event = cast(XNextEventFn) std.dynamic_library_symbol(&backend.lib_x11, "XNextEvent".data);
-        backend.destroy_window = cast(XDestroyWindowFn) std.dynamic_library_symbol(&backend.lib_x11, "XDestroyWindow".data);
-        backend.free_colormap = cast(XFreeColormapFn) std.dynamic_library_symbol(&backend.lib_x11, "XFreeColormap".data);
-        backend.xfree = cast(XFreeFn) std.dynamic_library_symbol(&backend.lib_x11, "XFree".data);
-        backend.lookup_keysym = cast(XLookupKeysymFn) std.dynamic_library_symbol(&backend.lib_x11, "XLookupKeysym".data);
-        backend.intern_atom = cast(XInternAtomFn) std.dynamic_library_symbol(&backend.lib_x11, "XInternAtom".data);
-        backend.set_wm_protocols = cast(XSetWMProtocolsFn) std.dynamic_library_symbol(&backend.lib_x11, "XSetWMProtocols".data);
-        backend.glx_choose_visual = cast(GlxChooseVisualFn) std.dynamic_library_symbol(&backend.lib_gl, "glXChooseVisual".data);
-        backend.glx_create_context = cast(GlxCreateContextFn) std.dynamic_library_symbol(&backend.lib_gl, "glXCreateContext".data);
-        backend.glx_make_current = cast(GlxMakeCurrentFn) std.dynamic_library_symbol(&backend.lib_gl, "glXMakeCurrent".data);
-        backend.glx_swap_buffers = cast(GlxSwapBuffersFn) std.dynamic_library_symbol(&backend.lib_gl, "glXSwapBuffers".data);
-        backend.glx_destroy_context = cast(GlxDestroyContextFn) std.dynamic_library_symbol(&backend.lib_gl, "glXDestroyContext".data);
-
-        if backend.open_display == null || backend.close_display == null
-            || backend.default_screen == null || backend.root_window == null
-            || backend.create_colormap == null || backend.create_window == null
-            || backend.map_window == null || backend.store_name == null
-            || backend.flush == null || backend.pending == null
-            || backend.next_event == null || backend.destroy_window == null
-            || backend.free_colormap == null || backend.xfree == null
-            || backend.lookup_keysym == null || backend.intern_atom == null
-            || backend.set_wm_protocols == null
-            || backend.glx_choose_visual == null || backend.glx_create_context == null
-            || backend.glx_make_current == null || backend.glx_swap_buffers == null
-            || backend.glx_destroy_context == null {
-            x11_abandon(backend);
-            w.backend = null;
-            return w;
+        if ks >= 0x30 && ks <= 0x39 {
+            if ks == 0x30 {
+                return Key.Num0;
+            }
+            if ks == 0x31 {
+                return Key.Num1;
+            }
+            if ks == 0x32 {
+                return Key.Num2;
+            }
+            if ks == 0x33 {
+                return Key.Num3;
+            }
+            if ks == 0x34 {
+                return Key.Num4;
+            }
+            if ks == 0x35 {
+                return Key.Num5;
+            }
+            if ks == 0x36 {
+                return Key.Num6;
+            }
+            if ks == 0x37 {
+                return Key.Num7;
+            }
+            if ks == 0x38 {
+                return Key.Num8;
+            }
+            if ks == 0x39 {
+                return Key.Num9;
+            }
         }
-
-        backend.display = backend.open_display(null);
-        if backend.display == null {
-            x11_abandon(backend);
-            w.backend = null;
-            return w;
+        if ks == X11.XK_Escape {
+            return Key.Escape;
         }
-
-        backend.screen = backend.default_screen(backend.display);
-        root := backend.root_window(backend.display, backend.screen);
-
-        // GLX_RGBA, GLX_DOUBLEBUFFER, RGBA 8/8/8/8, DEPTH 24, STENCIL 8, None
-        glx_attribs : [15]i32 = {4i32, 5, 8, 8, 9, 8, 10, 8, 11, 8, 12, 24, 13, 8, 0};
-        backend.visual = backend.glx_choose_visual(backend.display, backend.screen, &glx_attribs);
-        if backend.visual == null {
-            x11_destroy(backend);
-            w.backend = null;
-            return w;
+        if ks == X11.XK_Return {
+            return Key.Enter;
         }
-        vi := cast(*XVisualInfo) backend.visual;
-
-        backend.colormap = backend.create_colormap(backend.display, root, vi.visual, 0);
-        if backend.colormap == 0 {
-            x11_destroy(backend);
-            w.backend = null;
-            return w;
+        if ks == X11.XK_BackSpace {
+            return Key.Backspace;
         }
+        if ks == X11.XK_Tab {
+            return Key.Tab;
+        }
+        if ks == 0x20 {
+            return Key.Space;
+        }
+        if ks == X11.XK_Left {
+            return Key.Left;
+        }
+        if ks == X11.XK_Right {
+            return Key.Right;
+        }
+        if ks == X11.XK_Up {
+            return Key.Up;
+        }
+        if ks == X11.XK_Down {
+            return Key.Down;
+        }
+        if ks == X11.XK_Home {
+            return Key.Home;
+        }
+        if ks == X11.XK_End {
+            return Key.End;
+        }
+        if ks == X11.XK_Prior {
+            return Key.PageUp;
+        }
+        if ks == X11.XK_Next {
+            return Key.PageDown;
+        }
+        if ks == X11.XK_Insert {
+            return Key.Insert;
+        }
+        if ks == X11.XK_Delete {
+            return Key.Delete;
+        }
+        if ks == X11.XK_F1 {
+            return Key.F1;
+        }
+        if ks == X11.XK_F2 {
+            return Key.F2;
+        }
+        if ks == X11.XK_F3 {
+            return Key.F3;
+        }
+        if ks == X11.XK_F4 {
+            return Key.F4;
+        }
+        if ks == X11.XK_F5 {
+            return Key.F5;
+        }
+        if ks == X11.XK_F6 {
+            return Key.F6;
+        }
+        if ks == X11.XK_F7 {
+            return Key.F7;
+        }
+        if ks == X11.XK_F8 {
+            return Key.F8;
+        }
+        if ks == X11.XK_F9 {
+            return Key.F9;
+        }
+        if ks == X11.XK_F10 {
+            return Key.F10;
+        }
+        if ks == X11.XK_F11 {
+            return Key.F11;
+        }
+        if ks == X11.XK_F12 {
+            return Key.F12;
+        }
+        if ks == X11.XK_Shift_L {
+            return Key.LeftShift;
+        }
+        if ks == X11.XK_Shift_R {
+            return Key.RightShift;
+        }
+        if ks == X11.XK_Control_L {
+            return Key.LeftControl;
+        }
+        if ks == X11.XK_Control_R {
+            return Key.RightControl;
+        }
+        if ks == X11.XK_Alt_L {
+            return Key.LeftAlt;
+        }
+        if ks == X11.XK_Alt_R {
+            return Key.RightAlt;
+        }
+        if ks == X11.XK_Super_L {
+            return Key.LeftSuper;
+        }
+        if ks == X11.XK_Super_R {
+            return Key.RightSuper;
+        }
+        if ks == X11.XK_Caps_Lock {
+            return Key.CapsLock;
+        }
+        if ks == X11.XK_Scroll_Lock {
+            return Key.ScrollLock;
+        }
+        if ks == X11.XK_Sys_Req {
+            return Key.PrintScreen;
+        }
+        if ks == X11.XK_Pause {
+            return Key.Pause;
+        }
+        if ks == 0x2D {
+            return Key.Minus;
+        }
+        if ks == 0x3D {
+            return Key.Equal;
+        }
+        if ks == 0x5B {
+            return Key.LeftBracket;
+        }
+        if ks == 0x5D {
+            return Key.RightBracket;
+        }
+        if ks == 0x5C {
+            return Key.Backslash;
+        }
+        if ks == 0x3B {
+            return Key.Semicolon;
+        }
+        if ks == 0x27 {
+            return Key.Apostrophe;
+        }
+        if ks == 0x60 {
+            return Key.Grave;
+        }
+        if ks == 0x2C {
+            return Key.Comma;
+        }
+        if ks == 0x2E {
+            return Key.Period;
+        }
+        if ks == 0x2F {
+            return Key.Slash;
+        }
+        return Key.Unknown;
+    }
 
-        attrs : XSetWindowAttributes;
+    x11_mods_from_state :: (state: u32) -> KeyMods {
+        mods : KeyMods = 0;
+        if (state & X11.ShiftMask) != 0 {
+            mods = mods | MOD_SHIFT;
+        }
+        if (state & X11.ControlMask) != 0 {
+            mods = mods | MOD_CONTROL;
+        }
+        if (state & X11.Mod1Mask) != 0 {
+            mods = mods | MOD_ALT;
+        }
+        if (state & X11.Mod4Mask) != 0 {
+            mods = mods | MOD_SUPER;
+        }
+        return mods;
+    }
+
+    x11_update_wm_state :: (ww: *X11Window) -> void {
+        atoms : [4]X11.Atom;
+        count : i32 = 0;
+        if (ww.flags & WINDOW_FULLSCREEN) != 0 {
+            atoms[count] = ww.fullscreen_atom;
+            count = count + 1;
+        }
+        if (ww.flags & WINDOW_ALWAYS_ON_TOP) != 0 {
+            atoms[count] = ww.above_atom;
+            count = count + 1;
+        }
+        if (ww.flags & WINDOW_MAXIMIZED) != 0 {
+            atoms[count] = ww.maximized_vert_atom;
+            count = count + 1;
+            atoms[count] = ww.maximized_horz_atom;
+            count = count + 1;
+        }
+        if count > 0 {
+            X11.XChangeProperty(ww.display, ww.window_id, ww.wm_state_atom, X11.XA_ATOM, 32, X11.PropModeReplace, cast(*u8) &atoms, count);
+        } else {
+            X11.XDeleteProperty(ww.display, ww.window_id, ww.wm_state_atom);
+        }
+        X11.XFlush(ww.display);
+        return;
+    }
+
+    x11_get_geometry :: (ww: *X11Window, out_x: *i32, out_y: *i32, out_w: *i32, out_h: *i32) -> void {
+        attrs : X11.XWindowAttributes;
+        if X11.XGetWindowAttributes(ww.display, ww.window_id, &attrs) != 0 {
+            ^out_w = attrs.width;
+            ^out_h = attrs.height;
+        }
+        root := X11.XRootWindow(ww.display, ww.screen);
+        dest_x : i32 = 0;
+        dest_y : i32 = 0;
+        child : X11.Window = 0;
+        if X11.XTranslateCoordinates(ww.display, ww.window_id, root, 0, 0, &dest_x, &dest_y, &child) != 0 {
+            ^out_x = dest_x;
+            ^out_y = dest_y;
+        }
+        return;
+    }
+
+    x11_handle_event :: (ww: *X11Window, ev: *X11.XEvent) -> void {
+        if ev.type == X11.KeyPress || ev.type == X11.KeyRelease {
+            key_event := cast(*X11.XKeyEvent) ev;
+            ks := X11.XLookupKeysym(key_event, 0);
+            key := x11_key_from_keysym(ks);
+            mods := x11_mods_from_state(key_event.state);
+            out_ev : Event;
+            if ev.type == X11.KeyPress {
+                out_ev.type = EventType.KeyDown;
+            } else {
+                out_ev.type = EventType.KeyUp;
+            }
+            out_ev.key = KeyEvent.{ type = out_ev.type, key = key, mods = mods, repeat = false };
+            x11_push_event(ww, out_ev);
+            if ev.type == X11.KeyPress {
+                ch : u8 = 0;
+                lookup_sym : X11.KeySym = 0;
+                n := X11.XLookupString(key_event, &ch, 1, &lookup_sym, null);
+                if n > 0 && ch >= 32 && ch != 127 {
+                    text_ev : Event;
+                    text_ev.type = EventType.TextInput;
+                    text_ev.text = TextInputEvent.{ type = EventType.TextInput, codepoint = cast(u32) ch };
+                    x11_push_event(ww, text_ev);
+                }
+            }
+            return;
+        }
+        if ev.type == X11.MotionNotify {
+            x := ev.motion.x;
+            y := ev.motion.y;
+            dx := x - ww.last_mouse_x;
+            dy := y - ww.last_mouse_y;
+            if !ww.has_mouse {
+                dx = 0;
+                dy = 0;
+                ww.has_mouse = true;
+            }
+            ww.last_mouse_x = x;
+            ww.last_mouse_y = y;
+            out_ev : Event;
+            out_ev.type = EventType.MouseMove;
+            out_ev.mouse_move = MouseMoveEvent.{ type = EventType.MouseMove, x = x, y = y, dx = dx, dy = dy, mods = x11_mods_from_state(ev.motion.state) };
+            x11_push_event(ww, out_ev);
+            return;
+        }
+        if ev.type == X11.ButtonPress || ev.type == X11.ButtonRelease {
+            xbutton := ev.button.button;
+            mods := x11_mods_from_state(ev.button.state);
+            x := ev.button.x;
+            y := ev.button.y;
+            ww.last_mouse_x = x;
+            ww.last_mouse_y = y;
+            ww.has_mouse = true;
+            if xbutton >= 4 && xbutton <= 7 {
+                if ev.type == X11.ButtonPress {
+                    wheel_ev : Event;
+                    wheel_ev.type = EventType.MouseWheel;
+                    dx : f32 = 0.0;
+                    dy : f32 = 0.0;
+                    if xbutton == 4 {
+                        dy = 1.0;
+                    } else if xbutton == 5 {
+                        dy = -1.0;
+                    } else if xbutton == 6 {
+                        dx = -1.0;
+                    } else if xbutton == 7 {
+                        dx = 1.0;
+                    }
+                    wheel_ev.mouse_wheel = MouseWheelEvent.{ type = EventType.MouseWheel, dx = dx, dy = dy, mods = mods };
+                    x11_push_event(ww, wheel_ev);
+                }
+                return;
+            }
+            button : MouseButton = MouseButton.Left;
+            if xbutton == X11.Button1 {
+                button = MouseButton.Left;
+            } else if xbutton == X11.Button2 {
+                button = MouseButton.Middle;
+            } else if xbutton == X11.Button3 {
+                button = MouseButton.Right;
+            } else if xbutton == 8 {
+                button = MouseButton.X1;
+            } else if xbutton == 9 {
+                button = MouseButton.X2;
+            }
+            down := ev.type == X11.ButtonPress;
+            out_ev : Event;
+            if down {
+                out_ev.type = EventType.MouseDown;
+            } else {
+                out_ev.type = EventType.MouseUp;
+            }
+            out_ev.mouse_button = MouseButtonEvent.{ type = out_ev.type, button = button, pressed = down, x = x, y = y, mods = mods };
+            x11_push_event(ww, out_ev);
+            return;
+        }
+        if ev.type == X11.ConfigureNotify {
+            new_x := ev.configure.x;
+            new_y := ev.configure.y;
+            new_w := ev.configure.width;
+            new_h := ev.configure.height;
+            size_changed := new_w != ww.width || new_h != ww.height;
+            move_changed := new_x != ww.last_x || new_y != ww.last_y;
+            ww.last_x = new_x;
+            ww.last_y = new_y;
+            if new_w > 0 && new_h > 0 {
+                ww.width = new_w;
+                ww.height = new_h;
+            }
+            if size_changed && new_w > 0 && new_h > 0 {
+                resize_ev : Event;
+                resize_ev.type = EventType.Resized;
+                resize_ev.resize = ResizeEvent.{ type = EventType.Resized, width = new_w, height = new_h };
+                x11_push_event(ww, resize_ev);
+            }
+            if move_changed {
+                move_ev : Event;
+                move_ev.type = EventType.Moved;
+                move_ev.move = MoveEvent.{ type = EventType.Moved, x = new_x, y = new_y };
+                x11_push_event(ww, move_ev);
+            }
+            return;
+        }
+        if ev.type == X11.FocusIn {
+            out_ev : Event;
+            out_ev.type = EventType.FocusGained;
+            out_ev.focus = FocusEvent.{ type = EventType.FocusGained, focused = true };
+            x11_push_event(ww, out_ev);
+            return;
+        }
+        if ev.type == X11.FocusOut {
+            out_ev : Event;
+            out_ev.type = EventType.FocusLost;
+            out_ev.focus = FocusEvent.{ type = EventType.FocusLost, focused = false };
+            x11_push_event(ww, out_ev);
+            return;
+        }
+        if ev.type == X11.ClientMessage {
+            if ev.client.message_type == ww.protocols_atom && ev.client.data[0] == ww.delete_atom {
+                out_ev : Event;
+                out_ev.type = EventType.CloseRequested;
+                x11_push_event(ww, out_ev);
+            }
+            return;
+        }
+        if ev.type == X11.DestroyNotify {
+            if ev.destroy_window.window == ww.window_id {
+                out_ev : Event;
+                out_ev.type = EventType.CloseRequested;
+                x11_push_event(ww, out_ev);
+            }
+            return;
+        }
+        return;
+    }
+
+    create_window :: (title: string, width: i32, height: i32, flags: WindowFlags) -> Window {
+        result : Window;
+        if width <= 0 || height <= 0 {
+            return result;
+        }
+        allocator := heap_allocator();
+        raw := alloc(&allocator, cast(isize) sizeof(X11Window));
+        if raw == null {
+            return result;
+        }
+        ww := cast(*X11Window) raw;
+        ww.display = null;
+        ww.window_id = 0;
+        ww.screen = 0;
+        ww.flags = flags;
+        ww.width = width;
+        ww.height = height;
+        ww.last_x = 0;
+        ww.last_y = 0;
+        ww.last_mouse_x = 0;
+        ww.last_mouse_y = 0;
+        ww.has_mouse = false;
+        ww.events = make_array(Event)(allocator);
+        ww.delete_atom = 0;
+        ww.protocols_atom = 0;
+        ww.wm_state_atom = 0;
+        ww.fullscreen_atom = 0;
+        ww.above_atom = 0;
+        ww.maximized_vert_atom = 0;
+        ww.maximized_horz_atom = 0;
+        ww.saved_x = 0;
+        ww.saved_y = 0;
+        ww.saved_width = 0;
+        ww.saved_height = 0;
+
+        ww.display = X11.XOpenDisplay(null);
+        if ww.display == null {
+            free_array(Event)(&ww.events);
+            free(&allocator, raw);
+            return result;
+        }
+        ww.screen = X11.XDefaultScreen(ww.display);
+        root := X11.XRootWindow(ww.display, ww.screen);
+
+        attrs : X11.XSetWindowAttributes;
         attrs.background_pixmap = 0;
         attrs.background_pixel = 0;
         attrs.border_pixmap = 0;
@@ -639,137 +1888,335 @@ Window :: struct {
         attrs.backing_planes = 0;
         attrs.backing_pixel = 0;
         attrs.save_under = 0;
-        attrs.event_mask = 0x28001;      // KeyPressMask | ExposureMask | StructureNotifyMask
+        attrs.event_mask = X11.KeyPressMask | X11.KeyReleaseMask | X11.ButtonPressMask | X11.ButtonReleaseMask | X11.PointerMotionMask | X11.StructureNotifyMask | X11.FocusChangeMask | X11.ExposureMask;
         attrs.do_not_propagate_mask = 0;
         attrs.override_redirect = 0;
-        attrs.colormap = backend.colormap;
-
-        backend.window_id = backend.create_window(
-            backend.display, root, 0, 0, cast(u32) width, cast(u32) height,
-            0, vi.depth, 1, vi.visual, 0x2800, &attrs   // CWEventMask | CWColormap
-        );
-        if backend.window_id == 0 {
-            x11_destroy(backend);
-            w.backend = null;
-            return w;
+        attrs.colormap = 0;
+        attrs.cursor = 0;
+        mask : usize = X11.CWEventMask;
+        if (flags & WINDOW_BORDERLESS) != 0 {
+            attrs.override_redirect = 1;
+            mask = mask | X11.CWOverrideRedirect;
+        }
+        ww.window_id = X11.XCreateWindow(ww.display, root, 0, 0, cast(u32) width, cast(u32) height, 0, 0, X11.InputOutput, null, mask, &attrs);
+        if ww.window_id == 0 {
+            X11.XCloseDisplay(ww.display);
+            free_array(Event)(&ww.events);
+            free(&allocator, raw);
+            return result;
         }
 
-        backend.store_name(backend.display, backend.window_id, title);
-        backend.delete_atom = backend.intern_atom(backend.display, "WM_DELETE_WINDOW".data, 0);
-        if backend.delete_atom != 0 {
-            backend.set_wm_protocols(backend.display, backend.window_id, &backend.delete_atom, 1);
+        title_cstr := x11_to_cstr(title);
+        if title_cstr != null {
+            X11.XStoreName(ww.display, ww.window_id, title_cstr);
+            x11_free_cstr(title_cstr);
         }
 
-        backend.context = backend.glx_create_context(backend.display, backend.visual, null, 1);
-        if backend.context == null {
-            x11_destroy(backend);
-            w.backend = null;
-            return w;
+        ww.protocols_atom = X11.XInternAtom(ww.display, "WM_PROTOCOLS".data, 0);
+        ww.delete_atom = X11.XInternAtom(ww.display, "WM_DELETE_WINDOW".data, 0);
+        ww.wm_state_atom = X11.XInternAtom(ww.display, "_NET_WM_STATE".data, 0);
+        ww.fullscreen_atom = X11.XInternAtom(ww.display, "_NET_WM_STATE_FULLSCREEN".data, 0);
+        ww.above_atom = X11.XInternAtom(ww.display, "_NET_WM_STATE_ABOVE".data, 0);
+        ww.maximized_vert_atom = X11.XInternAtom(ww.display, "_NET_WM_STATE_MAXIMIZED_VERT".data, 0);
+        ww.maximized_horz_atom = X11.XInternAtom(ww.display, "_NET_WM_STATE_MAXIMIZED_HORZ".data, 0);
+        if ww.delete_atom != 0 {
+            X11.XSetWMProtocols(ww.display, ww.window_id, &ww.delete_atom, 1);
         }
 
-        backend.map_window(backend.display, backend.window_id);
-        backend.flush(backend.display);
-
-        if backend.glx_make_current(backend.display, backend.window_id, backend.context) == 0 {
-            x11_destroy(backend);
-            w.backend = null;
-            return w;
+        if (flags & WINDOW_HIDDEN) == 0 {
+            X11.XMapWindow(ww.display, ww.window_id);
         }
-
-        handle_bits : WindowIdBits;
-        handle_bits.n = backend.window_id;
-        w.handle = handle_bits.p;
-        w.context = backend.context;
-        return w;
+        x11_update_wm_state(ww);
+        X11.XFlush(ww.display);
+        result.data = cast(*void) ww;
+        return result;
     }
 
-    x11_poll_events :: (w: *Window) -> void {
-        backend := cast(*X11Backend) w.backend;
-        if backend == null || backend.display == null {
-            w.should_close = true;
+    destroy_window :: (w: *Window) -> void {
+        if w == null || w.data == null {
             return;
         }
-
-        for {
-            if backend.pending(backend.display) == 0 {
-                break;
+        ww := cast(*X11Window) w.data;
+        if ww.display != null {
+            if ww.window_id != 0 {
+                X11.XDestroyWindow(ww.display, ww.window_id);
             }
+            X11.XCloseDisplay(ww.display);
+        }
+        w.data = null;
+        free_array(Event)(&ww.events);
+        allocator := heap_allocator();
+        free(&allocator, cast(*void) ww);
+        return;
+        return;
+    }
 
-            ev : XEvent;
-            backend.next_event(backend.display, &ev);
+    window_get_flags :: (w: *Window) -> WindowFlags {
+        if w == null || w.data == null {
+            return 0;
+        }
+        ww := cast(*X11Window) w.data;
+        return ww.flags;
+    }
 
-            if ev.event_type == 2 {                 // KeyPress
-                keysym := backend.lookup_keysym(cast(*void) &ev, 0);
-                if keysym == 0xFF1B {               // Escape
-                    w.should_close = true;
-                }
-            } else if ev.event_type == 22 {         // ConfigureNotify
-                w.width = ev.configure.width;
-                w.height = ev.configure.height;
-            } else if ev.event_type == 17 {         // DestroyNotify
-                w.should_close = true;
-            } else if ev.event_type == 33 {         // ClientMessage（WM_DELETE_WINDOW）
-                if ev.client.data[0] == backend.delete_atom {
-                    w.should_close = true;
-                }
+    window_set_title :: (w: *Window, title: string) -> void {
+        if w == null || w.data == null {
+            return;
+        }
+        ww := cast(*X11Window) w.data;
+        title_cstr := x11_to_cstr(title);
+        if title_cstr == null {
+            return;
+        }
+        X11.XStoreName(ww.display, ww.window_id, title_cstr);
+        x11_free_cstr(title_cstr);
+        X11.XFlush(ww.display);
+        return;
+    }
+
+    window_get_size :: (w: *Window) -> struct { i32, i32 } {
+        if w == null || w.data == null {
+            return .{ 0i32, 0i32 };
+        }
+        ww := cast(*X11Window) w.data;
+        attrs : X11.XWindowAttributes;
+        if X11.XGetWindowAttributes(ww.display, ww.window_id, &attrs) != 0 {
+            ww.width = attrs.width;
+            ww.height = attrs.height;
+        }
+        return .{ ww.width, ww.height };
+    }
+
+    window_set_size :: (w: *Window, width: i32, height: i32) -> void {
+        if w == null || w.data == null || width <= 0 || height <= 0 {
+            return;
+        }
+        ww := cast(*X11Window) w.data;
+        X11.XResizeWindow(ww.display, ww.window_id, cast(u32) width, cast(u32) height);
+        X11.XFlush(ww.display);
+        ww.width = width;
+        ww.height = height;
+        return;
+    }
+
+    window_get_position :: (w: *Window) -> struct { i32, i32 } {
+        if w == null || w.data == null {
+            return .{ 0i32, 0i32 };
+        }
+        ww := cast(*X11Window) w.data;
+        x : i32 = 0;
+        y : i32 = 0;
+        gw : i32 = 0;
+        gh : i32 = 0;
+        x11_get_geometry(ww, &x, &y, &gw, &gh);
+        return .{ x, y };
+    }
+
+    window_set_position :: (w: *Window, x: i32, y: i32) -> void {
+        if w == null || w.data == null {
+            return;
+        }
+        ww := cast(*X11Window) w.data;
+        X11.XMoveWindow(ww.display, ww.window_id, x, y);
+        X11.XFlush(ww.display);
+        return;
+    }
+
+    window_show :: (w: *Window) -> void {
+        if w == null || w.data == null {
+            return;
+        }
+        ww := cast(*X11Window) w.data;
+        ww.flags = ww.flags & ~WINDOW_HIDDEN;
+        X11.XMapWindow(ww.display, ww.window_id);
+        X11.XFlush(ww.display);
+        return;
+    }
+
+    window_hide :: (w: *Window) -> void {
+        if w == null || w.data == null {
+            return;
+        }
+        ww := cast(*X11Window) w.data;
+        ww.flags = ww.flags | WINDOW_HIDDEN;
+        X11.XUnmapWindow(ww.display, ww.window_id);
+        X11.XFlush(ww.display);
+        return;
+    }
+
+    window_focus :: (w: *Window) -> void {
+        if w == null || w.data == null {
+            return;
+        }
+        ww := cast(*X11Window) w.data;
+        X11.XRaiseWindow(ww.display, ww.window_id);
+        X11.XSetInputFocus(ww.display, ww.window_id, X11.RevertToParent, X11.CurrentTime);
+        X11.XFlush(ww.display);
+        return;
+    }
+
+    window_maximize :: (w: *Window) -> void {
+        if w == null || w.data == null {
+            return;
+        }
+        ww := cast(*X11Window) w.data;
+        ww.flags = ww.flags | WINDOW_MAXIMIZED;
+        x11_update_wm_state(ww);
+        return;
+    }
+
+    window_minimize :: (w: *Window) -> void {
+        if w == null || w.data == null {
+            return;
+        }
+        ww := cast(*X11Window) w.data;
+        ww.flags = ww.flags | WINDOW_MINIMIZED;
+        X11.XIconifyWindow(ww.display, ww.window_id, ww.screen);
+        X11.XFlush(ww.display);
+        return;
+    }
+
+    window_restore :: (w: *Window) -> void {
+        if w == null || w.data == null {
+            return;
+        }
+        ww := cast(*X11Window) w.data;
+        ww.flags = ww.flags & ~WINDOW_MAXIMIZED;
+        ww.flags = ww.flags & ~WINDOW_MINIMIZED;
+        x11_update_wm_state(ww);
+        X11.XMapWindow(ww.display, ww.window_id);
+        X11.XFlush(ww.display);
+        return;
+    }
+
+    window_set_fullscreen :: (w: *Window, fullscreen: bool) -> void {
+        if w == null || w.data == null {
+            return;
+        }
+        ww := cast(*X11Window) w.data;
+        if fullscreen {
+            if (ww.flags & WINDOW_FULLSCREEN) != 0 {
+                return;
             }
+            x : i32 = 0;
+            y : i32 = 0;
+            gw : i32 = 0;
+            gh : i32 = 0;
+            x11_get_geometry(ww, &x, &y, &gw, &gh);
+            ww.saved_x = x;
+            ww.saved_y = y;
+            ww.saved_width = gw;
+            ww.saved_height = gh;
+            ww.flags = ww.flags | WINDOW_FULLSCREEN;
+            x11_update_wm_state(ww);
+            root := X11.XRootWindow(ww.display, ww.screen);
+            root_window : X11.Window = 0;
+            rx : i32 = 0;
+            ry : i32 = 0;
+            rw : u32 = 0;
+            rh : u32 = 0;
+            border : u32 = 0;
+            depth : u32 = 0;
+            if X11.XGetGeometry(ww.display, root, &root_window, &rx, &ry, &rw, &rh, &border, &depth) != 0 {
+                X11.XMoveResizeWindow(ww.display, ww.window_id, 0, 0, rw, rh);
+            }
+            X11.XFlush(ww.display);
+        } else {
+            if (ww.flags & WINDOW_FULLSCREEN) == 0 {
+                return;
+            }
+            ww.flags = ww.flags & ~WINDOW_FULLSCREEN;
+            x11_update_wm_state(ww);
+            if ww.saved_width > 0 && ww.saved_height > 0 {
+                X11.XMoveResizeWindow(ww.display, ww.window_id, ww.saved_x, ww.saved_y, cast(u32) ww.saved_width, cast(u32) ww.saved_height);
+            }
+            X11.XFlush(ww.display);
         }
         return;
     }
 
-    x11_make_current :: (w: *Window) -> void {
-        backend := cast(*X11Backend) w.backend;
-        if backend == null || backend.display == null {
+    window_set_resizable :: (w: *Window, resizable: bool) -> void {
+        if w == null || w.data == null {
             return;
         }
-        backend.glx_make_current(backend.display, backend.window_id, backend.context);
+        ww := cast(*X11Window) w.data;
+        if resizable {
+            ww.flags = ww.flags | WINDOW_RESIZABLE;
+        } else {
+            ww.flags = ww.flags & ~WINDOW_RESIZABLE;
+        }
         return;
     }
 
-    x11_swap_buffers :: (w: *Window) -> void {
-        backend := cast(*X11Backend) w.backend;
-        if backend == null || backend.display == null {
+    window_set_borderless :: (w: *Window, borderless: bool) -> void {
+        if w == null || w.data == null {
             return;
         }
-        backend.glx_swap_buffers(backend.display, backend.window_id);
+        ww := cast(*X11Window) w.data;
+        if borderless {
+            ww.flags = ww.flags | WINDOW_BORDERLESS;
+        } else {
+            ww.flags = ww.flags & ~WINDOW_BORDERLESS;
+        }
+        deco : usize = 1;
+        if borderless {
+            deco = 0;
+        }
+        hints : [5]usize = {2, 0, deco, 0, 0};
+        motif := X11.XInternAtom(ww.display, "_MOTIF_WM_HINTS".data, 0);
+        X11.XChangeProperty(ww.display, ww.window_id, motif, motif, 32, X11.PropModeReplace, cast(*u8) &hints, 5);
+        X11.XFlush(ww.display);
         return;
     }
 
-    x11_free :: (w: *Window) -> void {
-        backend := cast(*X11Backend) w.backend;
-        if backend == null {
+    window_set_always_on_top :: (w: *Window, on_top: bool) -> void {
+        if w == null || w.data == null {
             return;
         }
-        x11_destroy(backend);
-
-        w.handle = null;
-        w.context = null;
-        w.backend = null;
-        w.should_close = true;
+        ww := cast(*X11Window) w.data;
+        if on_top {
+            ww.flags = ww.flags | WINDOW_ALWAYS_ON_TOP;
+        } else {
+            ww.flags = ww.flags & ~WINDOW_ALWAYS_ON_TOP;
+        }
+        x11_update_wm_state(ww);
         return;
     }
 
-    make_window :: (title: *u8, width: i32, height: i32) -> Window {
-        return x11_make_window(title, width, height);
+    window_get_handle :: (w: *Window) -> *void {
+        if w == null || w.data == null {
+            return null;
+        }
+        ww := cast(*X11Window) w.data;
+        bits : WindowIdBits;
+        bits.n = ww.window_id;
+        return bits.p;
     }
 
-    window_poll_events :: (w: *Window) -> void {
-        x11_poll_events(w);
-        return;
+    window_get_display :: (w: *Window) -> *void {
+        if w == null || w.data == null {
+            return null;
+        }
+        ww := cast(*X11Window) w.data;
+        return cast(*void) ww.display;
     }
 
-    window_swap_buffers :: (w: *Window) -> void {
-        x11_swap_buffers(w);
-        return;
-    }
-
-    window_free :: (w: *Window) -> void {
-        x11_free(w);
-        return;
-    }
-
-    window_make_current :: (w: *Window) -> void {
-        x11_make_current(w);
-        return;
+    poll_event :: (w: *Window, out: *Event) -> bool {
+        if w == null || w.data == null {
+            return false;
+        }
+        ww := cast(*X11Window) w.data;
+        for X11.XPending(ww.display) > 0 {
+            ev : X11.XEvent;
+            X11.XNextEvent(ww.display, &ev);
+            x11_handle_event(ww, &ev);
+        }
+        if ww.events.data.count == 0 {
+            return false;
+        }
+        ev := ww.events.data[0];
+        array_remove(Event)(&ww.events, 0);
+        ^out = ev;
+        return true;
     }
 }
