@@ -577,6 +577,7 @@ TypeRef unfinished_anonymous_struct_type(Ast *decl) {
 TypeRef unfinished_struct_type(Ast *decl, GlobalStringIndex ident) {
     Type t = {};
     t.kind = Type_struct;
+    t.type_name = ident;
     t.struct_info.hash_key = TypeHashKey{decl, ident};
 
     return add_type_unique(t);
@@ -792,6 +793,17 @@ GlobalStringIndex get_type_kind_str(TypeKind kind) {
 GlobalStringIndex get_type_name(TypeRef type, bool is_pure_type_name) {
     // 如果已经有名字就直接返回
     if (type->type_name != GLOBAL_STRING_NONE) {
+        if (type->kind == Type_struct && type->struct_info.hash_key.name.has_value()) {
+            xpAutoArenaRestore temp_arena_restore{
+                temp_allocator(), xpAutoArenaRestore::Mode::RestoreOnly
+            };
+
+            xpString struct_str = xp_make_string(temp_allocator(), "struct ");
+            xp_string_append(&struct_str, get_global_string(type->type_name));
+
+            return get_or_insert_global_string(struct_str);
+        }
+
         return type->type_name;
     }
 
@@ -821,15 +833,42 @@ GlobalStringIndex get_or_make_type_str(
 
     } else if (is_struct_type(type) || type->kind == Type_enum || is_union_type(type)) {
         // 如果是纯类型名, 就直接返回类型的kind字符串, 否则返回类型名
-        if (is_pure_type_name) {
+        if (is_pure_type_name && !is_struct_type(type)) {
             return get_type_kind_str(type->kind);
         }
 
         // 直接用类型名；匿名 union 未设 type_name，给个可读的兜底
-        if (type->type_name == GLOBAL_STRING_NONE) {
-            return get_type_kind_str(Type_union);
+        if (type->type_name != GLOBAL_STRING_NONE) {
+            return type->type_name;
         }
-        return type->type_name;
+
+        if (is_struct_type(type)) {
+            xpString struct_str = xp_make_string(allocator, "struct { ");
+            FOR(type->struct_info.struct_fields) {
+                const xpString field_name = get_global_string(it.name);
+                const bool is_positional =
+                    xp_string_count(field_name) > 0 && field_name[0] >= '0' && field_name[0] <= '9';
+                if (!is_positional) {
+                    xp_string_append(&struct_str, field_name);
+                    xp_string_append(&struct_str, ": ");
+                }
+
+                const xpString field_type_str = get_global_string(
+                    get_or_make_type_str(it.type, temp_allocator(), is_pure_type_name)
+                );
+                xp_string_append(&struct_str, field_type_str);
+
+                if (it_index != type->struct_info.struct_fields.count - 1) {
+                    xp_string_append(&struct_str, is_positional ? ", " : "; ");
+                }
+            }
+
+            xp_string_append(&struct_str, " }");
+
+            return get_or_insert_global_string(struct_str);
+        }
+
+        return get_type_kind_str(type->kind);
 
     } else if (is_array_type(type)) {
         xpString base_str = xp_make_string(allocator, "[");

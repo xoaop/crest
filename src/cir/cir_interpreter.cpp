@@ -279,7 +279,12 @@ Value Interpreter::eval_GetOrInitStruct(CIRInstructionRef ref) {
 
     auto& info = pkg->inst(ref).info<CIROperator::GetOrInitStruct>();
 
-    TypeRef st = unfinished_anonymous_struct_type(info.decl_ast);
+    TypeRef st;
+    if (info.symbol != SymbolInfoRef::INVALID_REF) {
+        st = unfinished_struct_type(info.decl_ast, info.symbol->name);
+    } else {
+        st = unfinished_anonymous_struct_type(info.decl_ast);
+    }
 
     TypeRef tt = type_type();
     Value v = make_value(tt);
