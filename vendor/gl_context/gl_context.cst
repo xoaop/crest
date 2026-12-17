@@ -1,0 +1,242 @@
+// 跨平台 OpenGL 上下文
+
+import "std"
+WINDOW :: import "vendor/window"
+
+Context :: struct {
+    data: *void;
+}
+
+ContextConfig :: struct {
+    red_bits: i32;
+    green_bits: i32;
+    blue_bits: i32;
+    alpha_bits: i32;
+    depth_bits: i32;
+    stencil_bits: i32;
+    double_buffer: bool;
+}
+
+DEFAULT_CONTEXT_CONFIG :: ContextConfig.{
+    red_bits = 8,
+    green_bits = 8,
+    blue_bits = 8,
+    alpha_bits = 8,
+    depth_bits = 24,
+    stencil_bits = 8,
+    double_buffer = true,
+}
+
+context_valid :: (c: Context) -> bool {
+    return c.data != null;
+}
+
+#if TARGET_IS_WINDOWS {
+    WIN32 :: import "vendor/win32"
+
+    Win32Context :: struct {
+        hwnd: WIN32.HWND;
+        hdc: WIN32.HDC;
+        hglrc: WIN32.HGLRC;
+    }
+
+    create_context :: (w: *WINDOW.Window, config: ContextConfig) -> Context {
+        result : Context;
+        if w == null || !WINDOW.window_valid(^w) {
+            return result;
+        }
+        allocator := heap_allocator();
+        raw := alloc(&allocator, cast(isize) sizeof(Win32Context));
+        if raw == null {
+            return result;
+        }
+        ctx := cast(*Win32Context) raw;
+        ctx.hwnd = WINDOW.window_get_handle(w);
+        ctx.hdc = WIN32.GetDC(ctx.hwnd);
+        if ctx.hdc == null {
+            free(&allocator, raw);
+            return result;
+        }
+        pfd : WIN32.PIXELFORMATDESCRIPTOR;
+        pfd.n_size = 40;
+        pfd.n_version = 1;
+        pfd.dw_flags = WIN32.PFD_DRAW_TO_WINDOW | WIN32.PFD_SUPPORT_OPENGL;
+        if config.double_buffer {
+            pfd.dw_flags = pfd.dw_flags | WIN32.PFD_DOUBLEBUFFER;
+        }
+        pfd.i_pixel_type = WIN32.PFD_TYPE_RGBA;
+        pfd.c_color_bits =
+            cast(u8)(config.red_bits + config.green_bits + config.blue_bits + config.alpha_bits);
+        pfd.c_red_bits = cast(u8) config.red_bits;
+        pfd.c_green_bits = cast(u8) config.green_bits;
+        pfd.c_blue_bits = cast(u8) config.blue_bits;
+        pfd.c_alpha_bits = cast(u8) config.alpha_bits;
+        pfd.c_depth_bits = cast(u8) config.depth_bits;
+        pfd.c_stencil_bits = cast(u8) config.stencil_bits;
+        format := WIN32.ChoosePixelFormat(ctx.hdc, &pfd);
+        if format == 0 {
+            WIN32.ReleaseDC(ctx.hwnd, ctx.hdc);
+            free(&allocator, raw);
+            return result;
+        }
+        if WIN32.SetPixelFormat(ctx.hdc, format, &pfd) == 0 {
+            WIN32.ReleaseDC(ctx.hwnd, ctx.hdc);
+            free(&allocator, raw);
+            return result;
+        }
+        ctx.hglrc = WIN32.wglCreateContext(ctx.hdc);
+        if ctx.hglrc == null {
+            WIN32.ReleaseDC(ctx.hwnd, ctx.hdc);
+            free(&allocator, raw);
+            return result;
+        }
+        result.data = cast(*void) ctx;
+        return result;
+    }
+
+    make_current :: (c: *Context) -> bool {
+        if c == null || c.data == null {
+            return false;
+        }
+        ctx := cast(*Win32Context) c.data;
+        return WIN32.wglMakeCurrent(ctx.hdc, ctx.hglrc) != 0;
+    }
+
+    swap_buffers :: (c: *Context) -> void {
+        if c == null || c.data == null {
+            return;
+        }
+        ctx := cast(*Win32Context) c.data;
+        WIN32.SwapBuffers(ctx.hdc);
+        return;
+    }
+
+    destroy_context :: (c: *Context) -> void {
+        if c == null || c.data == null {
+            return;
+        }
+        ctx := cast(*Win32Context) c.data;
+        if ctx.hglrc != null {
+            if WIN32.wglGetCurrentContext() == ctx.hglrc {
+                WIN32.wglMakeCurrent(null, null);
+            }
+            WIN32.wglDeleteContext(ctx.hglrc);
+            ctx.hglrc = null;
+        }
+        if ctx.hdc != null {
+            WIN32.ReleaseDC(ctx.hwnd, ctx.hdc);
+            ctx.hdc = null;
+        }
+        allocator := heap_allocator();
+        free(&allocator, c.data);
+        c.data = null;
+        return;
+    }
+} else {
+    X11 :: import "vendor/x11"
+
+    X11Context :: struct {
+        display: *X11.Display;
+        window_id: X11.Window;
+        ctx: X11.GLXContext;
+    }
+
+    X11WindowIdBits :: union {
+        n: usize;
+        p: *void;
+    }
+
+    x11_window_id :: (w: *WINDOW.Window) -> X11.Window {
+        bits : X11WindowIdBits;
+        bits.p = WINDOW.window_get_handle(w);
+        return bits.n;
+    }
+
+    create_context :: (w: *WINDOW.Window, config: ContextConfig) -> Context {
+        result : Context;
+        if w == null || !WINDOW.window_valid(^w) {
+            return result;
+        }
+        display := cast(*X11.Display) WINDOW.window_get_display(w);
+        if display == null {
+            return result;
+        }
+        screen := X11.XDefaultScreen(display);
+        attr_alloc := heap_allocator();
+        attribs := make_array(i32)(attr_alloc);
+        array_push_back(i32)(&attribs, X11.GLX_RGBA);
+        if config.double_buffer {
+            array_push_back(i32)(&attribs, X11.GLX_DOUBLEBUFFER);
+        }
+        array_push_back(i32)(&attribs, X11.GLX_RED_SIZE);
+        array_push_back(i32)(&attribs, config.red_bits);
+        array_push_back(i32)(&attribs, X11.GLX_GREEN_SIZE);
+        array_push_back(i32)(&attribs, config.green_bits);
+        array_push_back(i32)(&attribs, X11.GLX_BLUE_SIZE);
+        array_push_back(i32)(&attribs, config.blue_bits);
+        array_push_back(i32)(&attribs, X11.GLX_ALPHA_SIZE);
+        array_push_back(i32)(&attribs, config.alpha_bits);
+        array_push_back(i32)(&attribs, X11.GLX_DEPTH_SIZE);
+        array_push_back(i32)(&attribs, config.depth_bits);
+        array_push_back(i32)(&attribs, X11.GLX_STENCIL_SIZE);
+        array_push_back(i32)(&attribs, config.stencil_bits);
+        array_push_back(i32)(&attribs, 0);
+        visual := X11.glXChooseVisual(display, screen, &attribs.data[0]);
+        free_array(i32)(&attribs);
+        if visual == null {
+            return result;
+        }
+        glx_ctx := X11.glXCreateContext(display, visual, null, 1);
+        X11.XFree(cast(*void) visual);
+        if glx_ctx == null {
+            return result;
+        }
+        allocator := heap_allocator();
+        raw := alloc(&allocator, cast(isize) sizeof(X11Context));
+        if raw == null {
+            X11.glXDestroyContext(display, glx_ctx);
+            return result;
+        }
+        ctx := cast(*X11Context) raw;
+        ctx.display = display;
+        ctx.window_id = x11_window_id(w);
+        ctx.ctx = glx_ctx;
+        result.data = cast(*void) ctx;
+        return result;
+    }
+
+    make_current :: (c: *Context) -> bool {
+        if c == null || c.data == null {
+            return false;
+        }
+        ctx := cast(*X11Context) c.data;
+        return X11.glXMakeCurrent(ctx.display, ctx.window_id, ctx.ctx) != 0;
+    }
+
+    swap_buffers :: (c: *Context) -> void {
+        if c == null || c.data == null {
+            return;
+        }
+        ctx := cast(*X11Context) c.data;
+        X11.glXSwapBuffers(ctx.display, ctx.window_id);
+        return;
+    }
+
+    destroy_context :: (c: *Context) -> void {
+        if c == null || c.data == null {
+            return;
+        }
+        ctx := cast(*X11Context) c.data;
+        if ctx.ctx != null {
+            if X11.glXGetCurrentContext() == ctx.ctx {
+                X11.glXMakeCurrent(ctx.display, 0, null);
+            }
+            X11.glXDestroyContext(ctx.display, ctx.ctx);
+            ctx.ctx = null;
+        }
+        allocator := heap_allocator();
+        free(&allocator, c.data);
+        c.data = null;
+        return;
+    }
+}

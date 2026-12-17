@@ -1,0 +1,150 @@
+import "std"
+import "std/c"
+import "vendor/glad"
+import "vendor/gl_context"
+import "vendor/window"
+
+// 离屏渲染测试：window 建窗口，WGL 建上下文，FBO 里画三角形，读回像素验证
+//   crest example/gl_render_test.cst -linker user32.lib -linker gdi32.lib -linker opengl32.lib && gl_render_test.exe
+// 返回 0 通过，非 0 是失败项编号。
+
+VERTEX_SHADER_SRC :: "#version 330 core\nlayout(location = 0) in vec2 a_pos;\nvoid main() { gl_Position = vec4(a_pos, 0.0, 1.0); }\n"
+FRAGMENT_SHADER_SRC :: "#version 330 core\nout vec4 color;\nvoid main() { color = vec4(1.0, 0.0, 0.0, 1.0); }\n"
+
+make_shader :: (gl: *GL, kind: GLenum, source: *u8) -> u32 {
+    shader := gl.glCreateShader(kind);
+
+    src : *GLchar = cast(*GLchar) source;
+    pp : **GLchar = &src;
+    gl.glShaderSource(shader, 1, pp, null);
+    gl.glCompileShader(shader);
+
+    status : i32 = 0;
+    gl.glGetShaderiv(shader, GL_COMPILE_STATUS, &status);
+    if status == 0 {
+        log_buf : [1024]u8;
+        gl.glGetShaderInfoLog(shader, 1024, null, cast(*GLchar) &log_buf);
+        printf("shader 编译失败:\n%s\n".data, &log_buf);
+        return 0;
+    }
+    return shader;
+}
+
+main :: () -> i32 {
+    w := create_window("crest gl render test", 64, 64, 0);
+    if !window_valid(w) {
+        return 1;
+    }
+    defer destroy_window(&w);
+
+    ctx := create_context(&w, DEFAULT_CONTEXT_CONFIG);
+    if !context_valid(ctx) {
+        return 2;
+    }
+    defer destroy_context(&ctx);
+    if !make_current(&ctx) {
+        return 2;
+    }
+
+    gl : GL;
+    if !glad_load_gl(&gl) {
+        return 2;
+    }
+
+    vs := make_shader(&gl, GL_VERTEX_SHADER, VERTEX_SHADER_SRC.data);
+    if vs == 0 {
+        return 3;
+    }
+    fs := make_shader(&gl, GL_FRAGMENT_SHADER, FRAGMENT_SHADER_SRC.data);
+    if fs == 0 {
+        return 4;
+    }
+
+    prog := gl.glCreateProgram();
+    gl.glAttachShader(prog, vs);
+    gl.glAttachShader(prog, fs);
+    gl.glLinkProgram(prog);
+
+    status : i32 = 0;
+    gl.glGetProgramiv(prog, GL_LINK_STATUS, &status);
+    if status == 0 {
+        log_buf : [1024]u8;
+        gl.glGetProgramInfoLog(prog, 1024, null, cast(*GLchar) &log_buf);
+        printf("program 链接失败:\n%s\n".data, &log_buf);
+        return 5;
+    }
+    gl.glUseProgram(prog);
+
+    verts : [6]f32 = {-0.6f32, -0.6, 0.6, -0.6, 0.0, 0.6};
+
+    vao : u32 = 0;
+    gl.glGenVertexArrays(1, &vao);
+    gl.glBindVertexArray(vao);
+
+    vbo : u32 = 0;
+    gl.glGenBuffers(1, &vbo);
+    gl.glBindBuffer(GL_ARRAY_BUFFER, vbo);
+    gl.glBufferData(GL_ARRAY_BUFFER, 24, cast(*void) &verts, GL_STATIC_DRAW);
+
+    gl.glVertexAttribPointer(0, 2, GL_FLOAT, 0, 8, null);
+    gl.glEnableVertexAttribArray(0);
+
+    // ── 离屏目标：FBO + RGBA8 纹理 ──
+    tex : u32 = 0;
+    gl.glGenTextures(1, &tex);
+    gl.glBindTexture(GL_TEXTURE_2D, tex);
+    gl.glTexImage2D(GL_TEXTURE_2D, 0, cast(i32) GL_RGBA8, 64, 64, 0, GL_RGBA, GL_UNSIGNED_BYTE, null);
+
+    fbo : u32 = 0;
+    gl.glGenFramebuffers(1, &fbo);
+    gl.glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+    gl.glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex, 0);
+
+    fb_status := gl.glCheckFramebufferStatus(GL_FRAMEBUFFER);
+    if fb_status != GL_FRAMEBUFFER_COMPLETE {
+        return 6;
+    }
+
+    // ── 画 ──
+    gl.glViewport(0, 0, 64, 64);
+    gl.glClearColor(0.0, 1.0, 0.0, 1.0);
+    gl.glClear(GL_COLOR_BUFFER_BIT);
+    gl.glDrawArrays(GL_TRIANGLES, 0, 3);
+    gl.glFinish();
+
+    if gl.glGetError() != GL_NO_ERROR {
+        return 7;
+    }
+
+    // ── 读回中心像素：三角形中心落在 (32, 32) ──
+    pixel : [4]u8 = {0u8, 0, 0, 0};
+    gl.glReadPixels(32, 32, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, cast(*void) &pixel);
+    printf("center rgba = %u %u %u %u\n".data, cast(u32) pixel[0], cast(u32) pixel[1], cast(u32) pixel[2], cast(u32) pixel[3]);
+    if pixel[0] < 200 {
+        return 8;
+    }
+    if pixel[1] > 50 {
+        return 9;
+    }
+
+    // 左下角应是绿色背景
+    bg : [4]u8 = {0u8, 0, 0, 0};
+    gl.glReadPixels(4, 4, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, cast(*void) &bg);
+    printf("corner rgba = %u %u %u %u\n".data, cast(u32) bg[0], cast(u32) bg[1], cast(u32) bg[2], cast(u32) bg[3]);
+    if bg[1] < 200 {
+        return 10;
+    }
+    if bg[0] > 50 {
+        return 11;
+    }
+
+    // ── 清理 ──
+    gl.glDeleteFramebuffers(1, &fbo);
+    gl.glDeleteTextures(1, &tex);
+    gl.glDeleteBuffers(1, &vbo);
+    gl.glDeleteVertexArrays(1, &vao);
+    gl.glDeleteProgram(prog);
+    gl.glDeleteShader(vs);
+    gl.glDeleteShader(fs);
+    return 0;
+}

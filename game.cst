@@ -1,0 +1,156 @@
+// 顶点着色器源码
+VERTEX_SHADER_SRC ::
+"#version 330 core\n
+layout(location = 0) in vec2 a_pos;\n
+void main() { 
+    gl_Position = vec4(a_pos, 0.0, 1.0); 
+}\n"
+
+// 片元着色器源码
+FRAGMENT_SHADER_SRC :: "#version 330 core\nout vec4 color;\nvoid main() { color = vec4(1.0, 0.35, 0.2, 1.0); }\n"
+
+// 编译 shader，失败返回 0
+make_shader :: (gl: *GLAD.GL, kind: GLAD.GLenum, source: *u8) -> u32 {
+    // 创建 shader 对象并编译
+    shader := gl.glCreateShader(kind)
+    src : *GLAD.GLchar = cast(*GLAD.GLchar) source
+    pp : **GLAD.GLchar = &src
+    gl.glShaderSource(shader, 1, pp, null)
+    gl.glCompileShader(shader)
+    // 检查编译状态
+    status : i32 = 0
+    gl.glGetShaderiv(shader, GLAD.GL_COMPILE_STATUS, &status)
+    if status == 0 {
+        // 输出编译错误日志
+        log_buf : [1024]u8
+        gl.glGetShaderInfoLog(shader, 1024, null, cast(*GLAD.GLchar) &log_buf)
+        C.printf("shader 编译失败:\n%s\n".data, &log_buf)
+        return 0
+    }
+    return shader
+}
+
+main :: () -> i32 {
+
+    defer STD.println("\nExit!", .{})
+
+
+    // 创建窗口
+    w := WINDOW.create_window("GLAD", 800, 600, WINDOW.WINDOW_RESIZABLE)
+    if !WINDOW.window_valid(w) {
+        STD.println("Failed to create window!", .{})
+        return -1
+    }
+    defer WINDOW.destroy_window(&w)
+
+    // 创建并激活 OpenGL 上下文
+    gl_ctx := GL_CONTEXT.create_context(&w, GL_CONTEXT.DEFAULT_CONTEXT_CONFIG)
+    if !GL_CONTEXT.context_valid(gl_ctx) {
+        return -1
+    }
+    defer GL_CONTEXT.destroy_context(&gl_ctx)
+    if !GL_CONTEXT.make_current(&gl_ctx) {
+        return -1
+    }
+
+    // 加载 OpenGL 函数表
+    gl : GLAD.GL
+    if !GLAD.glad_load_gl(&gl) {
+        STD.println("Failed to load glad!", .{})
+        return -1
+    }
+
+    // 编译并链接 shader program
+    // 编译顶点着色器
+    vs := make_shader(&gl, GLAD.GL_VERTEX_SHADER, VERTEX_SHADER_SRC.data)
+    if vs == 0 {
+        return -1
+    }
+    defer gl.glDeleteShader(vs)
+    // 编译片元着色器
+    fs := make_shader(&gl, GLAD.GL_FRAGMENT_SHADER, FRAGMENT_SHADER_SRC.data)
+    if fs == 0 {
+        return -1
+    }
+    defer gl.glDeleteShader(fs)
+
+    // 创建并链接 program
+    prog := gl.glCreateProgram()
+    defer gl.glDeleteProgram(prog)
+    gl.glAttachShader(prog, vs)
+    gl.glAttachShader(prog, fs)
+    gl.glLinkProgram(prog)
+    // 检查链接状态
+    status : i32 = 0
+    gl.glGetProgramiv(prog, GLAD.GL_LINK_STATUS, &status)
+    if status == 0 {
+        // 输出链接错误日志
+        log_buf : [1024]u8
+        gl.glGetProgramInfoLog(prog, 1024, null, cast(*GLAD.GLchar) &log_buf)
+        C.printf("program 链接失败:\n%s\n".data, &log_buf)
+        return -1
+    }
+    gl.glUseProgram(prog)
+
+    // 定义三角形顶点
+    verts : [6]f32 = {-0.6f32, -0.6, 0.6, -0.6, 0.0, 0.6}
+
+    // 创建并绑定 VAO
+    vao : u32 = 0
+    gl.glGenVertexArrays(1, &vao)
+    gl.glBindVertexArray(vao)
+    defer gl.glDeleteVertexArrays(1, &vao)
+
+    // 创建并填充 VBO
+    vbo : u32 = 0
+    gl.glGenBuffers(1, &vbo)
+    defer gl.glDeleteBuffers(1, &vbo)
+    gl.glBindBuffer(GLAD.GL_ARRAY_BUFFER, vbo)
+    gl.glBufferData(GLAD.GL_ARRAY_BUFFER, 24, cast(*void) &verts, GLAD.GL_STATIC_DRAW)
+    // 配置顶点属性
+    gl.glVertexAttribPointer(0, 2, GLAD.GL_FLOAT, 0, 8, null)
+    gl.glEnableVertexAttribArray(0)
+
+    // 打印测试信息
+    STD.println("hello， {} {}", .{"func you", "kasdjkasdkjkj"})
+
+    // 处理事件并绘制
+    should_close := false
+    for !should_close {
+        // 轮询窗口事件
+        ev : WINDOW.Event
+        for WINDOW.poll_event(&w, &ev) {
+            if ev.type == WINDOW.EventType.CloseRequested {
+                should_close = true
+            } else if ev.type == WINDOW.EventType.KeyDown && ev.key.key == WINDOW.Key.Escape {
+                should_close = true
+            }
+        }
+        if should_close {
+            break
+        }
+        // 读取窗口尺寸并设置视口
+        width, height := WINDOW.window_get_size(&w)
+        gl.glViewport(0, 0, width, height)
+        // 清屏并绘制三角形
+        gl.glClearColor(0.06, 0.08, 0.16, 1.0)
+        gl.glClear(GLAD.GL_COLOR_BUFFER_BIT)
+        gl.glDrawArrays(GLAD.GL_TRIANGLES, 0, 3)
+        // 交换缓冲并等待下一帧
+        GL_CONTEXT.swap_buffers(&gl_ctx)
+        C.Sleep(16)
+    }
+
+    return 0
+}
+
+
+
+#under_is_file_scope
+
+
+STD         :: import "std"
+C           :: import "std/c"
+WINDOW      :: import "vendor/window"
+GL_CONTEXT  :: import "vendor/gl_context"
+GLAD        :: import "vendor/glad"
