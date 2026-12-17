@@ -37,19 +37,19 @@ main :: () -> i32 {
 
     // 创建窗口
     w := WINDOW.create_window("GLAD", 800, 600, WINDOW.WINDOW_RESIZABLE)
-    if !WINDOW.window_valid(w) {
+    if w == null {
         STD.println("Failed to create window!", .{})
         return -1
     }
-    defer WINDOW.destroy_window(&w)
+    defer WINDOW.destroy_window(w)
 
     // 创建并激活 OpenGL 上下文
-    gl_ctx := GL_CONTEXT.create_context(&w, GL_CONTEXT.DEFAULT_CONTEXT_CONFIG)
-    if !GL_CONTEXT.context_valid(gl_ctx) {
+    gl_ctx := GL_CONTEXT.create_context(w, GL_CONTEXT.DEFAULT_CONTEXT_CONFIG)
+    if gl_ctx == null {
         return -1
     }
-    defer GL_CONTEXT.destroy_context(&gl_ctx)
-    if !GL_CONTEXT.make_current(&gl_ctx) {
+    defer GL_CONTEXT.destroy_context(gl_ctx)
+    if !GL_CONTEXT.make_current(gl_ctx) {
         return -1
     }
 
@@ -119,7 +119,7 @@ main :: () -> i32 {
     for !should_close {
         // 轮询窗口事件
         ev : WINDOW.Event
-        for WINDOW.poll_event(&w, &ev) {
+        for WINDOW.poll_event(w, &ev) {
             if ev.type == WINDOW.EventType.CloseRequested {
                 should_close = true
             } else if ev.type == WINDOW.EventType.KeyDown && ev.key.key == WINDOW.Key.Escape {
@@ -130,14 +130,14 @@ main :: () -> i32 {
             break
         }
         // 读取窗口尺寸并设置视口
-        width, height := WINDOW.window_get_size(&w)
+        width, height := WINDOW.window_get_size(w)
         gl.glViewport(0, 0, width, height)
         // 清屏并绘制三角形
         gl.glClearColor(0.06, 0.08, 0.16, 1.0)
         gl.glClear(GLAD.GL_COLOR_BUFFER_BIT)
         gl.glDrawArrays(GLAD.GL_TRIANGLES, 0, 3)
         // 交换缓冲并等待下一帧
-        GL_CONTEXT.swap_buffers(&gl_ctx)
+        GL_CONTEXT.swap_buffers(gl_ctx)
         C.Sleep(16)
     }
 

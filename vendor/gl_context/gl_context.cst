@@ -1,11 +1,6 @@
-// 跨平台 OpenGL 上下文
+// Cross-platform OpenGL context
 
-import "std"
-WINDOW :: import "vendor/window"
-
-Context :: struct {
-    data: *void;
-}
+Context :: *void
 
 ContextConfig :: struct {
     red_bits: i32;
@@ -27,22 +22,16 @@ DEFAULT_CONTEXT_CONFIG :: ContextConfig.{
     double_buffer = true,
 }
 
-context_valid :: (c: Context) -> bool {
-    return c.data != null;
-}
-
 #if TARGET_IS_WINDOWS {
-    WIN32 :: import "vendor/win32"
-
     Win32Context :: struct {
         hwnd: WIN32.HWND;
         hdc: WIN32.HDC;
         hglrc: WIN32.HGLRC;
     }
 
-    create_context :: (w: *WINDOW.Window, config: ContextConfig) -> Context {
+    create_context :: (w: WINDOW.Window, config: ContextConfig) -> Context {
         result : Context;
-        if w == null || !WINDOW.window_valid(^w) {
+        if w == null {
             return result;
         }
         allocator := heap_allocator();
@@ -90,32 +79,32 @@ context_valid :: (c: Context) -> bool {
             free(&allocator, raw);
             return result;
         }
-        result.data = cast(*void) ctx;
+        result = cast(*void) ctx;
         return result;
     }
 
-    make_current :: (c: *Context) -> bool {
-        if c == null || c.data == null {
+    make_current :: (c: Context) -> bool {
+        if c == null {
             return false;
         }
-        ctx := cast(*Win32Context) c.data;
+        ctx := cast(*Win32Context) c;
         return WIN32.wglMakeCurrent(ctx.hdc, ctx.hglrc) != 0;
     }
 
-    swap_buffers :: (c: *Context) -> void {
-        if c == null || c.data == null {
+    swap_buffers :: (c: Context) -> void {
+        if c == null {
             return;
         }
-        ctx := cast(*Win32Context) c.data;
+        ctx := cast(*Win32Context) c;
         WIN32.SwapBuffers(ctx.hdc);
         return;
     }
 
-    destroy_context :: (c: *Context) -> void {
-        if c == null || c.data == null {
+    destroy_context :: (c: Context) -> void {
+        if c == null {
             return;
         }
-        ctx := cast(*Win32Context) c.data;
+        ctx := cast(*Win32Context) c;
         if ctx.hglrc != null {
             if WIN32.wglGetCurrentContext() == ctx.hglrc {
                 WIN32.wglMakeCurrent(null, null);
@@ -128,13 +117,10 @@ context_valid :: (c: Context) -> bool {
             ctx.hdc = null;
         }
         allocator := heap_allocator();
-        free(&allocator, c.data);
-        c.data = null;
+        free(&allocator, c);
         return;
     }
 } else {
-    X11 :: import "vendor/x11"
-
     X11Context :: struct {
         display: *X11.Display;
         window_id: X11.Window;
@@ -146,15 +132,15 @@ context_valid :: (c: Context) -> bool {
         p: *void;
     }
 
-    x11_window_id :: (w: *WINDOW.Window) -> X11.Window {
+    x11_window_id :: (w: WINDOW.Window) -> X11.Window {
         bits : X11WindowIdBits;
         bits.p = WINDOW.window_get_handle(w);
         return bits.n;
     }
 
-    create_context :: (w: *WINDOW.Window, config: ContextConfig) -> Context {
+    create_context :: (w: WINDOW.Window, config: ContextConfig) -> Context {
         result : Context;
-        if w == null || !WINDOW.window_valid(^w) {
+        if w == null {
             return result;
         }
         display := cast(*X11.Display) WINDOW.window_get_display(w);
@@ -201,32 +187,32 @@ context_valid :: (c: Context) -> bool {
         ctx.display = display;
         ctx.window_id = x11_window_id(w);
         ctx.ctx = glx_ctx;
-        result.data = cast(*void) ctx;
+        result = cast(*void) ctx;
         return result;
     }
 
-    make_current :: (c: *Context) -> bool {
-        if c == null || c.data == null {
+    make_current :: (c: Context) -> bool {
+        if c == null {
             return false;
         }
-        ctx := cast(*X11Context) c.data;
+        ctx := cast(*X11Context) c;
         return X11.glXMakeCurrent(ctx.display, ctx.window_id, ctx.ctx) != 0;
     }
 
-    swap_buffers :: (c: *Context) -> void {
-        if c == null || c.data == null {
+    swap_buffers :: (c: Context) -> void {
+        if c == null {
             return;
         }
-        ctx := cast(*X11Context) c.data;
+        ctx := cast(*X11Context) c;
         X11.glXSwapBuffers(ctx.display, ctx.window_id);
         return;
     }
 
-    destroy_context :: (c: *Context) -> void {
-        if c == null || c.data == null {
+    destroy_context :: (c: Context) -> void {
+        if c == null {
             return;
         }
-        ctx := cast(*X11Context) c.data;
+        ctx := cast(*X11Context) c;
         if ctx.ctx != null {
             if X11.glXGetCurrentContext() == ctx.ctx {
                 X11.glXMakeCurrent(ctx.display, 0, null);
@@ -235,8 +221,19 @@ context_valid :: (c: Context) -> bool {
             ctx.ctx = null;
         }
         allocator := heap_allocator();
-        free(&allocator, c.data);
-        c.data = null;
+        free(&allocator, c);
         return;
     }
+}
+
+
+#under_is_file_scope
+
+
+import "std"
+WINDOW :: import "vendor/window"
+#if TARGET_IS_WINDOWS {
+    WIN32 :: import "vendor/win32"
+} else {
+    X11 :: import "vendor/x11"
 }
