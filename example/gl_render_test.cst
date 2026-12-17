@@ -1,9 +1,3 @@
-import "std"
-import "std/c"
-import "vendor/glad"
-import "vendor/gl_context"
-import "vendor/window"
-
 // 离屏渲染测试：window 建窗口，WGL 建上下文，FBO 里画三角形，读回像素验证
 //   crest example/gl_render_test.cst -linker user32.lib -linker gdi32.lib -linker opengl32.lib && gl_render_test.exe
 // 返回 0 通过，非 0 是失败项编号。
@@ -32,17 +26,17 @@ make_shader :: (gl: *GL, kind: GLenum, source: *u8) -> u32 {
 
 main :: () -> i32 {
     w := create_window("crest gl render test", 64, 64, 0);
-    if !window_valid(w) {
+    if w == null {
         return 1;
     }
-    defer destroy_window(&w);
+    defer destroy_window(w);
 
-    ctx := create_context(&w, DEFAULT_CONTEXT_CONFIG);
-    if !context_valid(ctx) {
+    ctx := create_context(w, DEFAULT_CONTEXT_CONFIG);
+    if ctx == null {
         return 2;
     }
-    defer destroy_context(&ctx);
-    if !make_current(&ctx) {
+    defer destroy_context(ctx);
+    if !make_current(ctx) {
         return 2;
     }
 
@@ -148,3 +142,13 @@ main :: () -> i32 {
     gl.glDeleteShader(fs);
     return 0;
 }
+
+
+#under_is_file_scope
+
+
+import "std"
+import "std/c"
+import "vendor/glad"
+import "vendor/gl_context"
+import "vendor/window"

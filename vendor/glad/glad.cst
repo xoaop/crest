@@ -3415,7 +3415,7 @@ glad_posix_resolve :: (lib: *DynamicLibrary, get_proc: GLADloadproc, name: *u8) 
         return gl.glGetString != null;
     }
 } else {
-    // POSIX：libGL + glXGetProcAddress；macOS 的 OpenGL framework 直接 dlsym
+    // POSIX: libGL + glXGetProcAddress; macOS OpenGL framework uses dlsym directly
     glad_load_gl :: (gl: *GL) -> bool {
         lib := make_dynamic_library("libGL.so.1".data);
         if lib.handle == null {

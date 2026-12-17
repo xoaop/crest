@@ -1,9 +1,3 @@
-import "std"
-import "std/c"
-import "vendor/glad"
-import "vendor/gl_context"
-import "vendor/window"
-
 // 看得见的窗口：window 建窗口，WGL 绑定的 GL 上下文，glad 加载入口，红三角形
 //   crest example/gl_window.cst -linker user32.lib -linker gdi32.lib -linker opengl32.lib && gl_window.exe
 // 关闭窗口或按 ESC 退出。
@@ -32,41 +26,41 @@ make_shader :: (gl: *GL, kind: GLenum, source: *u8) -> u32 {
 
 main :: () -> i32 {
     w := create_window("Crest + glad - ESC to quit", 800, 600, WINDOW_RESIZABLE);
-    if !window_valid(w) {
+    if w == null {
         printf("create_window 失败\n".data);
         return 1;
     }
 
-    ctx := create_context(&w, DEFAULT_CONTEXT_CONFIG);
-    if !context_valid(ctx) {
+    ctx := create_context(w, DEFAULT_CONTEXT_CONFIG);
+    if ctx == null {
         printf("create_context 失败\n".data);
-        destroy_window(&w);
+        destroy_window(w);
         return 2;
     }
-    if !make_current(&ctx) {
+    if !make_current(ctx) {
         printf("make_current 失败\n".data);
-        destroy_context(&ctx);
-        destroy_window(&w);
+        destroy_context(ctx);
+        destroy_window(w);
         return 3;
     }
 
     gl : GL;
     if !glad_load_gl(&gl) {
-        destroy_context(&ctx);
-        destroy_window(&w);
+        destroy_context(ctx);
+        destroy_window(w);
         return 5;
     }
 
     vs := make_shader(&gl, GL_VERTEX_SHADER, VERTEX_SHADER_SRC.data);
     if vs == 0 {
-        destroy_context(&ctx);
-        destroy_window(&w);
+        destroy_context(ctx);
+        destroy_window(w);
         return 6;
     }
     fs := make_shader(&gl, GL_FRAGMENT_SHADER, FRAGMENT_SHADER_SRC.data);
     if fs == 0 {
-        destroy_context(&ctx);
-        destroy_window(&w);
+        destroy_context(ctx);
+        destroy_window(w);
         return 7;
     }
 
@@ -81,8 +75,8 @@ main :: () -> i32 {
         log_buf : [1024]u8;
         gl.glGetProgramInfoLog(prog, 1024, null, cast(*GLchar) &log_buf);
         printf("program 链接失败:\n%s\n".data, &log_buf);
-        destroy_context(&ctx);
-        destroy_window(&w);
+        destroy_context(ctx);
+        destroy_window(w);
         return 8;
     }
     gl.glUseProgram(prog);
@@ -105,7 +99,7 @@ main :: () -> i32 {
     should_close := false;
     ev : Event;
     for !should_close {
-        for poll_event(&w, &ev) {
+        for poll_event(w, &ev) {
             if ev.type == EventType.CloseRequested {
                 should_close = true;
             } else if ev.type == EventType.KeyDown && ev.key.key == Key.Escape {
@@ -118,12 +112,12 @@ main :: () -> i32 {
 
         phase := frame % 120;
         glow := cast(f32) phase / cast(f32) 120;
-        width, height := window_get_size(&w);
+        width, height := window_get_size(w);
         gl.glViewport(0, 0, width, height);
         gl.glClearColor(0.06, 0.08 + glow * 0.25, 0.16, 1.0);
         gl.glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
         gl.glDrawArrays(GL_TRIANGLES, 0, 3);
-        swap_buffers(&ctx);
+        swap_buffers(ctx);
 
         frame = frame + 1;
         Sleep(16);
@@ -134,7 +128,17 @@ main :: () -> i32 {
     gl.glDeleteProgram(prog);
     gl.glDeleteShader(vs);
     gl.glDeleteShader(fs);
-    destroy_context(&ctx);
-    destroy_window(&w);
+    destroy_context(ctx);
+    destroy_window(w);
     return 0;
 }
+
+
+#under_is_file_scope
+
+
+import "std"
+import "std/c"
+import "vendor/glad"
+import "vendor/gl_context"
+import "vendor/window"

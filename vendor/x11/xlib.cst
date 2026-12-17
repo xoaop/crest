@@ -303,7 +303,7 @@ XEvent :: union {
     pad: [24]usize;
 }
 
-// 事件掩码
+// Event masks
 KeyPressMask :: 0x00000001
 KeyReleaseMask :: 0x00000002
 ButtonPressMask :: 0x00000004
@@ -330,7 +330,7 @@ PropertyChangeMask :: 0x00400000
 ColormapChangeMask :: 0x00800000
 OwnerGrabButtonMask :: 0x01000000
 
-// 事件类型
+// Event types
 KeyPress :: 2
 KeyRelease :: 3
 ButtonPress :: 4
@@ -366,7 +366,7 @@ ClientMessage :: 33
 MappingNotify :: 34
 GenericEvent :: 35
 
-// XSetWindowAttributes 掩码
+// XSetWindowAttributes masks
 CWBackPixmap :: 0x0001
 CWBackPixel :: 0x0002
 CWBorderPixmap :: 0x0004
@@ -392,7 +392,7 @@ RevertToNone :: 0
 RevertToPointerRoot :: 1
 RevertToParent :: 2
 
-// 修饰键与鼠标键
+// Modifier keys and mouse buttons
 ShiftMask :: 1
 LockMask :: 2
 ControlMask :: 4
@@ -412,7 +412,7 @@ Button3 :: 3
 Button4 :: 4
 Button5 :: 5
 
-// 常用 KeySym
+// Common KeySyms
 XK_BackSpace :: 0xff08
 XK_Tab :: 0xff09
 XK_Linefeed :: 0xff0a
@@ -460,7 +460,7 @@ XK_F10 :: 0xffc7
 XK_F11 :: 0xffc8
 XK_F12 :: 0xffc9
 
-// libX11 函数
+// libX11 functions
 XA_ATOM :: 4
 XA_CARDINAL :: 6
 XA_STRING :: 31

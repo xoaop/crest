@@ -1,6 +1,4 @@
-// 跨平台窗口
-
-import "std"
+// Cross-platform window handling
 
 WindowFlags :: u32
 
@@ -210,17 +208,9 @@ Event :: union {
     mouse_wheel: MouseWheelEvent;
 }
 
-Window :: struct {
-    data: *void;
-}
-
-window_valid :: (w: Window) -> bool {
-    return w.data != null;
-}
+Window :: *void
 
 #if TARGET_IS_WINDOWS {
-    WIN32 :: import "vendor/win32"
-
     Win32Window :: struct {
         hwnd: WIN32.HWND;
         flags: WindowFlags;
@@ -932,7 +922,7 @@ window_valid :: (w: Window) -> bool {
         }
 
         if (flags & WINDOW_HIDDEN) != 0 {
-            // 保持隐藏
+            // keep hidden
         } else if (flags & WINDOW_MAXIMIZED) != 0 {
             WIN32.ShowWindow(ww.hwnd, WIN32.SW_SHOWMAXIMIZED);
         } else if (flags & WINDOW_MINIMIZED) != 0 {
@@ -949,18 +939,17 @@ window_valid :: (w: Window) -> bool {
             ww.width = client.right - client.left;
             ww.height = client.bottom - client.top;
         }
-        result.data = cast(*void) ww;
+        result = cast(*void) ww;
         return result;
     }
 
-    destroy_window :: (w: *Window) -> void {
-        if w == null || w.data == null {
+    destroy_window :: (w: Window) -> void {
+        if w == null {
             return;
         }
-        ww := cast(*Win32Window) w.data;
+        ww := cast(*Win32Window) w;
         WIN32.SetWindowLongPtrW(ww.hwnd, WIN32.GWLP_USERDATA, 0);
         WIN32.DestroyWindow(ww.hwnd);
-        w.data = null;
         free_array(Event)(&ww.events);
         allocator := heap_allocator();
         free(&allocator, cast(*void) ww);
@@ -968,11 +957,11 @@ window_valid :: (w: Window) -> bool {
         return;
     }
 
-    window_get_flags :: (w: *Window) -> WindowFlags {
-        if w == null || w.data == null {
+    window_get_flags :: (w: Window) -> WindowFlags {
+        if w == null {
             return 0;
         }
-        ww := cast(*Win32Window) w.data;
+        ww := cast(*Win32Window) w;
         flags := ww.flags;
         if WIN32.IsIconic(ww.hwnd) != 0 {
             flags = flags | WINDOW_MINIMIZED;
@@ -993,11 +982,11 @@ window_valid :: (w: Window) -> bool {
         return flags;
     }
 
-    window_set_title :: (w: *Window, title: string) -> void {
-        if w == null || w.data == null {
+    window_set_title :: (w: Window, title: string) -> void {
+        if w == null {
             return;
         }
-        ww := cast(*Win32Window) w.data;
+        ww := cast(*Win32Window) w;
         wide := win32_utf8_to_wide(title);
         if wide == null {
             return;
@@ -1007,11 +996,11 @@ window_valid :: (w: Window) -> bool {
         return;
     }
 
-    window_get_size :: (w: *Window) -> struct { i32, i32 } {
-        if w == null || w.data == null {
+    window_get_size :: (w: Window) -> struct { i32, i32 } {
+        if w == null {
             return .{ 0i32, 0i32 };
         }
-        ww := cast(*Win32Window) w.data;
+        ww := cast(*Win32Window) w;
         rect : WIN32.RECT;
         if WIN32.GetClientRect(ww.hwnd, &rect) != 0 {
             ww.width = rect.right - rect.left;
@@ -1020,11 +1009,11 @@ window_valid :: (w: Window) -> bool {
         return .{ ww.width, ww.height };
     }
 
-    window_set_size :: (w: *Window, width: i32, height: i32) -> void {
-        if w == null || w.data == null || width <= 0 || height <= 0 {
+    window_set_size :: (w: Window, width: i32, height: i32) -> void {
+        if w == null || width <= 0 || height <= 0 {
             return;
         }
-        ww := cast(*Win32Window) w.data;
+        ww := cast(*Win32Window) w;
         style := cast(u32) WIN32.GetWindowLongPtrW(ww.hwnd, WIN32.GWL_STYLE);
         ex_style := cast(u32) WIN32.GetWindowLongPtrW(ww.hwnd, WIN32.GWL_EXSTYLE);
         rect : WIN32.RECT;
@@ -1041,11 +1030,11 @@ window_valid :: (w: Window) -> bool {
         return;
     }
 
-    window_get_position :: (w: *Window) -> struct { i32, i32 } {
-        if w == null || w.data == null {
+    window_get_position :: (w: Window) -> struct { i32, i32 } {
+        if w == null {
             return .{ 0i32, 0i32 };
         }
-        ww := cast(*Win32Window) w.data;
+        ww := cast(*Win32Window) w;
         rect : WIN32.RECT;
         if WIN32.GetWindowRect(ww.hwnd, &rect) != 0 {
             return .{ rect.left, rect.top };
@@ -1053,38 +1042,38 @@ window_valid :: (w: Window) -> bool {
         return .{ 0i32, 0i32 };
     }
 
-    window_set_position :: (w: *Window, x: i32, y: i32) -> void {
-        if w == null || w.data == null {
+    window_set_position :: (w: Window, x: i32, y: i32) -> void {
+        if w == null {
             return;
         }
-        ww := cast(*Win32Window) w.data;
+        ww := cast(*Win32Window) w;
         WIN32.SetWindowPos(ww.hwnd, null, x, y, 0, 0, WIN32.SWP_NOSIZE | WIN32.SWP_NOZORDER | WIN32.SWP_NOACTIVATE);
         return;
     }
 
-    window_show :: (w: *Window) -> void {
-        if w == null || w.data == null {
+    window_show :: (w: Window) -> void {
+        if w == null {
             return;
         }
-        ww := cast(*Win32Window) w.data;
+        ww := cast(*Win32Window) w;
         WIN32.ShowWindow(ww.hwnd, WIN32.SW_SHOW);
         return;
     }
 
-    window_hide :: (w: *Window) -> void {
-        if w == null || w.data == null {
+    window_hide :: (w: Window) -> void {
+        if w == null {
             return;
         }
-        ww := cast(*Win32Window) w.data;
+        ww := cast(*Win32Window) w;
         WIN32.ShowWindow(ww.hwnd, WIN32.SW_HIDE);
         return;
     }
 
-    window_focus :: (w: *Window) -> void {
-        if w == null || w.data == null {
+    window_focus :: (w: Window) -> void {
+        if w == null {
             return;
         }
-        ww := cast(*Win32Window) w.data;
+        ww := cast(*Win32Window) w;
         if WIN32.IsIconic(ww.hwnd) != 0 {
             WIN32.ShowWindow(ww.hwnd, WIN32.SW_RESTORE);
         }
@@ -1093,47 +1082,47 @@ window_valid :: (w: Window) -> bool {
         return;
     }
 
-    window_maximize :: (w: *Window) -> void {
-        if w == null || w.data == null {
+    window_maximize :: (w: Window) -> void {
+        if w == null {
             return;
         }
-        ww := cast(*Win32Window) w.data;
+        ww := cast(*Win32Window) w;
         WIN32.ShowWindow(ww.hwnd, WIN32.SW_SHOWMAXIMIZED);
         return;
     }
 
-    window_minimize :: (w: *Window) -> void {
-        if w == null || w.data == null {
+    window_minimize :: (w: Window) -> void {
+        if w == null {
             return;
         }
-        ww := cast(*Win32Window) w.data;
+        ww := cast(*Win32Window) w;
         WIN32.ShowWindow(ww.hwnd, WIN32.SW_SHOWMINIMIZED);
         return;
     }
 
-    window_restore :: (w: *Window) -> void {
-        if w == null || w.data == null {
+    window_restore :: (w: Window) -> void {
+        if w == null {
             return;
         }
-        ww := cast(*Win32Window) w.data;
+        ww := cast(*Win32Window) w;
         WIN32.ShowWindow(ww.hwnd, WIN32.SW_RESTORE);
         return;
     }
 
-    window_set_fullscreen :: (w: *Window, fullscreen: bool) -> void {
-        if w == null || w.data == null {
+    window_set_fullscreen :: (w: Window, fullscreen: bool) -> void {
+        if w == null {
             return;
         }
-        ww := cast(*Win32Window) w.data;
+        ww := cast(*Win32Window) w;
         win32_set_fullscreen_impl(ww, fullscreen);
         return;
     }
 
-    window_set_resizable :: (w: *Window, resizable: bool) -> void {
-        if w == null || w.data == null {
+    window_set_resizable :: (w: Window, resizable: bool) -> void {
+        if w == null {
             return;
         }
-        ww := cast(*Win32Window) w.data;
+        ww := cast(*Win32Window) w;
         if resizable {
             ww.flags = ww.flags | WINDOW_RESIZABLE;
         } else {
@@ -1143,11 +1132,11 @@ window_valid :: (w: Window) -> bool {
         return;
     }
 
-    window_set_borderless :: (w: *Window, borderless: bool) -> void {
-        if w == null || w.data == null {
+    window_set_borderless :: (w: Window, borderless: bool) -> void {
+        if w == null {
             return;
         }
-        ww := cast(*Win32Window) w.data;
+        ww := cast(*Win32Window) w;
         if borderless {
             ww.flags = ww.flags | WINDOW_BORDERLESS;
         } else {
@@ -1157,11 +1146,11 @@ window_valid :: (w: Window) -> bool {
         return;
     }
 
-    window_set_always_on_top :: (w: *Window, on_top: bool) -> void {
-        if w == null || w.data == null {
+    window_set_always_on_top :: (w: Window, on_top: bool) -> void {
+        if w == null {
             return;
         }
-        ww := cast(*Win32Window) w.data;
+        ww := cast(*Win32Window) w;
         if on_top {
             ww.flags = ww.flags | WINDOW_ALWAYS_ON_TOP;
             WIN32.SetWindowPos(ww.hwnd, win32_int_to_ptr(-1), 0, 0, 0, 0, WIN32.SWP_NOMOVE | WIN32.SWP_NOSIZE | WIN32.SWP_NOACTIVATE);
@@ -1172,23 +1161,23 @@ window_valid :: (w: Window) -> bool {
         return;
     }
 
-    window_get_handle :: (w: *Window) -> *void {
-        if w == null || w.data == null {
+    window_get_handle :: (w: Window) -> *void {
+        if w == null {
             return null;
         }
-        ww := cast(*Win32Window) w.data;
+        ww := cast(*Win32Window) w;
         return ww.hwnd;
     }
 
-    window_get_display :: (w: *Window) -> *void {
+    window_get_display :: (w: Window) -> *void {
         return null;
     }
 
-    poll_event :: (w: *Window, out: *Event) -> bool {
-        if w == null || w.data == null {
+    poll_event :: (w: Window, out: *Event) -> bool {
+        if w == null {
             return false;
         }
-        ww := cast(*Win32Window) w.data;
+        ww := cast(*Win32Window) w;
         msg : WIN32.MSG;
         for WIN32.PeekMessageW(&msg, null, 0, 0, WIN32.PM_REMOVE) != 0 {
             if msg.message == WIN32.WM_QUIT {
@@ -1209,8 +1198,6 @@ window_valid :: (w: Window) -> bool {
         return true;
     }
 } else {
-    X11 :: import "vendor/x11"
-
     WindowIdBits :: union {
         n: usize;
         p: *void;
@@ -1928,22 +1915,21 @@ window_valid :: (w: Window) -> bool {
         }
         x11_update_wm_state(ww);
         X11.XFlush(ww.display);
-        result.data = cast(*void) ww;
+        result = cast(*void) ww;
         return result;
     }
 
-    destroy_window :: (w: *Window) -> void {
-        if w == null || w.data == null {
+    destroy_window :: (w: Window) -> void {
+        if w == null {
             return;
         }
-        ww := cast(*X11Window) w.data;
+        ww := cast(*X11Window) w;
         if ww.display != null {
             if ww.window_id != 0 {
                 X11.XDestroyWindow(ww.display, ww.window_id);
             }
             X11.XCloseDisplay(ww.display);
         }
-        w.data = null;
         free_array(Event)(&ww.events);
         allocator := heap_allocator();
         free(&allocator, cast(*void) ww);
@@ -1951,19 +1937,19 @@ window_valid :: (w: Window) -> bool {
         return;
     }
 
-    window_get_flags :: (w: *Window) -> WindowFlags {
-        if w == null || w.data == null {
+    window_get_flags :: (w: Window) -> WindowFlags {
+        if w == null {
             return 0;
         }
-        ww := cast(*X11Window) w.data;
+        ww := cast(*X11Window) w;
         return ww.flags;
     }
 
-    window_set_title :: (w: *Window, title: string) -> void {
-        if w == null || w.data == null {
+    window_set_title :: (w: Window, title: string) -> void {
+        if w == null {
             return;
         }
-        ww := cast(*X11Window) w.data;
+        ww := cast(*X11Window) w;
         title_cstr := x11_to_cstr(title);
         if title_cstr == null {
             return;
@@ -1974,11 +1960,11 @@ window_valid :: (w: Window) -> bool {
         return;
     }
 
-    window_get_size :: (w: *Window) -> struct { i32, i32 } {
-        if w == null || w.data == null {
+    window_get_size :: (w: Window) -> struct { i32, i32 } {
+        if w == null {
             return .{ 0i32, 0i32 };
         }
-        ww := cast(*X11Window) w.data;
+        ww := cast(*X11Window) w;
         attrs : X11.XWindowAttributes;
         if X11.XGetWindowAttributes(ww.display, ww.window_id, &attrs) != 0 {
             ww.width = attrs.width;
@@ -1987,11 +1973,11 @@ window_valid :: (w: Window) -> bool {
         return .{ ww.width, ww.height };
     }
 
-    window_set_size :: (w: *Window, width: i32, height: i32) -> void {
-        if w == null || w.data == null || width <= 0 || height <= 0 {
+    window_set_size :: (w: Window, width: i32, height: i32) -> void {
+        if w == null || width <= 0 || height <= 0 {
             return;
         }
-        ww := cast(*X11Window) w.data;
+        ww := cast(*X11Window) w;
         X11.XResizeWindow(ww.display, ww.window_id, cast(u32) width, cast(u32) height);
         X11.XFlush(ww.display);
         ww.width = width;
@@ -1999,11 +1985,11 @@ window_valid :: (w: Window) -> bool {
         return;
     }
 
-    window_get_position :: (w: *Window) -> struct { i32, i32 } {
-        if w == null || w.data == null {
+    window_get_position :: (w: Window) -> struct { i32, i32 } {
+        if w == null {
             return .{ 0i32, 0i32 };
         }
-        ww := cast(*X11Window) w.data;
+        ww := cast(*X11Window) w;
         x : i32 = 0;
         y : i32 = 0;
         gw : i32 = 0;
@@ -2012,75 +1998,75 @@ window_valid :: (w: Window) -> bool {
         return .{ x, y };
     }
 
-    window_set_position :: (w: *Window, x: i32, y: i32) -> void {
-        if w == null || w.data == null {
+    window_set_position :: (w: Window, x: i32, y: i32) -> void {
+        if w == null {
             return;
         }
-        ww := cast(*X11Window) w.data;
+        ww := cast(*X11Window) w;
         X11.XMoveWindow(ww.display, ww.window_id, x, y);
         X11.XFlush(ww.display);
         return;
     }
 
-    window_show :: (w: *Window) -> void {
-        if w == null || w.data == null {
+    window_show :: (w: Window) -> void {
+        if w == null {
             return;
         }
-        ww := cast(*X11Window) w.data;
+        ww := cast(*X11Window) w;
         ww.flags = ww.flags & ~WINDOW_HIDDEN;
         X11.XMapWindow(ww.display, ww.window_id);
         X11.XFlush(ww.display);
         return;
     }
 
-    window_hide :: (w: *Window) -> void {
-        if w == null || w.data == null {
+    window_hide :: (w: Window) -> void {
+        if w == null {
             return;
         }
-        ww := cast(*X11Window) w.data;
+        ww := cast(*X11Window) w;
         ww.flags = ww.flags | WINDOW_HIDDEN;
         X11.XUnmapWindow(ww.display, ww.window_id);
         X11.XFlush(ww.display);
         return;
     }
 
-    window_focus :: (w: *Window) -> void {
-        if w == null || w.data == null {
+    window_focus :: (w: Window) -> void {
+        if w == null {
             return;
         }
-        ww := cast(*X11Window) w.data;
+        ww := cast(*X11Window) w;
         X11.XRaiseWindow(ww.display, ww.window_id);
         X11.XSetInputFocus(ww.display, ww.window_id, X11.RevertToParent, X11.CurrentTime);
         X11.XFlush(ww.display);
         return;
     }
 
-    window_maximize :: (w: *Window) -> void {
-        if w == null || w.data == null {
+    window_maximize :: (w: Window) -> void {
+        if w == null {
             return;
         }
-        ww := cast(*X11Window) w.data;
+        ww := cast(*X11Window) w;
         ww.flags = ww.flags | WINDOW_MAXIMIZED;
         x11_update_wm_state(ww);
         return;
     }
 
-    window_minimize :: (w: *Window) -> void {
-        if w == null || w.data == null {
+    window_minimize :: (w: Window) -> void {
+        if w == null {
             return;
         }
-        ww := cast(*X11Window) w.data;
+        ww := cast(*X11Window) w;
         ww.flags = ww.flags | WINDOW_MINIMIZED;
         X11.XIconifyWindow(ww.display, ww.window_id, ww.screen);
         X11.XFlush(ww.display);
         return;
     }
 
-    window_restore :: (w: *Window) -> void {
-        if w == null || w.data == null {
+    window_restore :: (w: Window) -> void {
+        if w == null {
             return;
         }
-        ww := cast(*X11Window) w.data;
+        ww := cast(*X11Window) w;
         ww.flags = ww.flags & ~WINDOW_MAXIMIZED;
         ww.flags = ww.flags & ~WINDOW_MINIMIZED;
         x11_update_wm_state(ww);
@@ -2089,11 +2075,11 @@ window_valid :: (w: Window) -> bool {
         return;
     }
 
-    window_set_fullscreen :: (w: *Window, fullscreen: bool) -> void {
-        if w == null || w.data == null {
+    window_set_fullscreen :: (w: Window, fullscreen: bool) -> void {
+        if w == null {
             return;
         }
-        ww := cast(*X11Window) w.data;
+        ww := cast(*X11Window) w;
         if fullscreen {
             if (ww.flags & WINDOW_FULLSCREEN) != 0 {
                 return;
@@ -2135,11 +2121,11 @@ window_valid :: (w: Window) -> bool {
         return;
     }
 
-    window_set_resizable :: (w: *Window, resizable: bool) -> void {
-        if w == null || w.data == null {
+    window_set_resizable :: (w: Window, resizable: bool) -> void {
+        if w == null {
             return;
         }
-        ww := cast(*X11Window) w.data;
+        ww := cast(*X11Window) w;
         if resizable {
             ww.flags = ww.flags | WINDOW_RESIZABLE;
         } else {
@@ -2148,11 +2134,11 @@ window_valid :: (w: Window) -> bool {
         return;
     }
 
-    window_set_borderless :: (w: *Window, borderless: bool) -> void {
-        if w == null || w.data == null {
+    window_set_borderless :: (w: Window, borderless: bool) -> void {
+        if w == null {
             return;
         }
-        ww := cast(*X11Window) w.data;
+        ww := cast(*X11Window) w;
         if borderless {
             ww.flags = ww.flags | WINDOW_BORDERLESS;
         } else {
@@ -2169,11 +2155,11 @@ window_valid :: (w: Window) -> bool {
         return;
     }
 
-    window_set_always_on_top :: (w: *Window, on_top: bool) -> void {
-        if w == null || w.data == null {
+    window_set_always_on_top :: (w: Window, on_top: bool) -> void {
+        if w == null {
             return;
         }
-        ww := cast(*X11Window) w.data;
+        ww := cast(*X11Window) w;
         if on_top {
             ww.flags = ww.flags | WINDOW_ALWAYS_ON_TOP;
         } else {
@@ -2183,29 +2169,29 @@ window_valid :: (w: Window) -> bool {
         return;
     }
 
-    window_get_handle :: (w: *Window) -> *void {
-        if w == null || w.data == null {
+    window_get_handle :: (w: Window) -> *void {
+        if w == null {
             return null;
         }
-        ww := cast(*X11Window) w.data;
+        ww := cast(*X11Window) w;
         bits : WindowIdBits;
         bits.n = ww.window_id;
         return bits.p;
     }
 
-    window_get_display :: (w: *Window) -> *void {
-        if w == null || w.data == null {
+    window_get_display :: (w: Window) -> *void {
+        if w == null {
             return null;
         }
-        ww := cast(*X11Window) w.data;
+        ww := cast(*X11Window) w;
         return cast(*void) ww.display;
     }
 
-    poll_event :: (w: *Window, out: *Event) -> bool {
-        if w == null || w.data == null {
+    poll_event :: (w: Window, out: *Event) -> bool {
+        if w == null {
             return false;
         }
-        ww := cast(*X11Window) w.data;
+        ww := cast(*X11Window) w;
         for X11.XPending(ww.display) > 0 {
             ev : X11.XEvent;
             X11.XNextEvent(ww.display, &ev);
@@ -2219,4 +2205,15 @@ window_valid :: (w: Window) -> bool {
         ^out = ev;
         return true;
     }
+}
+
+
+#under_is_file_scope
+
+
+import "std"
+#if TARGET_IS_WINDOWS {
+    WIN32 :: import "vendor/win32"
+} else {
+    X11 :: import "vendor/x11"
 }
