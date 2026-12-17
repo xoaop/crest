@@ -581,7 +581,7 @@ bool link_objects(const LinkRequest& req) {
     // -linker 透传参数：只对链接生效，静态库归档不走这里
     for (const auto& arg : context()->linker_args) {
         cmd += " ";
-        cmd += shell_quote(arg);
+        cmd += arg;
     }
 
     return run_command("link", cmd);
