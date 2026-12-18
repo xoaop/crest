@@ -168,7 +168,11 @@ void LLVMGenerator::gen_ir_inst(CIRInstructionRef ref, LLVMBasicBlockMapper& blk
             bool is_lval = parent_res.value_kind == CIRValueKind::LValue;
 
             // ① LValue → load 一层得到逻辑值（union/struct 共用）
-            if (is_lval) {
+            // 但 struct/union 左值本身就是聚合体的地址，直接用于字段寻址，
+            // 避免把整个结构体按值 load 出来（大结构体在 -O0 后端会爆炸）
+            bool aggregate_lval_addr =
+                is_lval && (is_struct_type(logical_type) || is_union_type(logical_type));
+            if (is_lval && !aggregate_lval_addr) {
                 parent_val = emit_load(
                     unit.builder,
                     blk.last_frag_blk(),
@@ -187,7 +191,10 @@ void LLVMGenerator::gen_ir_inst(CIRInstructionRef ref, LLVMBasicBlockMapper& blk
                 TypeRef field_type = union_field_type(union_type, info.field_name);
                 ASSERT(field_type != nullptr);
 
-                LLVMValueRef addr = get_ptr_of_llvm_value(blk.last_frag_blk(), parent_val, true);
+                // 指针或左值地址直接使用；非左值聚合值才需要落临时 alloca 取地址
+                LLVMValueRef addr = (is_pointer_type(logical_type) || aggregate_lval_addr)
+                                        ? parent_val
+                                        : get_ptr_of_llvm_value(blk.last_frag_blk(), parent_val, true);
                 LLVMValueRef typed_ptr = emit_cast(
                     unit.builder,
                     blk.last_frag_blk(),
@@ -207,19 +214,17 @@ void LLVMGenerator::gen_ir_inst(CIRInstructionRef ref, LLVMBasicBlockMapper& blk
                 break;
             }
 
-            // ② 如果逻辑类型是 *StructType → 再 load 得到结构体值
+            // ② 如果逻辑类型是 *StructType → 得到指向结构体的指针
             TypeRef struct_type = nullptr;
+            LLVMValueRef struct_ptr = nullptr;
             if (is_pointer_type(logical_type) && is_struct_type(logical_type->pointed_type)) {
                 struct_type = logical_type->pointed_type;
-                parent_val = emit_load(
-                    unit.builder,
-                    blk.last_frag_blk(),
-                    get_llvm_type_from_type(struct_type),
-                    parent_val,
-                    "loadtmp"
-                );
+                struct_ptr = parent_val;
             } else {
                 struct_type = logical_type;
+                if (aggregate_lval_addr) {
+                    struct_ptr = parent_val;
+                }
             }
             ASSERT(struct_type != nullptr && is_struct_type(struct_type));
 
@@ -239,13 +244,33 @@ void LLVMGenerator::gen_ir_inst(CIRInstructionRef ref, LLVMBasicBlockMapper& blk
             }
             ASSERT(field_idx != -1);
 
-            LLVMValueRef field_val = emit_extract_value(
-                unit.builder,
-                blk.last_frag_blk(),
-                parent_val,
-                llvm_struct_field_index(get_llvm_type_from_type(struct_type), field_idx),
-                "fieldtmp"
-            );
+            LLVMValueRef field_val = nullptr;
+            if (struct_ptr != nullptr) {
+                LLVMValueRef field_ptr = emit_struct_gep(
+                    unit.builder,
+                    blk.last_frag_blk(),
+                    get_llvm_type_from_type(struct_type),
+                    struct_ptr,
+                    llvm_struct_field_index(get_llvm_type_from_type(struct_type), field_idx),
+                    "fieldptrtmp"
+                );
+                TypeRef field_type = struct_type->struct_info.struct_fields[field_idx].type;
+                field_val = emit_load(
+                    unit.builder,
+                    blk.last_frag_blk(),
+                    get_llvm_type_from_type(field_type),
+                    field_ptr,
+                    "fieldtmp"
+                );
+            } else {
+                field_val = emit_extract_value(
+                    unit.builder,
+                    blk.last_frag_blk(),
+                    parent_val,
+                    llvm_struct_field_index(get_llvm_type_from_type(struct_type), field_idx),
+                    "fieldtmp"
+                );
+            }
             save_llvm_val_of_inst(ref, field_val);
         } break;
 
