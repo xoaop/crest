@@ -1,0 +1,31 @@
+// @pass
+// @run
+Point :: struct { x: i32; y: i64; }
+
+#under_is_file_scope
+i : i32;
+f : f32;
+b : bool;
+p : *i32;
+arr : [3]i32;
+pt : Point;
+
+main :: () -> i32 {
+    if i != 0 { return 1; }
+    if f != 0.0 { return 2; }
+    if b { return 3; }
+    if p != null { return 4; }
+    if arr[0] != 0 { return 5; }
+    if arr[2] != 0 { return 6; }
+    if pt.x != 0 { return 7; }
+    if pt.y != 0 { return 8; }
+
+    i = 42;
+    arr[1] = 7;
+    pt.y = 9;
+    if i != 42 { return 9; }
+    if arr[1] != 7 { return 10; }
+    if pt.y != 9 { return 11; }
+
+    return 0;
+}

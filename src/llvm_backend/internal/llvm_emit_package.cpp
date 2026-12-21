@@ -33,8 +33,13 @@ xpString LLVMGenerator::gen_ir_package(const lcir::Module& mod, LLVMIRGenerateCo
         LLVMSetLinkage(g, LLVMInternalLinkage);
         LLVMSetAlignment(g, static_cast<unsigned>(type_align_of(var_type)));
 
-        Value init_val = gd.init_result->actual_val();
-        LLVMSetInitializer(g, gen_llvm_val_by_value(init_val, var_type));
+        if (gd.init_result == CIRInstResultRef::INVALID_REF) {
+            // 无初值：零初始化（常量零，LLVM 会落进 .bss）
+            LLVMSetInitializer(g, LLVMConstNull(LLVMGlobalGetValueType(g)));
+        } else {
+            Value init_val = gd.init_result->actual_val();
+            LLVMSetInitializer(g, gen_llvm_val_by_value(init_val, var_type));
+        }
 
         xp_hash_map_insert(&inst_llvm_vals, gd.decl_result, g);
     }

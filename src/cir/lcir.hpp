@@ -22,7 +22,7 @@ struct FunctionDecl {
 
 struct GlobalVariableDecl {
     xpString raw_name;
-    CIRInstResultRef init_result; // 初值指令的结果（编译期常量）
+    CIRInstResultRef init_result; // 初值指令的结果（编译期常量）；INVALID_REF 表示零初始化
     CIRInstResultRef decl_result;
 };
 

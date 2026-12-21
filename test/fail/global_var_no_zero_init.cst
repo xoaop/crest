@@ -1,5 +1,5 @@
 // @fail
-// @error "全局变量必须有初始化表达式"
+// @error "全局变量不能使用 '---'"
 #under_is_file_scope
 x : i32 = ---;
 
