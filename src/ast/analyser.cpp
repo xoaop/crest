@@ -628,25 +628,55 @@ void resolve_top_level_const_decl(Ast *ast, Analyser analyser) {
     ast->ConstDecl.resolved = true;
 }
 
-// 按需解析一条符号的声明：解释器遇到尚未解析的 const 时回调这里
-// （如 comptime-if 条件求值时，条件引用的 const 还没走常规顶层解析）。
+void resolve_top_level_var_decl(Ast *ast, Analyser analyser);
+
+// 按需解析一条顶层声明
 void resolve_symbol_decl(SymbolInfoRef symbol) {
     if (symbol == SymbolInfoRef::INVALID_REF) {
         return;
     }
 
     SymbolInfo& info = *symbol;
-    if (info.ast == nullptr || info.ast->type != AstType_ConstDecl) {
+    if (info.ast == nullptr) {
         return;
     }
 
-    // 局部 const 在 resolve_local_stmt 现场建符号，不走这条路径
+    // 局部声明在 resolve_local_stmt 现场建符号，不走这条路径
     const ScopeType decl_scope_type = symbol.scope->scope_type;
     if (decl_scope_type != ScopeType::File && decl_scope_type != ScopeType::Package) {
         return;
     }
 
-    resolve_top_level_const_decl(info.ast, make_analyser(info.file, info.package));
+    if (info.ast->type == AstType_ConstDecl) {
+        resolve_top_level_const_decl(info.ast, make_analyser(info.file, info.package));
+    } else if (info.ast->type == AstType_VariableDecl) {
+        resolve_top_level_var_decl(info.ast, make_analyser(info.file, info.package));
+    }
+}
+
+void resolve_top_level_var_decl(Ast *ast, Analyser analyser) {
+    ASSERT(ast->type == AstType_VariableDecl);
+
+    if (ast->VariableDecl.resolved) {
+        return;
+    }
+
+    // 符号在 collect 阶段建好；没建上说明 collect 已经报过错
+    if (ast->ast_symbol == SymbolInfoRef::INVALID_REF) {
+        return;
+    }
+
+    // 全局变量无初始值即零初始化；'---' 表示不初始化，对全局变量无意义
+    if (ast->VariableDecl.no_zero_init) {
+        context()->reporter.report_error(
+            ast->src_loc, "全局变量不能使用 '---'（无初始值即零初始化）"
+        );
+        return;
+    }
+
+    resolve_expr(ast->VariableDecl.type_ast, analyser);
+    resolve_expr(ast->VariableDecl.expr, analyser);
+    ast->VariableDecl.resolved = true;
 }
 
 void resolve_top_stmt(Ast *ast, Analyser analyser) {
@@ -660,21 +690,7 @@ void resolve_top_stmt(Ast *ast, Analyser analyser) {
         } break;
 
         case AstType_VariableDecl: {
-            // 符号在 collect 阶段建好；没建上说明 collect 已经报过错
-            if (ast->ast_symbol == SymbolInfoRef::INVALID_REF) {
-                break;
-            }
-
-            // 全局变量无初始值即零初始化；'---' 表示不初始化，对全局变量无意义
-            if (ast->VariableDecl.no_zero_init) {
-                context()->reporter.report_error(
-                    ast->src_loc, "全局变量不能使用 '---'（无初始值即零初始化）"
-                );
-                break;
-            }
-
-            resolve_expr(ast->VariableDecl.type_ast, analyser);
-            resolve_expr(ast->VariableDecl.expr, analyser);
+            resolve_top_level_var_decl(ast, analyser);
         } break;
 
         default: {

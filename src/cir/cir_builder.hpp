@@ -52,6 +52,7 @@ struct ScopeGuard {
 struct CIRBuilder {
     static CIRInstructionRef build_inst_for_const_decl(CIRBuildContext& ctx, Ast *const_decl_ast);
     static CIRInstructionRef build_inst_for_const_decl(PackageRef pkg_ref, Ast *const_decl_ast);
+    static CIRInstructionRef build_inst_for_global_var_decl(PackageRef pkg_ref, Ast *var_decl_ast);
     static CIRInstructionRef build_func_decl(
         CIRBuildContext& ctx, Ast *fd, std::optional<SymbolInfoRef> func_sym
     );

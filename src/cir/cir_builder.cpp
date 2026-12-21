@@ -133,7 +133,7 @@ CIRInstructionRef CIRBuilder::build_inst_for_const_decl(CIRBuildContext& ctx, As
         return INVALID_INST;
     }
 
-    if (sym.value_store_type != ValueStoreType::Nothing) {
+    if (sym.has_val()) {
         return INVALID_INST;
     }
 
@@ -834,35 +834,66 @@ CIRInstructionRef CIRBuilder::build_inst_for_var_decl(CIRBuildContext& ctx, Ast 
 }
 
 CIRInstructionRef CIRBuilder::build_inst_for_global_var_decl(
+    PackageRef pkg_ref, Ast *var_decl_ast
+) {
+    CIRBuildContext ctx = CIRBuildContext::init(pkg_ref->stage_allocator);
+    defer(CIRBuildContext::free(ctx));
+
+    ctx.pkg_ref = pkg_ref;
+    ctx.pkg = get_cir_package(pkg_ref);
+    ctx.scope = var_decl_ast->ast_symbol.scope;
+    ctx.block_stack.push_back(ctx.pkg->top_blk);
+
+    auto inst = build_inst_for_global_var_decl(ctx, var_decl_ast);
+
+    ctx.block_stack.pop_back();
+    return inst;
+}
+
+CIRInstructionRef CIRBuilder::build_inst_for_global_var_decl(
     CIRBuildContext& ctx, Ast *var_decl_ast
 ) {
     ASSERT(var_decl_ast->type == AstType_VariableDecl);
 
-    auto& vd_ast = var_decl_ast->VariableDecl;
+    SymbolInfo& sym = *var_decl_ast->ast_symbol;
 
-    // 1. 类型归属 — 仅当有显式类型标注时才发射
-    CIRInstructionRef type_inst = INVALID_INST;
-    if (vd_ast.type_ast != nullptr) {
-        type_inst = build_block_ref_inst_for_expr(ctx, vd_ast.type_ast, true, true);
+    if (sym.has_val()) {
+        return INVALID_INST;
     }
 
-    // 2. 初值包成 immediate 块，按编译期常量求值；无初值则零初始化
-    CIRInstructionRef value_inst = INVALID_INST;
-    if (vd_ast.expr != nullptr) {
-        value_inst = build_block_ref_inst_for_expr(ctx, vd_ast.expr, true, true, type_inst);
+    auto& vd_ast = var_decl_ast->VariableDecl;
 
-        // 3. 初值落型：显式标注类型，或默认确定类型
+    CIRInstructionRef type_inst = INVALID_INST;
+    CIRInstructionRef value_inst = INVALID_INST;
+
+    if (vd_ast.expr != nullptr) {
+        // type_inst、value_inst、DetermineType 收进同一个 immediate block；
+        // Break 返回 DetermineType 之后的 value_inst
+        CIRBlockRef init_blk = Begin_Block(ctx, true, true, true);
+
+        if (vd_ast.type_ast != nullptr) {
+            type_inst = build_block_ref_inst_for_expr(ctx, vd_ast.type_ast, true, true);
+        }
+        CIRInstructionRef expr_inst =
+            build_block_ref_inst_for_expr(ctx, vd_ast.expr, true, true, type_inst);
+
         Make_Instruction<CIROperator::DetermineType>(
             ctx,
             vd_ast.expr,
             {
-                .determining_inst = value_inst,
+                .determining_inst = expr_inst,
                 .type_inst = type_inst,
             }
         );
+
+        New_Break(ctx, CIRInstructionRef(init_blk, ctx.pkg), expr_inst, vd_ast.expr);
+        End_Block(ctx);
+        value_inst = New_BlockRef(ctx, vd_ast.expr, init_blk);
+    } else if (vd_ast.type_ast != nullptr) {
+        // 零初始化只需要 type_inst
+        type_inst = build_block_ref_inst_for_expr(ctx, vd_ast.type_ast, true, true);
     }
 
-    // 4. 全局变量声明
     auto gvd = Make_Instruction<CIROperator::GlobalVariableDecl>(
         ctx,
         var_decl_ast,
@@ -873,6 +904,8 @@ CIRInstructionRef CIRBuilder::build_inst_for_global_var_decl(
             .value_inst = value_inst,
         }
     );
+
+    sym.val(CIRInstResultRef::init(gvd));
 
     return gvd;
 }

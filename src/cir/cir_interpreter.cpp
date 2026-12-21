@@ -74,9 +74,8 @@ void Interpreter::collect_lcir_globals() {
 
         if (gvd.value_inst == INVALID_INST || result_context().has_result_val(gvd.value_inst)) {
             auto key = CIRInstResultRef::init(ref);
-            auto init_key = gvd.value_inst == INVALID_INST
-                                ? CIRInstResultRef::INVALID_REF
-                                : CIRInstResultRef::init(gvd.value_inst);
+            auto init_key = gvd.value_inst == INVALID_INST ? CIRInstResultRef::INVALID_REF
+                                                           : CIRInstResultRef::init(gvd.value_inst);
 
             mod.globals.get_or_insert(key, [&]() {
                 return lcir::GlobalVariableDecl{
@@ -1867,11 +1866,13 @@ AnalyzeResult Interpreter::analyze_FieldAccess(
 
         return make_result(pc_ref, ResultDesc::make_type_only(field_type));
 
-    } else if (result_context().has_result_val(parent_inst)
-               && is_type_type(
-                   result_context().result_value_opt(parent_inst).value().type
-               ) // 值本身必须是类型值，否则 type_val() 断言
-               && is_enum_type(result_context().result_value_opt(parent_inst).value().type_val())) {
+    } else if (
+        result_context().has_result_val(parent_inst)
+        && is_type_type(
+            result_context().result_value_opt(parent_inst).value().type
+        ) // 值本身必须是类型值，否则 type_val() 断言
+        && is_enum_type(result_context().result_value_opt(parent_inst).value().type_val())
+    ) {
         // 枚举成员访问: EnumType.Variant
         TypeRef enum_type = result_context().result_value_opt(parent_inst).value().type_val();
         SymbolInfoRef field_sym =
@@ -1889,8 +1890,9 @@ AnalyzeResult Interpreter::analyze_FieldAccess(
         }
         return make_result(pc_ref, ResultDesc::make_type_only(enum_type));
 
-    } else if (is_array_type(parent_type)
-               && info.field_name == context()->known_global_strings.count) {
+    } else if (
+        is_array_type(parent_type) && info.field_name == context()->known_global_strings.count
+    ) {
         // 定长数组没有运行时字段；count 由数组类型直接给出
         Value v = make_value(easy_type(Type_isize));
         v.integer_val(parent_type->array_info.count);
@@ -2799,71 +2801,101 @@ AnalyzeResult Interpreter::analyze_VariableDecl(
 AnalyzeResult Interpreter::analyze_GlobalVariableDecl(
     const CIRGlobalVariableDeclInfo& info, CIRInstructionRef pc_ref, const AnalyzeParams& params
 ) {
+    if (result_context().has_result_type(pc_ref)) {
+        return {};
+    }
+
     SymbolInfo& sym = *info.symbol;
 
-    // 副作用：符号绑定到本指令结果 + Solved
-    sym.val(CIRInstResultRef::init(pc_ref));
-    sym.state = SymbolState::Solved;
+    sym.state = SymbolState::Solving; // 副作用：符号状态 → Solving（求解防重入）
 
     TypeRef var_type = INVALID_TYPE;
 
     if (info.value_inst == INVALID_INST) {
         // 无初值：零初始化，类型只能来自显式类型标注
         if (info.type_inst == INVALID_INST) {
-            return make_result(
-                pc_ref, inst_error(pc_ref, "无初值的全局变量必须有类型标注")
-            );
+            sym.state = SymbolState::Error;
+            return make_result(pc_ref, inst_error(pc_ref, "无初值的全局变量必须有类型标注"));
         }
+        if (!result_context().has_result_val(info.type_inst)) {
+            analyze_instruction_at(info.type_inst);
+        }
+
         if (result_context().has_error(info.type_inst)) {
+            sym.state = SymbolState::Error;
             return make_result(pc_ref, ResultDesc::make_error());
         }
+
         if (!result_context().has_result_val(info.type_inst)) {
             return {};
         }
 
         const Value type_val = result_context().result_value_opt(info.type_inst).value();
         if (!is_type_type(type_val.type)) {
+            sym.state = SymbolState::Error;
             return make_result(
                 pc_ref,
                 inst_error(pc_ref, "类型标注必须是类型，实际收到 '{}'", type_val.type->name())
             );
         }
         if (auto e = check_var_type(temp_allocator(), type_val, false)) {
+            sym.state = SymbolState::Error;
             return make_result(pc_ref, inst_error(pc_ref, "{}", e.value()));
         }
+
         var_type = type_val.type_val();
     } else {
+        if (!result_context().has_result_val(info.value_inst)) {
+            analyze_instruction_at(info.value_inst);
+        }
+
+        if (result_context().has_error(info.value_inst)
+            || (info.type_inst != INVALID_INST && result_context().has_error(info.type_inst))) {
+            sym.state = SymbolState::Error;
+            return make_result(pc_ref, ResultDesc::make_error());
+        }
+
         // 初值必须是编译期常量
         if (!result_context().has_result_val(info.value_inst)) {
+            sym.state = SymbolState::Error;
             return make_result(pc_ref, inst_error(pc_ref, "全局变量初值必须是编译期常量"));
         }
 
-        // 隐式转换由后端在使用点插入；全局初值没有使用点
-        auto& init_res = result_context().result_of(info.value_inst);
-        if (init_res.implicit_type.has_value() && init_res.type() != init_res.implicit_type.value()) {
-            return make_result(
-                pc_ref,
-                inst_error(
-                    pc_ref,
-                    "全局变量初值不能把 '{}' 隐式转换为 '{}'",
-                    init_res.type()->t_name(),
-                    init_res.implicit_type.value()->t_name()
-                )
-            );
-        }
-
-        // 变量类型由 DetermineType 确定（标注类型或默认确定类型）
         var_type = result_context().result_type_opt(info.value_inst).value_or(INVALID_TYPE);
         if (!var_type) {
             return {};
         }
 
+        // 隐式转换由后端在使用点插入；全局初值没有使用点
+        if (info.type_inst != INVALID_INST && result_context().has_result_val(info.type_inst)) {
+            TypeRef annot_type =
+                result_context().result_value_opt(info.type_inst).value().type_val();
+            if (var_type != annot_type && check_implicit_type_cast(var_type, annot_type)) {
+                sym.state = SymbolState::Error;
+                return make_result(
+                    pc_ref,
+                    inst_error(
+                        pc_ref,
+                        "全局变量初值不能把 '{}' 隐式转换为 '{}'",
+                        var_type->t_name(),
+                        annot_type->t_name()
+                    )
+                );
+            }
+        }
+
         Value var_type_val = make_value(type_type());
         var_type_val.type_val(var_type);
+
         if (auto e = check_var_type(temp_allocator(), var_type_val, false)) {
+            sym.state = SymbolState::Error;
             return make_result(pc_ref, inst_error(pc_ref, "{}", e.value()));
         }
     }
+
+    // 副作用：符号绑定到本指令结果 + Solved
+    sym.val(CIRInstResultRef::init(pc_ref));
+    sym.state = SymbolState::Solved;
 
     ResultDesc res = ResultDesc::make_type_only(var_type, CIRValueKind::LValue);
     res.set_actual_type(pointer_type(var_type));
@@ -3114,7 +3146,7 @@ AnalyzeResult Interpreter::analyze_FinishUnion(
         bool already_finished = false;
         for (const auto& entry : *union_scope) {
             const SymbolInfo& sym = entry.value;
-            if (sym.value_store_type != ValueStoreType::Nothing) {
+            if (sym.has_val()) {
                 already_finished = true;
                 break;
             }
@@ -4008,8 +4040,10 @@ AnalyzeResult Interpreter::analyze_IdentRef(
                 );
             }
         }
-    } else if (sym->is_const_decl_and_func()
-               && result_context().has_result_val(sym->val_as_inst_key().inst_ref)) {
+    } else if (
+        sym->is_const_decl_and_func()
+        && result_context().has_result_val(sym->val_as_inst_key().inst_ref)
+    ) {
         Value const_val =
             result_context().result_value_opt(sym->val_as_inst_key().inst_ref).value();
         return make_result(
@@ -4119,21 +4153,25 @@ AnalyzeResult Interpreter::analyze_PublishReturnValue(
 
 bool analyze_symbol_of_package(Interpreter& interp, SymbolInfoRef sym) {
     if (sym->state == SymbolState::Unsolved) {
-        // 声明还没解析：按需让 analyser 解析（解析期之外的触发点，
-        // 如 comptime-if 条件求值时引用的 const 尚未走常规顶层解析）
-        if (sym->ast != nullptr && sym->ast->type == AstType_ConstDecl
-            && !sym->ast->ConstDecl.resolved) {
+        // 声明还没解析：按需让 analyser 解析
+        if (sym->ast != nullptr
+            && (sym->ast->type == AstType_ConstDecl || sym->ast->type == AstType_VariableDecl)) {
             resolve_symbol_decl(sym);
         }
 
-        if (sym->value_store_type == ValueStoreType::Nothing && sym->ast != nullptr
-            && sym->ast->type == AstType_ConstDecl && sym->ast->ConstDecl.resolved) {
+        if (!sym->has_val() && sym->ast != nullptr && sym->ast->type == AstType_ConstDecl
+            && sym->ast->ConstDecl.resolved) {
             CIRBuilder::build_inst_for_const_decl(sym->package, sym->ast);
+        } else if (
+            !sym->has_val() && sym->ast != nullptr && sym->ast->type == AstType_VariableDecl
+            && sym->ast->VariableDecl.resolved
+        ) {
+            CIRBuilder::build_inst_for_global_var_decl(sym->package, sym->ast);
         }
 
         // 符号尚未绑定指令（其 CIR 未建/未分析）：无 CIR 可跑，放行走调用点的
         // "无可用结果"检查报错
-        if (sym->value_store_type == ValueStoreType::Nothing) {
+        if (!sym->has_val()) {
             return true;
         }
 

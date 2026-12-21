@@ -98,6 +98,10 @@ bool SymbolInfo::is_built_in() {
     return ast->type == AstType_ConstDecl && ast->ConstDecl.is_builtin;
 }
 
+bool SymbolInfo::has_val() const {
+    return value_store_type != ValueStoreType::Nothing;
+}
+
 SymbolInfo make_symbol(
     GlobalStringIndex name, Value value, PackageRef package, AstFile *file, Ast *ast
 ) {
