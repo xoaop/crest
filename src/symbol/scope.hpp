@@ -76,7 +76,7 @@ struct Scope {
     ScopeType scope_type;
 
     SymbolTable symbols;
-    ScopeRef parent; // 根 scope 无父，可空
+    ScopeRef parent;            // 根 scope 无父，可空
     Array<ScopeRef> kid_scopes; // 注入的作用域，查找时排在自身符号之后、父作用域之前
 
     xpHashMap<Ast *, ScopeRef> ast_to_scope;

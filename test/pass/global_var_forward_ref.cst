@@ -1,0 +1,27 @@
+// @pass
+// @run
+// 函数写在 #under_is_file_scope 上面时，前向引用下面声明的全局变量
+bump :: () -> void {
+    counter = counter + 1;
+    return;
+}
+
+main :: () -> i32 {
+    if counter != 0 { return 1; }
+    bump();
+    bump();
+    if counter != 2 { return 2; }
+    if base != 6 { return 3; }
+    if !flag { return 4; }
+
+    p := &counter;
+    ^p = 10;
+    if counter != 10 { return 5; }
+
+    return 0;
+}
+
+#under_is_file_scope
+counter : i32;
+base : i32 = 2 * 3;
+flag := true;

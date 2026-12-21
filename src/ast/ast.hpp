@@ -78,6 +78,7 @@ struct Ast;
             Ast *expr;                                                                             \
             Ast *type_ast;                                                                         \
             bool no_zero_init;                                                                     \
+            bool resolved;                                                                         \
         }                                                                                          \
     )                                                                                              \
     AST_INFO(                                                                                      \

@@ -63,6 +63,7 @@ public:
     bool is_const_decl();
     bool is_const_decl_and_func();
     bool is_built_in();
+    bool has_val() const;
 };
 
 SymbolInfo make_symbol(

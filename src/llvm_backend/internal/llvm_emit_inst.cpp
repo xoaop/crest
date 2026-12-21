@@ -192,9 +192,10 @@ void LLVMGenerator::gen_ir_inst(CIRInstructionRef ref, LLVMBasicBlockMapper& blk
                 ASSERT(field_type != nullptr);
 
                 // 指针或左值地址直接使用；非左值聚合值才需要落临时 alloca 取地址
-                LLVMValueRef addr = (is_pointer_type(logical_type) || aggregate_lval_addr)
-                                        ? parent_val
-                                        : get_ptr_of_llvm_value(blk.last_frag_blk(), parent_val, true);
+                LLVMValueRef addr =
+                    (is_pointer_type(logical_type) || aggregate_lval_addr)
+                        ? parent_val
+                        : get_ptr_of_llvm_value(blk.last_frag_blk(), parent_val, true);
                 LLVMValueRef typed_ptr = emit_cast(
                     unit.builder,
                     blk.last_frag_blk(),
@@ -820,9 +821,11 @@ void LLVMGenerator::gen_ir_inst_call(
         if (is_var_arg_function(func_type) && it_index >= get_fixed_param_count(func_type)) {
             if (arg_type == easy_type(Type_f32)) {
                 arg_val = gen_ir_cast(blk.last_frag_blk(), arg_type, easy_type(Type_f64), arg_val);
-            } else if (arg_type == easy_type(Type_i8) || arg_type == easy_type(Type_u8)
-                       || arg_type == easy_type(Type_i16) || arg_type == easy_type(Type_u16)
-                       || arg_type == easy_type(Type_bool)) {
+            } else if (
+                arg_type == easy_type(Type_i8) || arg_type == easy_type(Type_u8)
+                || arg_type == easy_type(Type_i16) || arg_type == easy_type(Type_u16)
+                || arg_type == easy_type(Type_bool)
+            ) {
                 arg_val = gen_ir_cast(blk.last_frag_blk(), arg_type, easy_type(Type_i32), arg_val);
             }
             args.push_back(arg_val);

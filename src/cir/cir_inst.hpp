@@ -153,8 +153,8 @@ struct CIRVariableDeclInfo {
 struct CIRGlobalVariableDeclInfo {
     GlobalStringIndex name;
     SymbolInfoRef symbol;
-    CIRInstructionRef type_inst;  // 类型标注（无初值时用于确定变量类型）
-    CIRInstructionRef value_inst; // 初值（immediate 块，编译期常量）；INVALID_INST 表示零初始化
+    CIRInstructionRef type_inst;  // 类型标注
+    CIRInstructionRef value_inst; // init value block；INVALID_INST 表示零初始化
 
     CIR_REFS(&CIRGlobalVariableDeclInfo::type_inst, &CIRGlobalVariableDeclInfo::value_inst)
 };
