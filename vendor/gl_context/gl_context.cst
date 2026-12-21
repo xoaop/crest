@@ -150,9 +150,15 @@ DEFAULT_CONTEXT_CONFIG :: ContextConfig.{
         screen := X11.XDefaultScreen(display);
         attr_alloc := heap_allocator();
         attribs := make_array(i32)(attr_alloc);
-        array_push_back(i32)(&attribs, X11.GLX_RGBA);
+        array_push_back(i32)(&attribs, X11.GLX_X_RENDERABLE);
+        array_push_back(i32)(&attribs, 1);
+        array_push_back(i32)(&attribs, X11.GLX_DRAWABLE_TYPE);
+        array_push_back(i32)(&attribs, X11.GLX_WINDOW_BIT);
+        array_push_back(i32)(&attribs, X11.GLX_RENDER_TYPE);
+        array_push_back(i32)(&attribs, X11.GLX_RGBA_BIT);
         if config.double_buffer {
             array_push_back(i32)(&attribs, X11.GLX_DOUBLEBUFFER);
+            array_push_back(i32)(&attribs, 1);
         }
         array_push_back(i32)(&attribs, X11.GLX_RED_SIZE);
         array_push_back(i32)(&attribs, config.red_bits);
@@ -167,13 +173,27 @@ DEFAULT_CONTEXT_CONFIG :: ContextConfig.{
         array_push_back(i32)(&attribs, X11.GLX_STENCIL_SIZE);
         array_push_back(i32)(&attribs, config.stencil_bits);
         array_push_back(i32)(&attribs, 0);
-        visual := X11.glXChooseVisual(display, screen, &attribs.data[0]);
-        free_array(i32)(&attribs);
-        if visual == null {
+        nelements : i32 = 0
+        fbconfigs := X11.glXChooseFBConfig(display, screen, &attribs.data[0], &nelements)
+        free_array(i32)(&attribs)
+        if fbconfigs == null || nelements == 0 {
             return result;
         }
-        glx_ctx := X11.glXCreateContext(display, visual, null, 1);
-        X11.XFree(cast(*void) visual);
+
+        // OpenGL 3.3 core profile
+        ctx_attribs := make_array(i32)(attr_alloc);
+        array_push_back(i32)(&ctx_attribs, X11.GLX_CONTEXT_MAJOR_VERSION_ARB);
+        array_push_back(i32)(&ctx_attribs, 3);
+        array_push_back(i32)(&ctx_attribs, X11.GLX_CONTEXT_MINOR_VERSION_ARB);
+        array_push_back(i32)(&ctx_attribs, 3);
+        array_push_back(i32)(&ctx_attribs, X11.GLX_CONTEXT_PROFILE_MASK_ARB);
+        array_push_back(i32)(&ctx_attribs, X11.GLX_CONTEXT_CORE_PROFILE_BIT_ARB);
+        array_push_back(i32)(&ctx_attribs, 0);
+        glx_ctx := X11.glXCreateContextAttribsARB(
+            display, ^fbconfigs, null, 1, &ctx_attribs.data[0]
+        )
+        free_array(i32)(&ctx_attribs)
+        X11.XFree(cast(*void) fbconfigs)
         if glx_ctx == null {
             return result;
         }
