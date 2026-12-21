@@ -665,9 +665,11 @@ void resolve_top_stmt(Ast *ast, Analyser analyser) {
                 break;
             }
 
-            // 全局变量必须有初始化表达式，且初值只能是编译期常量
-            if (ast->VariableDecl.expr == nullptr || ast->VariableDecl.no_zero_init) {
-                context()->reporter.report_error(ast->src_loc, "全局变量必须有初始化表达式");
+            // 全局变量无初始值即零初始化；'---' 表示不初始化，对全局变量无意义
+            if (ast->VariableDecl.no_zero_init) {
+                context()->reporter.report_error(
+                    ast->src_loc, "全局变量不能使用 '---'（无初始值即零初始化）"
+                );
                 break;
             }
 

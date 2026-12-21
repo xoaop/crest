@@ -846,18 +846,21 @@ CIRInstructionRef CIRBuilder::build_inst_for_global_var_decl(
         type_inst = build_block_ref_inst_for_expr(ctx, vd_ast.type_ast, true, true);
     }
 
-    // 2. 初值包成 immediate 块，按编译期常量求值
-    auto value_inst = build_block_ref_inst_for_expr(ctx, vd_ast.expr, true, true, type_inst);
+    // 2. 初值包成 immediate 块，按编译期常量求值；无初值则零初始化
+    CIRInstructionRef value_inst = INVALID_INST;
+    if (vd_ast.expr != nullptr) {
+        value_inst = build_block_ref_inst_for_expr(ctx, vd_ast.expr, true, true, type_inst);
 
-    // 3. 初值落型：显式标注类型，或默认确定类型
-    auto determine_type = Make_Instruction<CIROperator::DetermineType>(
-        ctx,
-        vd_ast.expr,
-        {
-            .determining_inst = value_inst,
-            .type_inst = type_inst,
-        }
-    );
+        // 3. 初值落型：显式标注类型，或默认确定类型
+        Make_Instruction<CIROperator::DetermineType>(
+            ctx,
+            vd_ast.expr,
+            {
+                .determining_inst = value_inst,
+                .type_inst = type_inst,
+            }
+        );
+    }
 
     // 4. 全局变量声明
     auto gvd = Make_Instruction<CIROperator::GlobalVariableDecl>(
@@ -866,6 +869,7 @@ CIRInstructionRef CIRBuilder::build_inst_for_global_var_decl(
         {
             .name = vd_ast.var_names[0],
             .symbol = var_decl_ast->ast_symbol,
+            .type_inst = type_inst,
             .value_inst = value_inst,
         }
     );

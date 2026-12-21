@@ -72,25 +72,25 @@ void Interpreter::collect_lcir_globals() {
 
         auto& gvd = pkg->inst(ref).info<CIROperator::GlobalVariableDecl>();
 
-        if (!result_context().has_result_val(gvd.value_inst)) {
-            continue; // 初值出错时不登记
+        if (gvd.value_inst == INVALID_INST || result_context().has_result_val(gvd.value_inst)) {
+            auto key = CIRInstResultRef::init(ref);
+            auto init_key = gvd.value_inst == INVALID_INST
+                                ? CIRInstResultRef::INVALID_REF
+                                : CIRInstResultRef::init(gvd.value_inst);
+
+            mod.globals.get_or_insert(key, [&]() {
+                return lcir::GlobalVariableDecl{
+                    .raw_name = lcir::mangle_name(
+                        key,
+                        std::optional<xpString>(get_global_string(gvd.name)),
+                        false,
+                        pkg->package_ref
+                    ),
+                    .init_result = init_key,
+                    .decl_result = key,
+                };
+            });
         }
-
-        auto key = CIRInstResultRef::init(ref);
-        auto init_key = CIRInstResultRef::init(gvd.value_inst);
-
-        mod.globals.get_or_insert(key, [&]() {
-            return lcir::GlobalVariableDecl{
-                .raw_name = lcir::mangle_name(
-                    key,
-                    std::optional<xpString>(get_global_string(gvd.name)),
-                    false,
-                    pkg->package_ref
-                ),
-                .init_result = init_key,
-                .decl_result = key,
-            };
-        });
     }
 }
 
@@ -2805,35 +2805,64 @@ AnalyzeResult Interpreter::analyze_GlobalVariableDecl(
     sym.val(CIRInstResultRef::init(pc_ref));
     sym.state = SymbolState::Solved;
 
-    // 初值必须是编译期常量
-    if (!result_context().has_result_val(info.value_inst)) {
-        return make_result(pc_ref, inst_error(pc_ref, "全局变量初值必须是编译期常量"));
-    }
+    TypeRef var_type = INVALID_TYPE;
 
-    // 隐式转换由后端在使用点插入；全局初值没有使用点
-    auto& init_res = result_context().result_of(info.value_inst);
-    if (init_res.implicit_type.has_value() && init_res.type() != init_res.implicit_type.value()) {
-        return make_result(
-            pc_ref,
-            inst_error(
+    if (info.value_inst == INVALID_INST) {
+        // 无初值：零初始化，类型只能来自显式类型标注
+        if (info.type_inst == INVALID_INST) {
+            return make_result(
+                pc_ref, inst_error(pc_ref, "无初值的全局变量必须有类型标注")
+            );
+        }
+        if (result_context().has_error(info.type_inst)) {
+            return make_result(pc_ref, ResultDesc::make_error());
+        }
+        if (!result_context().has_result_val(info.type_inst)) {
+            return {};
+        }
+
+        const Value type_val = result_context().result_value_opt(info.type_inst).value();
+        if (!is_type_type(type_val.type)) {
+            return make_result(
                 pc_ref,
-                "全局变量初值不能把 '{}' 隐式转换为 '{}'",
-                init_res.type()->t_name(),
-                init_res.implicit_type.value()->t_name()
-            )
-        );
-    }
+                inst_error(pc_ref, "类型标注必须是类型，实际收到 '{}'", type_val.type->name())
+            );
+        }
+        if (auto e = check_var_type(temp_allocator(), type_val, false)) {
+            return make_result(pc_ref, inst_error(pc_ref, "{}", e.value()));
+        }
+        var_type = type_val.type_val();
+    } else {
+        // 初值必须是编译期常量
+        if (!result_context().has_result_val(info.value_inst)) {
+            return make_result(pc_ref, inst_error(pc_ref, "全局变量初值必须是编译期常量"));
+        }
 
-    // 变量类型由 DetermineType 确定（标注类型或默认确定类型）
-    TypeRef var_type = result_context().result_type_opt(info.value_inst).value_or(INVALID_TYPE);
-    if (!var_type) {
-        return {};
-    }
+        // 隐式转换由后端在使用点插入；全局初值没有使用点
+        auto& init_res = result_context().result_of(info.value_inst);
+        if (init_res.implicit_type.has_value() && init_res.type() != init_res.implicit_type.value()) {
+            return make_result(
+                pc_ref,
+                inst_error(
+                    pc_ref,
+                    "全局变量初值不能把 '{}' 隐式转换为 '{}'",
+                    init_res.type()->t_name(),
+                    init_res.implicit_type.value()->t_name()
+                )
+            );
+        }
 
-    Value var_type_val = make_value(type_type());
-    var_type_val.type_val(var_type);
-    if (auto e = check_var_type(temp_allocator(), var_type_val, false)) {
-        return make_result(pc_ref, inst_error(pc_ref, "{}", e.value()));
+        // 变量类型由 DetermineType 确定（标注类型或默认确定类型）
+        var_type = result_context().result_type_opt(info.value_inst).value_or(INVALID_TYPE);
+        if (!var_type) {
+            return {};
+        }
+
+        Value var_type_val = make_value(type_type());
+        var_type_val.type_val(var_type);
+        if (auto e = check_var_type(temp_allocator(), var_type_val, false)) {
+            return make_result(pc_ref, inst_error(pc_ref, "{}", e.value()));
+        }
     }
 
     ResultDesc res = ResultDesc::make_type_only(var_type, CIRValueKind::LValue);
