@@ -50,6 +50,7 @@ glXGetProcAddressARB :: (proc_name: *u8) -> *void extern_C
 glXChooseFBConfig :: (display: *Display, screen: i32, attrib_list: *i32, nelements: *i32) -> *GLXFBConfig extern_C
 glXGetVisualFromFBConfig :: (display: *Display, config: GLXFBConfig) -> *XVisualInfo extern_C
 glXCreateNewContext :: (display: *Display, config: GLXFBConfig, render_type: i32, share_list: GLXContext, direct: i32) -> GLXContext extern_C
+glXCreateContextAttribsARB :: (display: *Display, config: GLXFBConfig, share_list: GLXContext, direct: i32, attrib_list: *i32) -> GLXContext extern_C
 glXCreateWindow :: (display: *Display, config: GLXFBConfig, win: Window, attrib_list: *i32) -> GLXWindow extern_C
 glXDestroyWindow :: (display: *Display, window: GLXWindow) -> void extern_C
 glXMakeContextCurrent :: (display: *Display, draw: GLXDrawable, read: GLXDrawable, ctx: GLXContext) -> i32 extern_C
