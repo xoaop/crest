@@ -166,6 +166,7 @@ fmin :: (x: f64, y: f64) -> f64 extern_C
 time :: (timer: *u64) -> i64 extern_C
 clock :: () -> i64 extern_C
 difftime :: (time1: i64, time0: i64) -> f64 extern_C
+usleep :: (usec: u32) -> i32 extern_C
 
 
 
