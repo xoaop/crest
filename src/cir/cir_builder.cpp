@@ -1457,7 +1457,7 @@ CIRInstructionRef CIRBuilder::build_inst_for_expr(
 
                 auto field_value_inst = build_inst_for_expr(ctx, field_init);
 
-                if (struct_type_inst != INVALID_INST && !is_named_init) {
+                if (struct_type_inst != INVALID_INST) {
                     // 确定化各个field的类型
                     auto field_type_of_struct = Make_Instruction<CIROperator::FieldTypeOfStruct>(
                         ctx,
@@ -1465,6 +1465,9 @@ CIRInstructionRef CIRBuilder::build_inst_for_expr(
                         {
                             .struct_type_inst = struct_type_inst,
                             .field_index = it_index,
+                            .field_name = is_named_init
+                                              ? expr->StructInitExpr.field_names[it_index]
+                                              : GLOBAL_STRING_NONE,
                         }
                     );
 

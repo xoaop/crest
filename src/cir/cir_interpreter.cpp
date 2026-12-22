@@ -1200,18 +1200,33 @@ AnalyzeResult Interpreter::analyze_FieldTypeOfStruct(
         );
     }
 
-    if (info.field_index < 0 || info.field_index >= st->struct_info.struct_fields.count) {
+    isize field_index = info.field_index;
+    if (info.field_name != GLOBAL_STRING_NONE) {
+        field_index = struct_field_index(st, info.field_name);
+        if (field_index < 0) {
+            return make_result(
+                pc_ref,
+                inst_error(
+                    pc_ref,
+                    "结构体没有字段 '{}'",
+                    get_global_string(info.field_name)
+                )
+            );
+        }
+    }
+
+    if (field_index < 0 || field_index >= st->struct_info.struct_fields.count) {
         return make_result(
             pc_ref,
             inst_error(
                 pc_ref,
                 "结构体字段索引越界（索引 {}，字段数 {}）",
-                info.field_index,
+                field_index,
                 st->struct_info.struct_fields.count
             )
         );
     }
-    TypeRef field_type = st->struct_info.struct_fields[info.field_index].type;
+    TypeRef field_type = st->struct_info.struct_fields[field_index].type;
     TypeRef meta = type_type();
 
     Value result = make_value(meta);

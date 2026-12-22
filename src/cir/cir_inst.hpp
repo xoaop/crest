@@ -430,6 +430,7 @@ struct CIRFuncParamTypeInfo {
 struct CIRFieldTypeOfStructInfo {
     CIRInstructionRef struct_type_inst;
     isize field_index;
+    GlobalStringIndex field_name = GLOBAL_STRING_NONE;
 
     CIR_REFS(&CIRFieldTypeOfStructInfo::struct_type_inst)
 };
