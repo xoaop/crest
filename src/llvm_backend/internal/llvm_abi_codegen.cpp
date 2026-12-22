@@ -33,26 +33,24 @@ LLVMValueRef LLVMGenerator::gen_ir_put_complex_val_into_addr_if_no_addr(
         return val;
     }
 
-    LLVMTypeRef t = LLVMTypeOf(val);
-
     LLVMValueRef addr = emit_alloca_before_last_inst_which_is_br(
         unit.builder,
         curr_func_state.entry,
         "abitmp",
-        t,
+        get_llvm_memory_type_from_type(get_llvm_type_from_type(source_type)),
         static_cast<unsigned>(type_align_of(source_type))
     );
-    emit_store(unit.builder, bb, val, addr);
+    gen_ir_store_value(bb, addr, source_type, val);
 
     return addr;
 }
 
 // 反过来：地址 / complex_val 统一成 complex_val（原样返回，地址才 load）
 LLVMValueRef LLVMGenerator::gen_ir_pull_complex_val_in_addr_out_if_is_addr_or_do_nothing(
-    LLVMBasicBlockRef bb, LLVMValueRef val, LLVMTypeRef complex_type
+    LLVMBasicBlockRef bb, LLVMValueRef val, TypeRef value_type
 ) {
     if (LLVMGetTypeKind(LLVMTypeOf(val)) == LLVMPointerTypeKind) {
-        return emit_load(unit.builder, bb, complex_type, val, "abiload");
+        return gen_ir_load_value(bb, val, value_type, "abiload");
     }
 
     return val;
@@ -119,19 +117,16 @@ LLVMValueRef LLVMGenerator::gen_ir_param_value_by_abi(
             // 指针传参：SysV 的 byval 由后端复制，MS x64 拿的就是调用方的副本，直接读出值
             LLVMValueRef ptr = LLVMGetParam(curr_func_state.curr_function, idx);
 
-            return emit_load(
-                unit.builder, bb, get_llvm_type_from_type(pp.source_type), ptr, "abiparam"
-            );
+            return gen_ir_load_value(bb, ptr, pp.source_type, "abiparam");
         }
 
         case ABIParamPlan::Kind::Complex: {
             // 寄存器类复杂类型散成块：写回内存再整体读出
-            LLVMTypeRef complex_t = get_llvm_type_from_type(pp.source_type);
             LLVMValueRef tmp = emit_alloca_before_last_inst_which_is_br(
                 unit.builder,
                 curr_func_state.entry,
                 "abiparam",
-                complex_t,
+                get_llvm_memory_type_from_type(get_llvm_type_from_type(pp.source_type)),
                 static_cast<unsigned>(type_align_of(pp.source_type))
             );
             LLVMValueRef chunks[2] = {nullptr, nullptr};
@@ -141,7 +136,7 @@ LLVMValueRef LLVMGenerator::gen_ir_param_value_by_abi(
 
             gen_ir_store_chunks(bb, tmp, chunks, pp.ntypes);
 
-            return emit_load(unit.builder, bb, complex_t, tmp, "abiparam");
+            return gen_ir_load_value(bb, tmp, pp.source_type, "abiparam");
         }
     }
 
@@ -159,17 +154,13 @@ void LLVMGenerator::gen_ir_ret_by_abi(
         return;
     }
 
-    LLVMTypeRef complex_t = get_llvm_type_from_type(plan.ret_type);
-
     if (plan.sret) {
         // 隐藏出参排在首位：调用方给的缓冲就是返回值落点
         LLVMValueRef sret_ptr = LLVMGetParam(curr_func_state.curr_function, 0);
-        LLVMValueRef st = emit_store(
-            unit.builder,
-            bb,
-            gen_ir_pull_complex_val_in_addr_out_if_is_addr_or_do_nothing(bb, ret_val, complex_t),
-            sret_ptr
+        LLVMValueRef sret_val = gen_ir_pull_complex_val_in_addr_out_if_is_addr_or_do_nothing(
+            bb, ret_val, plan.ret_type
         );
+        LLVMValueRef st = gen_ir_store_value(bb, sret_ptr, plan.ret_type, sret_val);
         LLVMSetAlignment(st, (unsigned)type_align_of(plan.ret_type));
 
         emit_ret_void(unit.builder, bb);
@@ -223,7 +214,7 @@ LLVMValueRef LLVMGenerator::gen_ir_sret_slot_by_abi(
         unit.builder,
         curr_func_state.entry,
         "sret",
-        get_llvm_type_from_type(plan.ret_type),
+        get_llvm_memory_type_from_type(get_llvm_type_from_type(plan.ret_type)),
         static_cast<unsigned>(type_align_of(plan.ret_type))
     );
     return slot;
@@ -247,18 +238,21 @@ Array<LLVMValueRef> LLVMGenerator::gen_ir_call_args_by_abi(
 
             if (plan.abi == ABIKind::MSX64) {
                 // MS x64：被调方可以改写参数内存，调用方必须先复制一份
-                LLVMTypeRef complex_t = get_llvm_type_from_type(pp.source_type);
                 const unsigned copy_align = pp.align < 16 ? 16 : pp.align;
                 LLVMValueRef copy = emit_alloca_before_last_inst_which_is_br(
-                    unit.builder, curr_func_state.entry, "abicopy", complex_t, copy_align
-                );
-                emit_store(
                     unit.builder,
+                    curr_func_state.entry,
+                    "abicopy",
+                    get_llvm_memory_type_from_type(get_llvm_type_from_type(pp.source_type)),
+                    copy_align
+                );
+                gen_ir_store_value(
                     bb,
+                    copy,
+                    pp.source_type,
                     gen_ir_pull_complex_val_in_addr_out_if_is_addr_or_do_nothing(
-                        bb, addr, complex_t
-                    ),
-                    copy
+                        bb, addr, pp.source_type
+                    )
                 );
                 addr = copy;
             }
@@ -289,9 +283,7 @@ LLVMValueRef LLVMGenerator::gen_ir_call_result_by_abi(
 ) {
     if (sret_slot != nullptr) {
         // sret：函数本身返回 void，从缓冲把 complex_val 读出来当结果
-        return emit_load(
-            unit.builder, bb, get_llvm_type_from_type(plan.ret_type), sret_slot, "sretval"
-        );
+        return gen_ir_load_value(bb, sret_slot, plan.ret_type, "sretval");
     }
 
     if (plan.ret_chunks > 0) {
@@ -300,7 +292,7 @@ LLVMValueRef LLVMGenerator::gen_ir_call_result_by_abi(
             unit.builder,
             curr_func_state.entry,
             "abiret",
-            get_llvm_type_from_type(plan.ret_type),
+            get_llvm_memory_type_from_type(get_llvm_type_from_type(plan.ret_type)),
             static_cast<unsigned>(type_align_of(plan.ret_type))
         );
         LLVMValueRef vals[2] = {nullptr, nullptr};
@@ -313,9 +305,7 @@ LLVMValueRef LLVMGenerator::gen_ir_call_result_by_abi(
 
         gen_ir_store_chunks(bb, tmp, vals, plan.ret_chunks);
 
-        return emit_load(
-            unit.builder, bb, get_llvm_type_from_type(plan.ret_type), tmp, "abicomplex"
-        );
+        return gen_ir_load_value(bb, tmp, plan.ret_type, "abicomplex");
     }
 
     if ((is_struct_type(plan.ret_type) || is_union_type(plan.ret_type))

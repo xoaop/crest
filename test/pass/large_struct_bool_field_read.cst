@@ -1,0 +1,42 @@
+// @pass
+// @run
+
+D :: struct {
+    name: [64]u8;
+    kind: u8;
+}
+
+S :: struct {
+    program: u32;
+    alive: bool;
+    uniform_count: i32;
+    decls: [16]D;
+}
+
+alloc_slot :: () -> i32 {
+    for i in 0..128 {
+        if !g[i].alive {
+            g[i].alive = true;
+            return i
+        }
+    }
+    return -1
+}
+
+main :: () -> i32 {
+    slot := alloc_slot();
+    if slot != 0 { return 1; }
+    if !g[0].alive { return 2; }
+    g[3].program = 42;
+    g[3].uniform_count = 7;
+    g[3].alive = true;
+    if g[3].program != 42 { return 3; }
+    if g[3].uniform_count != 7 { return 4; }
+    second := alloc_slot();
+    if second != 1 { return 5; }
+    return 0
+}
+
+#under_is_file_scope
+
+g: [128]S;

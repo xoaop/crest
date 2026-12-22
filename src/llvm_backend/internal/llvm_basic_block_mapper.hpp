@@ -20,7 +20,7 @@ struct LLVMBasicBlockMapper {
 
     // 带值 break 的结果槽：所有带值 break 写同一个入口块槽，出口统一 load。
     LLVMValueRef result_slot = nullptr;
-    LLVMTypeRef result_type = nullptr;
+    TypeRef result_value_type = nullptr;
 
 private:
     Array<LLVMBasicBlockRef> fragments;

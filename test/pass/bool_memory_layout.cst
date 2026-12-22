@@ -1,0 +1,103 @@
+// @pass
+// @run
+
+Flagged :: struct {
+    flag: bool;
+    value: i32;
+    enabled: bool;
+}
+
+Nested :: struct {
+    inner: Flagged;
+    tail: bool;
+}
+
+make_flagged :: (v: i32) -> Flagged {
+    return Flagged.{ flag = true, value = v, enabled = false };
+}
+
+read_flagged :: (f: Flagged) -> i32 {
+    if f.flag {
+        return f.value;
+    }
+    return -1;
+}
+
+eq_flagged :: (a: Flagged, b: Flagged) -> bool {
+    return a == b;
+}
+
+neq_flagged :: (a: Flagged, b: Flagged) -> bool {
+    return a != b;
+}
+
+eq_nested :: (a: Nested, b: Nested) -> bool {
+    return a == b;
+}
+
+main :: () -> i32 {
+    // 局部 bool 零初始化
+    zero_bool: bool;
+    if zero_bool { return 1; }
+
+    // 结构体 bool 字段零初始化和比较
+    a: Flagged;
+    if a.flag || a.enabled { return 2; }
+    if neq_flagged(a, Flagged.{ flag = false, value = 0, enabled = false }) {
+        return 3;
+    }
+
+    // 字段赋值/读取
+    a.flag = true;
+    a.value = 42;
+    if !a.flag || a.enabled { return 4; }
+    if a.value != 42 { return 5; }
+
+    b: Flagged = Flagged.{ flag = true, value = 42, enabled = false };
+    if !eq_flagged(a, b) { return 6; }
+
+    b.enabled = true;
+    if eq_flagged(a, b) { return 7; }
+    if !neq_flagged(a, b) { return 8; }
+
+    // 按值传参/返回 struct
+    if read_flagged(b) != 42 { return 9; }
+    m := make_flagged(9);
+    if !m.flag || m.value != 9 { return 10; }
+
+    // 右值字段访问
+    if make_flagged(11).value != 11 { return 11; }
+    if !make_flagged(12).flag { return 12; }
+
+    // 嵌套 struct 零初始化和聚合比较
+    n: Nested;
+    if n.inner.flag || n.inner.enabled || n.tail { return 13; }
+    n.inner.flag = true;
+    n.tail = true;
+    if !n.inner.flag || !n.tail { return 14; }
+    expected := Nested.{
+        inner = Flagged.{ flag = true, value = 0, enabled = false },
+        tail = true
+    };
+    if !eq_nested(n, expected) { return 15; }
+    expected.tail = false;
+    if eq_nested(n, expected) { return 16; }
+
+    // bool 数组零初始化与读写
+    arr: [4]bool;
+    for i in 0..4 {
+        if arr[i] { return 17; }
+    }
+    arr[1] = true;
+    arr[3] = true;
+    if !arr[1] || arr[0] || !arr[3] { return 18; }
+
+    // struct 数组里的 bool 字段
+    arr2: [3]Flagged;
+    if arr2[1].flag { return 19; }
+    arr2[2].flag = true;
+    arr2[2].value = 77;
+    if !arr2[2].flag || arr2[2].value != 77 { return 20; }
+
+    return 0;
+}
