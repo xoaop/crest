@@ -479,9 +479,8 @@ CIRInstructionRef CIRBuilder::build_inst_for_stmt(CIRBuildContext& ctx, Ast *stm
         } break;
 
         case AstType_Break: {
-            New_Break(
-                ctx, ctx.loop_stack.back(), INVALID_INST, stmt
-            ); // TODO: 妥善处理无返回值的Break
+            New_Break(ctx, ctx.loop_stack.back(), INVALID_INST, stmt); // TODO:
+                                                                       // 妥善处理无返回值的Break
         } break;
 
         case AstType_Continue: {
@@ -991,9 +990,93 @@ CIRBlockRef CIRBuilder::build_block_inst_for_expr(
     return blk;
 }
 
+CIRBuilder::AccessBuildResult CIRBuilder::build_access_inst_for_expr(
+    CIRBuildContext& ctx, Ast *expr
+) {
+    switch (expr->type) {
+        case AstType_Ident: {
+            if (expr->ast_symbol != SymbolInfoRef::INVALID_REF && expr->ast_symbol->is_var_decl()) {
+                auto inst = CIRBuilder::Make_Instruction<CIROperator::IdentRef>(
+                    ctx,
+                    expr,
+                    {
+                        .ident = expr->Ident.name,
+                        .symbol = expr->ast_symbol,
+                    }
+                );
+                return {inst, true};
+            }
+            return {CIRBuilder::build_inst_for_expr(ctx, expr), false};
+        } break;
+
+        case AstType_FieldAccess: {
+            auto parent = build_access_inst_for_expr(ctx, expr->FieldAccess.parent);
+            auto fa = parent.is_address
+                ? CIRBuilder::Make_Instruction<CIROperator::FieldPtr>(
+                      ctx,
+                      expr,
+                      {
+                          .parent_inst = parent.inst,
+                          .field_name = expr->FieldAccess.field_name,
+                      }
+                  )
+                : CIRBuilder::Make_Instruction<CIROperator::FieldAccess>(
+                      ctx,
+                      expr,
+                      {
+                          .parent_inst = parent.inst,
+                          .field_name = expr->FieldAccess.field_name,
+                      }
+                  );
+            return {fa, parent.is_address};
+        } break;
+
+        case AstType_IndexExpr: {
+            auto array = build_access_inst_for_expr(ctx, expr->IndexExpr.array_var_expr);
+            auto index_inst = CIRBuilder::build_inst_for_expr(ctx, expr->IndexExpr.index_expr);
+
+            auto determine_type = CIRBuilder::Make_Instruction<CIROperator::DetermineType>(
+                ctx,
+                expr,
+                {
+                    .determining_inst = index_inst,
+                    .type_inst = INVALID_INST,
+                }
+            );
+
+            auto idx = array.is_address
+                ? CIRBuilder::Make_Instruction<CIROperator::IndexPtr>(
+                      ctx,
+                      expr,
+                      {
+                          .array_inst = array.inst,
+                          .index_inst = index_inst,
+                      }
+                  )
+                : CIRBuilder::Make_Instruction<CIROperator::Index>(
+                      ctx,
+                      expr,
+                      {
+                          .array_inst = array.inst,
+                          .index_inst = index_inst,
+                      }
+                  );
+            return {idx, array.is_address};
+        } break;
+
+        default: {
+            return {CIRBuilder::build_inst_for_expr(ctx, expr), false};
+        } break;
+    }
+}
+
 CIRInstructionRef CIRBuilder::build_ptr_inst_for_expr(CIRBuildContext& ctx, Ast *expr) {
     switch (expr->type) {
         case AstType_Ident: {
+            if (expr->ast_symbol == SymbolInfoRef::INVALID_REF
+                || !expr->ast_symbol->is_var_decl()) {
+                return build_inst_for_expr(ctx, expr);
+            }
             auto inst = Make_Instruction<CIROperator::IdentRef>(
                 ctx,
                 expr,
@@ -1006,6 +1089,10 @@ CIRInstructionRef CIRBuilder::build_ptr_inst_for_expr(CIRBuildContext& ctx, Ast 
         } break;
 
         case AstType_FieldAccess: {
+            if (expr->ast_symbol != SymbolInfoRef::INVALID_REF && !expr->ast_symbol->is_var_decl()
+                && !expr->ast_symbol->is_const_decl_and_func()) {
+                return build_inst_for_expr(ctx, expr);
+            }
             auto parent_ptr = build_ptr_inst_for_expr(ctx, expr->FieldAccess.parent);
             auto fa = Make_Instruction<CIROperator::FieldPtr>(
                 ctx,
@@ -1130,9 +1217,10 @@ CIRInstructionRef CIRBuilder::build_inst_for_expr(
                             break;
                         }
 
-                        auto parent_inst = build_inst_for_expr(ctx, expr->FunctionCallExpr.args[0]);
+                        auto parent =
+                            build_access_inst_for_expr(ctx, expr->FunctionCallExpr.args[0]);
                         auto index_inst = build_inst_for_expr(ctx, expr->FunctionCallExpr.args[1]);
-                        result = build_field_access_by_index(ctx, expr, parent_inst, index_inst);
+                        result = build_field_access_by_index(ctx, expr, parent.inst, index_inst);
                     } else {
                         auto hook_args =
                             make_array<CIRInstructionRef>(ctx.pkg_ref->stage_allocator);
@@ -1338,9 +1426,8 @@ CIRInstructionRef CIRBuilder::build_inst_for_expr(
                     defer(End_Block(ctx));
 
                     auto false_val = make_value(easy_type(Type_bool));
-                    false_val.bool_val(
-                        expr->BinaryExpr.op == TokenType::DoubleOr
-                    ); // && → false, || → true
+                    false_val.bool_val(expr->BinaryExpr.op == TokenType::DoubleOr); // && → false,
+                                                                                    // || → true
                     auto false_const = Make_Instruction<CIROperator::ConstantValue>(
                         ctx, expr, {.value = false_val}
                     );
@@ -1448,7 +1535,7 @@ CIRInstructionRef CIRBuilder::build_inst_for_expr(
             }
 
             const bool is_named_init = expr->StructInitExpr.field_names.count > 0
-                                       && expr->StructInitExpr.field_names[0] != GLOBAL_STRING_NONE;
+                && expr->StructInitExpr.field_names[0] != GLOBAL_STRING_NONE;
 
             Array<CIRInstructionRef> field_insts =
                 make_array<CIRInstructionRef>(ctx.pkg_ref->stage_allocator);
@@ -1466,8 +1553,8 @@ CIRInstructionRef CIRBuilder::build_inst_for_expr(
                             .struct_type_inst = struct_type_inst,
                             .field_index = it_index,
                             .field_name = is_named_init
-                                              ? expr->StructInitExpr.field_names[it_index]
-                                              : GLOBAL_STRING_NONE,
+                                ? expr->StructInitExpr.field_names[it_index]
+                                : GLOBAL_STRING_NONE,
                         }
                     );
 
@@ -1494,12 +1581,12 @@ CIRInstructionRef CIRBuilder::build_inst_for_expr(
         } break;
 
         case AstType_FieldAccess: {
-            auto parent_inst = build_inst_for_expr(ctx, expr->FieldAccess.parent);
+            auto parent = build_access_inst_for_expr(ctx, expr->FieldAccess.parent);
             auto fa = Make_Instruction<CIROperator::FieldAccess>(
                 ctx,
                 expr,
                 {
-                    .parent_inst = parent_inst,
+                    .parent_inst = parent.inst,
                     .field_name = expr->FieldAccess.field_name,
                 }
             );
@@ -1524,7 +1611,7 @@ CIRInstructionRef CIRBuilder::build_inst_for_expr(
         } break;
 
         case AstType_IndexExpr: {
-            auto array_inst = build_inst_for_expr(ctx, expr->IndexExpr.array_var_expr);
+            auto array = build_access_inst_for_expr(ctx, expr->IndexExpr.array_var_expr);
             auto index_inst = build_inst_for_expr(ctx, expr->IndexExpr.index_expr);
 
             // TODO: SYMPLIFY 确定化 index_inst 的类型
@@ -1541,7 +1628,7 @@ CIRInstructionRef CIRBuilder::build_inst_for_expr(
                 ctx,
                 expr,
                 {
-                    .array_inst = array_inst,
+                    .array_inst = array.inst,
                     .index_inst = index_inst,
                 }
             );
@@ -2034,7 +2121,7 @@ ScopeGuard::~ScopeGuard() {
 
 bool is_type_decl_ast(Ast *expr) {
     return expr->type == AstType_StructDeclValue || expr->type == AstType_UnionDecl
-           || expr->type == AstType_EnumDecl;
+        || expr->type == AstType_EnumDecl;
 }
 
 // 展开某个作用域收集的 defer（逆序）。consume：作用域真正结束 → 清空收集表；

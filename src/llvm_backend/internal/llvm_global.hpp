@@ -33,6 +33,7 @@ void init_llvm(); // 初始化 LLVM + 创建全局会话（main 入口调用）
 
 // 类型 → LLVM 类型；struct / union 走 g_llvm_session 里的缓存
 LLVMTypeRef get_llvm_type_from_type(TypeRef type);
+LLVMTypeRef get_llvm_memory_type_from_type(LLVMTypeRef type);
 
 // 类型在目标 data layout 下占的字节数；void 无尺寸，为 0
 int size_of_type(TypeRef type);

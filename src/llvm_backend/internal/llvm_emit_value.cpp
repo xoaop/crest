@@ -37,7 +37,9 @@ LLVMValueRef LLVMGenerator::gen_ir_cast(
     };
 
     if (is_array_type(from_type) && is_slice_struct_type(to_type)) {
-        return gen_array_value_to_slice_cast(bb, get_ptr_of_llvm_value(bb, value), from_type);
+        return gen_array_value_to_slice_cast(
+            bb, get_ptr_of_llvm_value(bb, value, false, from_type), from_type
+        );
     }
 
     // 相等, 直接返回
@@ -135,6 +137,48 @@ LLVMValueRef LLVMGenerator::gen_ir_cast(
     return nullptr;
 }
 
+LLVMValueRef LLVMGenerator::resize_int_value(LLVMValueRef value, LLVMTypeRef to_type) {
+    LLVMValueRef val = value;
+    LLVMTypeRef from_type = LLVMTypeOf(value);
+    if (from_type != to_type) {
+        ASSERT(
+            LLVMGetTypeKind(from_type) == LLVMIntegerTypeKind
+            && LLVMGetTypeKind(to_type) == LLVMIntegerTypeKind
+        );
+        if (LLVMGetIntTypeWidth(from_type) < LLVMGetIntTypeWidth(to_type)) {
+            val = LLVMBuildZExt(unit.builder, value, to_type, "memvaltmp");
+        } else {
+            val = LLVMBuildTrunc(unit.builder, value, to_type, "valtmp");
+        }
+    }
+    return val;
+}
+
+LLVMValueRef LLVMGenerator::to_memory_value(LLVMValueRef value) {
+    return resize_int_value(value, get_llvm_memory_type_from_type(LLVMTypeOf(value)));
+}
+
+LLVMValueRef LLVMGenerator::from_memory_value(LLVMValueRef value, LLVMTypeRef logical_type) {
+    return resize_int_value(value, logical_type);
+}
+
+LLVMValueRef LLVMGenerator::gen_ir_load_value(
+    LLVMBasicBlockRef bb, LLVMValueRef ptr, TypeRef type, const char *name
+) {
+    LLVMTypeRef logical_type = get_llvm_type_from_type(type);
+    LLVMValueRef loaded =
+        emit_load(unit.builder, bb, get_llvm_memory_type_from_type(logical_type), ptr, name);
+    return from_memory_value(loaded, logical_type);
+}
+
+LLVMValueRef LLVMGenerator::gen_ir_store_value(
+    LLVMBasicBlockRef bb, LLVMValueRef ptr, TypeRef type, LLVMValueRef value
+) {
+    LLVMPositionBuilderAtEnd(unit.builder, bb);
+    value = to_memory_value(value);
+    return emit_store(unit.builder, bb, value, ptr);
+}
+
 LLVMValueRef LLVMGenerator::gen_array_value_to_slice_cast(
     LLVMBasicBlockRef bb, LLVMValueRef array_value_ptr, TypeRef array_value_type
 ) {
@@ -184,22 +228,26 @@ LLVMValueRef LLVMGenerator::compare_two_values(
 ) {
     // 复杂类型（结构体/数组）逐成员比较；对 array 直接 icmp 是非法 IR
     if (is_struct_type(type) || is_array_type(type)) {
-        const isize member_count = is_struct_type(type) ? type->struct_info.struct_fields.count
-                                                        : (isize)type->array_info.count;
+        const isize member_count = is_struct_type(type)
+            ? type->struct_info.struct_fields.count
+            : (isize)type->array_info.count;
 
         LLVMValueRef result = nullptr;
         for (isize i = 0; i < member_count; i++) {
-            TypeRef member_type = is_struct_type(type) ? type->struct_info.struct_fields[i].type
-                                                       : type->array_info.element_type;
+            TypeRef member_type = is_struct_type(type)
+                ? type->struct_info.struct_fields[i].type
+                : type->array_info.element_type;
 
-            const unsigned member_index =
-                is_struct_type(type) ? llvm_struct_field_index(get_llvm_type_from_type(type), i)
-                                     : (unsigned)i;
+            const unsigned member_index = is_struct_type(type)
+                ? llvm_struct_field_index(get_llvm_type_from_type(type), i)
+                : (unsigned)i;
 
             LLVMValueRef left_field =
                 emit_extract_value(unit.builder, bb, left, member_index, "leftextracttmp");
             LLVMValueRef right_field =
                 emit_extract_value(unit.builder, bb, right, member_index, "rightextracttmp");
+            left_field = from_memory_value(left_field, get_llvm_type_from_type(member_type));
+            right_field = from_memory_value(right_field, get_llvm_type_from_type(member_type));
 
             LLVMValueRef field_cmp =
                 compare_two_values(bb, left_field, right_field, member_type, false);
@@ -257,13 +305,16 @@ LLVMValueRef LLVMGenerator::get_ptr_of_llvm_value(
     // 否则, 需要先把值存到内存中, 再返回地址
     if (allow_alloc_value_to_get_ptr) {
         ASSERT(bb != nullptr && "get_ptr_of_llvm_value: temp alloca needs a block");
-        LLVMTypeRef value_type_llvm = LLVMTypeOf(value);
-        unsigned align =
-            value_type != nullptr ? static_cast<unsigned>(type_align_of(value_type)) : 0;
+        ASSERT(value_type != nullptr && "get_ptr_of_llvm_value: temp alloca needs value_type");
+        unsigned align = static_cast<unsigned>(type_align_of(value_type));
         LLVMValueRef temp_alloca = emit_alloca_before_last_inst_which_is_br(
-            unit.builder, curr_func_state.entry, "temp", value_type_llvm, align
+            unit.builder,
+            curr_func_state.entry,
+            "temp",
+            get_llvm_memory_type_from_type(get_llvm_type_from_type(value_type)),
+            align
         );
-        emit_store(unit.builder, bb, value, temp_alloca);
+        gen_ir_store_value(bb, temp_alloca, value_type, value);
         return temp_alloca;
     } else {
         ASSERT(

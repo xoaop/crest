@@ -54,7 +54,9 @@ void LLVMGenerator::gen_ir_binary_expr(CIRInstructionRef inst, LLVMBasicBlockMap
                 result = emit_gep(
                     unit.builder,
                     blk.last_frag_blk(),
-                    get_llvm_type_from_type(pointer_type->pointed_type),
+                    get_llvm_memory_type_from_type(
+                        get_llvm_type_from_type(pointer_type->pointed_type)
+                    ),
                     pointer_val,
                     indices,
                     1,
@@ -107,7 +109,9 @@ void LLVMGenerator::gen_ir_binary_expr(CIRInstructionRef inst, LLVMBasicBlockMap
                 result = emit_gep(
                     unit.builder,
                     blk.last_frag_blk(),
-                    get_llvm_type_from_type(left_type->pointed_type),
+                    get_llvm_memory_type_from_type(
+                        get_llvm_type_from_type(left_type->pointed_type)
+                    ),
                     left,
                     indices,
                     1,

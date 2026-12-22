@@ -69,12 +69,8 @@ void LLVMGenerator::gen_ir_block_in_func_block(
         if (!LLVMGetBasicBlockTerminator(last_bb)) {
             emit_unreachable(unit.builder, last_bb);
         }
-        LLVMValueRef blk_val = emit_load(
-            unit.builder,
-            blk_mapper.exit_blk(),
-            blk_mapper.result_type,
-            blk_mapper.result_slot,
-            "break_val"
+        LLVMValueRef blk_val = gen_ir_load_value(
+            blk_mapper.exit_blk(), blk_mapper.result_slot, blk_mapper.result_value_type, "break_val"
         );
         save_llvm_val_of_inst(blk_ref_inst, blk_val);
     }

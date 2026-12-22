@@ -47,7 +47,8 @@ LLVMTypeRef get_llvm_type_from_type(TypeRef type) {
             return LLVMIntPtrTypeForASInContext(g_llvm_session.ctx, g_llvm_session.target_data, 0);
 
         case Type_pointer: {
-            LLVMTypeRef pointed_type = get_llvm_type_from_type(type->pointed_type);
+            LLVMTypeRef pointed_type =
+                get_llvm_memory_type_from_type(get_llvm_type_from_type(type->pointed_type));
             return LLVMPointerType(pointed_type, 0);
         }
         case Type_struct: {
@@ -95,7 +96,9 @@ LLVMTypeRef get_llvm_type_from_type(TypeRef type) {
                 }
 
                 field_indices.push_back(static_cast<unsigned>(field_types.count));
-                field_types.push_back(get_llvm_type_from_type(field_type));
+                field_types.push_back(
+                    get_llvm_memory_type_from_type(get_llvm_type_from_type(field_type))
+                );
                 emitted_size += type_size_of(field_type);
             }
 
@@ -164,7 +167,7 @@ LLVMTypeRef get_llvm_type_from_type(TypeRef type) {
             const isize pad = union_size - max_align_member_size;
 
             LLVMTypeRef body[2] = {
-                get_llvm_type_from_type(align_member),
+                get_llvm_memory_type_from_type(get_llvm_type_from_type(align_member)),
                 LLVMArrayType2(LLVMInt8TypeInContext(g_llvm_session.ctx), pad),
             };
             LLVMStructSetBody(*union_type, body, 2, 0);
@@ -180,7 +183,9 @@ LLVMTypeRef get_llvm_type_from_type(TypeRef type) {
         }
 
         case Type_array: {
-            LLVMTypeRef element_type = get_llvm_type_from_type(type->array_info.element_type);
+            LLVMTypeRef element_type = get_llvm_memory_type_from_type(
+                get_llvm_type_from_type(type->array_info.element_type)
+            );
             return LLVMArrayType2(element_type, type->array_info.count);
         }
 
@@ -212,11 +217,20 @@ LLVMTypeRef get_llvm_type_from_type(TypeRef type) {
     return nullptr;
 }
 
+LLVMTypeRef get_llvm_memory_type_from_type(LLVMTypeRef type) {
+    if (type == LLVMInt1TypeInContext(g_llvm_session.ctx)) {
+        return LLVMInt8TypeInContext(g_llvm_session.ctx);
+    }
+    return type;
+}
+
 int size_of_type(TypeRef type) {
     if (type->kind == Type_void) {
         return 0;
     }
-    return (int)LLVMStoreSizeOfType(g_llvm_session.target_data, get_llvm_type_from_type(type));
+    return (int)LLVMStoreSizeOfType(
+        g_llvm_session.target_data, get_llvm_memory_type_from_type(get_llvm_type_from_type(type))
+    );
 }
 
 unsigned llvm_struct_field_index(LLVMTypeRef struct_type, isize source_index) {

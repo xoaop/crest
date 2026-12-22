@@ -29,7 +29,11 @@ xpString LLVMGenerator::gen_ir_package(const lcir::Module& mod, LLVMIRGenerateCo
         const auto& gd = entry.value;
 
         TypeRef var_type = gd.decl_result->type();
-        LLVMValueRef g = LLVMAddGlobal(unit.module, get_llvm_type_from_type(var_type), gd.raw_name);
+        LLVMValueRef g = LLVMAddGlobal(
+            unit.module,
+            get_llvm_memory_type_from_type(get_llvm_type_from_type(var_type)),
+            gd.raw_name
+        );
         LLVMSetLinkage(g, LLVMInternalLinkage);
         LLVMSetAlignment(g, static_cast<unsigned>(type_align_of(var_type)));
 
@@ -38,7 +42,9 @@ xpString LLVMGenerator::gen_ir_package(const lcir::Module& mod, LLVMIRGenerateCo
             LLVMSetInitializer(g, LLVMConstNull(LLVMGlobalGetValueType(g)));
         } else {
             Value init_val = gd.init_result->actual_val();
-            LLVMSetInitializer(g, gen_llvm_val_by_value(init_val, var_type));
+            LLVMValueRef init_llvm = gen_llvm_val_by_value(init_val, var_type);
+            init_llvm = to_memory_value(init_llvm);
+            LLVMSetInitializer(g, init_llvm);
         }
 
         xp_hash_map_insert(&inst_llvm_vals, gd.decl_result, g);

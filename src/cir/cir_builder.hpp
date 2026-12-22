@@ -30,9 +30,9 @@ struct CIRBuildContext {
     CIRFunctionDeclInfo *func;
     CIRInstructionRef func_body_block; // 函数体 Block 指令，return 就是 break 到此 block
     ScopeRef scope;
-    bool building_return_type_decl =
-        false;                     // 正在构建 return <type-decl>，声明块内发 PublishReturnValue
-    isize internal_var_serial = 0; // 编译器内部变量名编号（名不可词法化，用户不可声明）
+    bool building_return_type_decl = false; // 正在构建 return <type-decl>，声明块内发
+                                            // PublishReturnValue
+    isize internal_var_serial = 0;          // 编译器内部变量名编号（名不可词法化，用户不可声明）
 
     Array<CIRBlockRef> block_stack;
     Array<CIRInstructionRef> loop_body_block_stack; // 目前用于continue知道目标在哪
@@ -130,6 +130,13 @@ struct CIRBuilder {
 
     static void build_cir_package(PackageRef pkg);
     static void build_top_stmt(CIRBuildContext& ctx, Ast *ast);
+
+private:
+    struct AccessBuildResult {
+        CIRInstructionRef inst;
+        bool is_address;
+    };
+    static AccessBuildResult build_access_inst_for_expr(CIRBuildContext& ctx, Ast *expr);
 };
 
 bool is_type_decl_ast(Ast *expr);

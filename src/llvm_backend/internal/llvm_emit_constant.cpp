@@ -56,15 +56,16 @@ LLVMValueRef LLVMGenerator::gen_llvm_val_by_value(
 
         case Type_array: {
             Array<LLVMValueRef> element_values = make_array<LLVMValueRef>(stage_allocator());
+            TypeRef elem_type = value.type->array_info.element_type;
 
             Array<Value> elem_vals = value.array_element_values();
             for (auto&& it : elem_vals) {
                 auto& val = it;
-                element_values.push_back(gen_llvm_val_by_value(val));
+                element_values.push_back(to_memory_value(gen_llvm_val_by_value(val)));
             }
 
             llvm_val = LLVMConstArray2(
-                get_llvm_type_from_type(value.type->array_info.element_type),
+                get_llvm_memory_type_from_type(get_llvm_type_from_type(elem_type)),
                 element_values.data,
                 element_values.count
             );
@@ -86,7 +87,8 @@ LLVMValueRef LLVMGenerator::gen_llvm_val_by_value(
                 FOR(field_vals) {
                     const unsigned element_index = llvm_struct_field_index(struct_type, it_index);
                     ASSERT(element_index < element_count);
-                    element_values[element_index] = gen_llvm_val_by_value(it);
+                    TypeRef field_type = value.type->struct_info.struct_fields[it_index].type;
+                    element_values[element_index] = to_memory_value(gen_llvm_val_by_value(it));
                 }
 
                 FOR_0_TO(static_cast<isize>(element_count)) {

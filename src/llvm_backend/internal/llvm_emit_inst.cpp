@@ -38,6 +38,8 @@ void LLVMGenerator::gen_ir_inst(CIRInstructionRef ref, LLVMBasicBlockMapper& blk
         return;
     }
 
+    LLVMPositionBuilderAtEnd(unit.builder, blk.last_frag_blk());
+
     switch (inst.op) {
         // 函数发射改由 gen_ir_package 两趟消费 lcir 工作表；体遍历里撞到嵌套 FunctionDecl 不再处理
         case CIROperator::FunctionDecl: {
@@ -82,10 +84,9 @@ void LLVMGenerator::gen_ir_inst(CIRInstructionRef ref, LLVMBasicBlockMapper& blk
         // 这些是运行时指令, 可能需要生成IR
         case CIROperator::StructInit: {
             auto& info = inst.info<CIROperator::StructInit>();
-            TypeRef struct_type =
-                info.struct_type_inst != INVALID_INST
-                    ? curr_func_state.ctx.result_of(info.struct_type_inst).actual_val().type_val()
-                    : curr_func_state.ctx.result_of(ref).actual_type();
+            TypeRef struct_type = info.struct_type_inst != INVALID_INST
+                ? curr_func_state.ctx.result_of(info.struct_type_inst).actual_val().type_val()
+                : curr_func_state.ctx.result_of(ref).actual_type();
             LLVMTypeRef llvm_struct_type = get_llvm_type_from_type(struct_type);
 
             // 没写的字段保持 0
@@ -112,9 +113,9 @@ void LLVMGenerator::gen_ir_inst(CIRInstructionRef ref, LLVMBasicBlockMapper& blk
                 TypeRef field_type = struct_type->struct_info.struct_fields[field_index].type;
                 TypeRef value_type = curr_func_state.ctx.result_of(field_inst).actual_type();
                 if (value_type && is_array_type(value_type) && is_slice_struct_type(field_type)) {
-                    field_val =
-                        gen_ir_cast(blk.last_frag_blk(), value_type, field_type, field_val);
+                    field_val = gen_ir_cast(blk.last_frag_blk(), value_type, field_type, field_val);
                 }
+                field_val = to_memory_value(field_val);
 
                 struct_val = emit_insert_value(
                     unit.builder,
@@ -133,8 +134,10 @@ void LLVMGenerator::gen_ir_inst(CIRInstructionRef ref, LLVMBasicBlockMapper& blk
             LLVMTypeRef llvm_array_type = get_llvm_type_from_type(array_type);
             LLVMValueRef array_val = LLVMGetUndef(llvm_array_type);
 
+            TypeRef elem_type = array_type->array_info.element_type;
             FOR(info.element_insts) {
                 LLVMValueRef elem_val = get_llvm_val_of_inst(it);
+                elem_val = to_memory_value(elem_val);
                 array_val = emit_insert_value(
                     unit.builder,
                     blk.last_frag_blk(),
@@ -181,13 +184,8 @@ void LLVMGenerator::gen_ir_inst(CIRInstructionRef ref, LLVMBasicBlockMapper& blk
             bool aggregate_lval_addr =
                 is_lval && (is_struct_type(logical_type) || is_union_type(logical_type));
             if (is_lval && !aggregate_lval_addr) {
-                parent_val = emit_load(
-                    unit.builder,
-                    blk.last_frag_blk(),
-                    get_llvm_type_from_type(logical_type),
-                    parent_val,
-                    "loadtmp"
-                );
+                parent_val =
+                    gen_ir_load_value(blk.last_frag_blk(), parent_val, logical_type, "loadtmp");
             }
 
             // union 值成员访问：取地址 → bitcast 成字段类型指针 → load（所有成员 offset 0）
@@ -200,25 +198,21 @@ void LLVMGenerator::gen_ir_inst(CIRInstructionRef ref, LLVMBasicBlockMapper& blk
                 ASSERT(field_type != nullptr);
 
                 // 指针或左值地址直接使用；非左值聚合值才需要落临时 alloca 取地址
-                LLVMValueRef addr =
-                    (is_pointer_type(logical_type) || aggregate_lval_addr)
-                        ? parent_val
-                        : get_ptr_of_llvm_value(blk.last_frag_blk(), parent_val, true);
+                LLVMValueRef addr = (is_pointer_type(logical_type) || aggregate_lval_addr)
+                    ? parent_val
+                    : get_ptr_of_llvm_value(blk.last_frag_blk(), parent_val, true, logical_type);
                 LLVMValueRef typed_ptr = emit_cast(
                     unit.builder,
                     blk.last_frag_blk(),
                     LLVMBitCast,
                     addr,
-                    LLVMPointerType(get_llvm_type_from_type(field_type), 0),
+                    LLVMPointerType(
+                        get_llvm_memory_type_from_type(get_llvm_type_from_type(field_type)), 0
+                    ),
                     "unionfieldptrtmp"
                 );
-                LLVMValueRef field_val = emit_load(
-                    unit.builder,
-                    blk.last_frag_blk(),
-                    get_llvm_type_from_type(field_type),
-                    typed_ptr,
-                    "unionfieldtmp"
-                );
+                LLVMValueRef field_val =
+                    gen_ir_load_value(blk.last_frag_blk(), typed_ptr, field_type, "unionfieldtmp");
                 save_llvm_val_of_inst(ref, field_val);
                 break;
             }
@@ -253,6 +247,7 @@ void LLVMGenerator::gen_ir_inst(CIRInstructionRef ref, LLVMBasicBlockMapper& blk
             }
             ASSERT(field_idx != -1);
 
+            TypeRef field_type = struct_type->struct_info.struct_fields[field_idx].type;
             LLVMValueRef field_val = nullptr;
             if (struct_ptr != nullptr) {
                 LLVMValueRef field_ptr = emit_struct_gep(
@@ -263,14 +258,8 @@ void LLVMGenerator::gen_ir_inst(CIRInstructionRef ref, LLVMBasicBlockMapper& blk
                     llvm_struct_field_index(get_llvm_type_from_type(struct_type), field_idx),
                     "fieldptrtmp"
                 );
-                TypeRef field_type = struct_type->struct_info.struct_fields[field_idx].type;
-                field_val = emit_load(
-                    unit.builder,
-                    blk.last_frag_blk(),
-                    get_llvm_type_from_type(field_type),
-                    field_ptr,
-                    "fieldtmp"
-                );
+                field_val =
+                    gen_ir_load_value(blk.last_frag_blk(), field_ptr, field_type, "fieldtmp");
             } else {
                 field_val = emit_extract_value(
                     unit.builder,
@@ -279,6 +268,7 @@ void LLVMGenerator::gen_ir_inst(CIRInstructionRef ref, LLVMBasicBlockMapper& blk
                     llvm_struct_field_index(get_llvm_type_from_type(struct_type), field_idx),
                     "fieldtmp"
                 );
+                field_val = from_memory_value(field_val, get_llvm_type_from_type(field_type));
             }
             save_llvm_val_of_inst(ref, field_val);
         } break;
@@ -293,13 +283,8 @@ void LLVMGenerator::gen_ir_inst(CIRInstructionRef ref, LLVMBasicBlockMapper& blk
             // ① LValue 的逻辑类型是指针：槽里装的是指针本身，先 load 出来
             TypeRef logical_type = parent_res.type();
             if (is_lval && is_pointer_type(logical_type)) {
-                struct_ptr = emit_load(
-                    unit.builder,
-                    blk.last_frag_blk(),
-                    get_llvm_type_from_type(logical_type),
-                    struct_ptr,
-                    "loadptr"
-                );
+                struct_ptr =
+                    gen_ir_load_value(blk.last_frag_blk(), struct_ptr, logical_type, "loadptr");
                 is_lval = false;
                 actual_type = logical_type;
             }
@@ -309,8 +294,8 @@ void LLVMGenerator::gen_ir_inst(CIRInstructionRef ref, LLVMBasicBlockMapper& blk
                 || (is_lval && is_union_type(actual_type))) {
                 TypeRef union_type =
                     (is_pointer_type(actual_type) && is_union_type(actual_type->pointed_type))
-                        ? actual_type->pointed_type
-                        : actual_type;
+                    ? actual_type->pointed_type
+                    : actual_type;
 
                 TypeRef field_type = union_field_type(union_type, info.field_name);
                 ASSERT(field_type != nullptr);
@@ -320,7 +305,9 @@ void LLVMGenerator::gen_ir_inst(CIRInstructionRef ref, LLVMBasicBlockMapper& blk
                     blk.last_frag_blk(),
                     LLVMBitCast,
                     struct_ptr,
-                    LLVMPointerType(get_llvm_type_from_type(field_type), 0),
+                    LLVMPointerType(
+                        get_llvm_memory_type_from_type(get_llvm_type_from_type(field_type)), 0
+                    ),
                     "unionfieldptrtmp"
                 );
                 save_llvm_val_of_inst(ref, field_ptr);
@@ -367,12 +354,13 @@ void LLVMGenerator::gen_ir_inst(CIRInstructionRef ref, LLVMBasicBlockMapper& blk
 
             LLVMValueRef indices[2] = {nullptr};
             LLVMValueRef elem_ptr = nullptr;
-            bool array_is_ptr = LLVMGetTypeKind(LLVMTypeOf(array_val)) == LLVMPointerTypeKind;
+            bool array_is_ptr =
+                curr_func_state.ctx.result_of(info.array_inst).value_kind == CIRValueKind::LValue;
 
             if (is_array_type(array_type)) {
-                LLVMValueRef array_ptr =
-                    array_is_ptr ? array_val
-                                 : get_ptr_of_llvm_value(blk.last_frag_blk(), array_val, true);
+                LLVMValueRef array_ptr = array_is_ptr
+                    ? array_val
+                    : get_ptr_of_llvm_value(blk.last_frag_blk(), array_val, true, array_type);
                 indices[0] = LLVMConstInt(LLVMInt32TypeInContext(g_llvm_session.ctx), 0, 0);
                 indices[1] = index_val;
                 elem_ptr = emit_gep(
@@ -385,14 +373,9 @@ void LLVMGenerator::gen_ir_inst(CIRInstructionRef ref, LLVMBasicBlockMapper& blk
                     "arrayelemptrtmp"
                 );
             } else if (is_slice_struct_type(array_type)) {
-                LLVMValueRef slice_val = array_is_ptr ? emit_load(
-                                                            unit.builder,
-                                                            blk.last_frag_blk(),
-                                                            get_llvm_type_from_type(array_type),
-                                                            array_val,
-                                                            "loadslicetmp"
-                                                        )
-                                                      : array_val;
+                LLVMValueRef slice_val = array_is_ptr
+                    ? gen_ir_load_value(blk.last_frag_blk(), array_val, array_type, "loadslicetmp")
+                    : array_val;
                 LLVMValueRef data_raw = emit_extract_value(
                     unit.builder,
                     blk.last_frag_blk(),
@@ -414,7 +397,9 @@ void LLVMGenerator::gen_ir_inst(CIRInstructionRef ref, LLVMBasicBlockMapper& blk
                 elem_ptr = emit_gep(
                     unit.builder,
                     blk.last_frag_blk(),
-                    get_llvm_type_from_type(data_ptr_type->pointed_type),
+                    get_llvm_memory_type_from_type(
+                        get_llvm_type_from_type(data_ptr_type->pointed_type)
+                    ),
                     data_typed_ptr,
                     indices,
                     1,
@@ -425,13 +410,8 @@ void LLVMGenerator::gen_ir_inst(CIRInstructionRef ref, LLVMBasicBlockMapper& blk
             }
 
             TypeRef val_type = curr_func_state.ctx.result_of(ref).actual_type();
-            LLVMValueRef loaded = emit_load(
-                unit.builder,
-                blk.last_frag_blk(),
-                get_llvm_type_from_type(val_type),
-                elem_ptr,
-                "loadindextmp"
-            );
+            LLVMValueRef loaded =
+                gen_ir_load_value(blk.last_frag_blk(), elem_ptr, val_type, "loadindextmp");
             save_llvm_val_of_inst(ref, loaded);
         } break;
 
@@ -444,12 +424,13 @@ void LLVMGenerator::gen_ir_inst(CIRInstructionRef ref, LLVMBasicBlockMapper& blk
 
             LLVMValueRef indices[2] = {nullptr};
             LLVMValueRef elem_ptr = nullptr;
-            bool array_is_ptr = LLVMGetTypeKind(LLVMTypeOf(array_val)) == LLVMPointerTypeKind;
+            bool array_is_ptr =
+                curr_func_state.ctx.result_of(info.array_inst).value_kind == CIRValueKind::LValue;
 
             if (is_array_type(array_type)) {
-                LLVMValueRef array_ptr =
-                    array_is_ptr ? array_val
-                                 : get_ptr_of_llvm_value(blk.last_frag_blk(), array_val, true);
+                LLVMValueRef array_ptr = array_is_ptr
+                    ? array_val
+                    : get_ptr_of_llvm_value(blk.last_frag_blk(), array_val, true, array_type);
                 indices[0] = LLVMConstInt(LLVMInt32TypeInContext(g_llvm_session.ctx), 0, 0);
                 indices[1] = index_val;
                 elem_ptr = emit_gep(
@@ -462,14 +443,9 @@ void LLVMGenerator::gen_ir_inst(CIRInstructionRef ref, LLVMBasicBlockMapper& blk
                     "arrayelemptrtmp"
                 );
             } else if (is_slice_struct_type(array_type)) {
-                LLVMValueRef slice_val = array_is_ptr ? emit_load(
-                                                            unit.builder,
-                                                            blk.last_frag_blk(),
-                                                            get_llvm_type_from_type(array_type),
-                                                            array_val,
-                                                            "loadslicetmp"
-                                                        )
-                                                      : array_val;
+                LLVMValueRef slice_val = array_is_ptr
+                    ? gen_ir_load_value(blk.last_frag_blk(), array_val, array_type, "loadslicetmp")
+                    : array_val;
                 LLVMValueRef data_raw = emit_extract_value(
                     unit.builder,
                     blk.last_frag_blk(),
@@ -491,7 +467,9 @@ void LLVMGenerator::gen_ir_inst(CIRInstructionRef ref, LLVMBasicBlockMapper& blk
                 elem_ptr = emit_gep(
                     unit.builder,
                     blk.last_frag_blk(),
-                    get_llvm_type_from_type(data_ptr_type->pointed_type),
+                    get_llvm_memory_type_from_type(
+                        get_llvm_type_from_type(data_ptr_type->pointed_type)
+                    ),
                     data_typed_ptr,
                     indices,
                     1,
@@ -535,7 +513,7 @@ void LLVMGenerator::gen_ir_inst(CIRInstructionRef ref, LLVMBasicBlockMapper& blk
             // 直接无条件跳活分支，活分支的带值 break 由 result_blk 汇合。
             if (info.is_short_circuit
                 && curr_func_state.ctx.result_of(info.condition_inst).state
-                       == CIRResultState::WholeValue) {
+                    == CIRResultState::WholeValue) {
                 bool cond =
                     curr_func_state.ctx.result_of(info.condition_inst).actual_val().bool_val();
 
@@ -645,24 +623,27 @@ void LLVMGenerator::gen_ir_inst(CIRInstructionRef ref, LLVMBasicBlockMapper& blk
 
             // 两臂写同一个入口槽，merge 处 load；不手工建 φ，mem2reg 需要时会自动插。
             // 臂值存在臂块句柄上（gen_ir_block_in_func_block 收尾时 save）。void if 表达式不建槽。
-            if (curr_func_state.ctx.result_of(ref).actual_type()->kind != Type_void) {
+            TypeRef result_type = curr_func_state.ctx.result_of(ref).actual_type();
+            if (result_type->kind != Type_void) {
                 LLVMValueRef true_val =
                     get_llvm_val_of_inst(CIRInstructionRef{info.true_block, get_cir_package(pkg)});
                 LLVMValueRef false_val =
                     get_llvm_val_of_inst(CIRInstructionRef{info.false_block, get_cir_package(pkg)});
-                LLVMTypeRef val_type = LLVMTypeOf(true_val);
                 LLVMValueRef slot = emit_alloca_before_last_inst_which_is_br(
-                    unit.builder, curr_func_state.entry, "ifexpr.slot", val_type
+                    unit.builder,
+                    curr_func_state.entry,
+                    "ifexpr.slot",
+                    get_llvm_memory_type_from_type(get_llvm_type_from_type(result_type))
                 );
 
-                emit_store(unit.builder, true_exit, true_val, slot);
+                gen_ir_store_value(true_exit, slot, result_type, true_val);
                 emit_br_when_no_br(unit.builder, true_exit, merge_bb);
 
-                emit_store(unit.builder, false_exit, false_val, slot);
+                gen_ir_store_value(false_exit, slot, result_type, false_val);
                 emit_br_when_no_br(unit.builder, false_exit, merge_bb);
 
                 save_llvm_val_of_inst(
-                    ref, emit_load(unit.builder, merge_bb, val_type, slot, "ifexpr_val")
+                    ref, gen_ir_load_value(merge_bb, slot, result_type, "ifexpr_val")
                 );
             } else {
                 emit_br_when_no_br(unit.builder, true_exit, merge_bb);
@@ -681,9 +662,7 @@ void LLVMGenerator::gen_ir_inst(CIRInstructionRef ref, LLVMBasicBlockMapper& blk
 
             const auto& load_result = curr_func_state.ctx.result_of(ref);
             const TypeRef val_type = load_result.actual_type();
-            const LLVMValueRef loaded = emit_load(
-                unit.builder, blk.last_frag_blk(), get_llvm_type_from_type(val_type), ptr, "loadtmp"
-            );
+            LLVMValueRef loaded = gen_ir_load_value(blk.last_frag_blk(), ptr, val_type, "loadtmp");
             save_llvm_val_of_inst(ref, loaded);
         } break;
 
@@ -701,13 +680,8 @@ void LLVMGenerator::gen_ir_inst(CIRInstructionRef ref, LLVMBasicBlockMapper& blk
             }
 
             // 从 alloca 加载完整的指针值（*T），作为 Store 的目标地址
-            const LLVMValueRef addr = emit_load(
-                unit.builder,
-                blk.last_frag_blk(),
-                get_llvm_type_from_type(pointed_type),
-                ptr,
-                "derefptr"
-            );
+            LLVMValueRef addr =
+                gen_ir_load_value(blk.last_frag_blk(), ptr, pointed_type, "derefptr");
             save_llvm_val_of_inst(ref, addr);
         } break;
 
@@ -733,8 +707,8 @@ void LLVMGenerator::gen_ir_inst(CIRInstructionRef ref, LLVMBasicBlockMapper& blk
             if (from_type && to_type && is_array_type(from_type) && is_slice_struct_type(to_type)) {
                 val = gen_ir_cast(blk.last_frag_blk(), from_type, to_type, val);
             }
-
-            emit_store(unit.builder, blk.last_frag_blk(), val, ptr);
+            TypeRef target_logical_type = curr_func_state.ctx.result_of(info.var_inst).type();
+            gen_ir_store_value(blk.last_frag_blk(), ptr, target_logical_type, val);
         } break;
 
         case CIROperator::IdentRef: {
@@ -818,8 +792,8 @@ void LLVMGenerator::gen_ir_inst_call(
 
         TypeRef arg_type = curr_func_state.ctx.result_of(it).actual_type();
         TypeRef param_type = it_index < func_type->function_info.param_types.count
-                                 ? func_type->function_info.param_types[it_index]
-                                 : nullptr;
+            ? func_type->function_info.param_types[it_index]
+            : nullptr;
 
         // TODO: 统一数组→切片隐式转换的调用点
         if (is_array_type(arg_type) && is_slice_struct_type(param_type)) {
@@ -879,7 +853,7 @@ void LLVMGenerator::gen_ir_variable_decl(
         unit.builder,
         curr_func_state.entry,
         get_global_string(inst.info<CIROperator::VariableDecl>().name),
-        get_llvm_type_from_type(var_type),
+        get_llvm_memory_type_from_type(get_llvm_type_from_type(var_type)),
         static_cast<unsigned>(type_align_of(var_type))
     );
     // 2. 如果有初始值，生成初始值 IR 并存储
@@ -890,11 +864,8 @@ void LLVMGenerator::gen_ir_variable_decl(
         // 无事发生
     } else {
         // 零初始化
-
-        LLVMTypeRef var_type =
-            get_llvm_type_from_type(curr_func_state.ctx.result_of(ref).actual_type());
-        LLVMValueRef zero_value = LLVMConstNull(var_type);
-        emit_store(unit.builder, blk.last_frag_blk(), zero_value, alloca);
+        LLVMValueRef zero = LLVMConstNull(get_llvm_type_from_type(var_type));
+        gen_ir_store_value(blk.last_frag_blk(), alloca, var_type, zero);
     }
 
     auto arg_slot_count = curr_func_state.func_info.arg_decl_insts.count;
@@ -917,7 +888,7 @@ void LLVMGenerator::gen_ir_variable_decl(
             param_val = LLVMGetParam(curr_func_state.curr_function, param_idx);
         }
 
-        emit_store(unit.builder, blk.last_frag_blk(), param_val, alloca);
+        gen_ir_store_value(blk.last_frag_blk(), alloca, var_type, param_val);
     }
 
     add_local_val(&syms, inst.info<CIROperator::VariableDecl>().symbol, alloca);
@@ -945,10 +916,9 @@ void LLVMGenerator::gen_ir_inst_break(
     } else {
         // block break：跳转到 target_block 的 exit_blk
         // 句柄 {blk,-1}（if 表达式臂）直接取 block_ref；真实 BlockRef 指令才 deref
-        auto target_blk_ref =
-            (target_block.inst_index == INVALID_INST_INDEX)
-                ? target_block.block_ref
-                : get_cir_package(pkg)->inst(target_block).info<CIROperator::BlockRef>().block_ref;
+        auto target_blk_ref = (target_block.inst_index == INVALID_INST_INDEX)
+            ? target_block.block_ref
+            : get_cir_package(pkg)->inst(target_block).info<CIROperator::BlockRef>().block_ref;
         auto target_block_mapper = mapper(target_blk_ref);
         LLVMBasicBlockRef target_block_exit = target_block_mapper->exit_blk();
 
@@ -957,15 +927,23 @@ void LLVMGenerator::gen_ir_inst_break(
             && curr_func_state.ctx.result_of(target_block).state != CIRResultState::WholeValue) {
             LLVMValueRef v = get_llvm_val_of_inst(break_val_ref);
             if (target_block_mapper->result_slot == nullptr) {
-                target_block_mapper->result_type = LLVMTypeOf(v);
+                target_block_mapper->result_value_type =
+                    curr_func_state.ctx.result_of(break_val_ref).actual_type();
                 target_block_mapper->result_slot = emit_alloca_before_last_inst_which_is_br(
                     unit.builder,
                     curr_func_state.entry,
                     "break.slot",
-                    target_block_mapper->result_type
+                    get_llvm_memory_type_from_type(
+                        get_llvm_type_from_type(target_block_mapper->result_value_type)
+                    )
                 );
             }
-            emit_store(unit.builder, blk.last_frag_blk(), v, target_block_mapper->result_slot);
+            gen_ir_store_value(
+                blk.last_frag_blk(),
+                target_block_mapper->result_slot,
+                target_block_mapper->result_value_type,
+                v
+            );
         }
         emit_br(unit.builder, blk.last_frag_blk(), target_block_exit);
     }

@@ -1,5 +1,5 @@
 // @fail
-// @error "结构体初始化字段值溢出"
+// @error "类型确定时值溢出（目标类型 'i32'）"
 
 Point :: struct { x: i32; }
 

@@ -82,7 +82,7 @@ struct LLVMGenerator {
         LLVMBasicBlockRef bb, LLVMValueRef val, TypeRef source_type
     );
     LLVMValueRef gen_ir_pull_complex_val_in_addr_out_if_is_addr_or_do_nothing(
-        LLVMBasicBlockRef bb, LLVMValueRef val, LLVMTypeRef complex_type
+        LLVMBasicBlockRef bb, LLVMValueRef val, TypeRef value_type
     );
     LLVMValueRef gen_ir_chunk_address(LLVMBasicBlockRef bb, LLVMValueRef base, int k);
     Array<LLVMValueRef> gen_ir_load_chunks(
@@ -117,6 +117,15 @@ struct LLVMGenerator {
     );
     LLVMValueRef gen_array_value_to_slice_cast(
         LLVMBasicBlockRef bb, LLVMValueRef array_value_ptr, TypeRef array_value_type
+    );
+    LLVMValueRef resize_int_value(LLVMValueRef value, LLVMTypeRef to_type);
+    LLVMValueRef to_memory_value(LLVMValueRef value);
+    LLVMValueRef from_memory_value(LLVMValueRef value, LLVMTypeRef logical_type);
+    LLVMValueRef gen_ir_load_value(
+        LLVMBasicBlockRef bb, LLVMValueRef ptr, TypeRef type, const char *name
+    );
+    LLVMValueRef gen_ir_store_value(
+        LLVMBasicBlockRef bb, LLVMValueRef ptr, TypeRef type, LLVMValueRef value
     );
 
     LLVMValueRef get_ptr_of_llvm_value(

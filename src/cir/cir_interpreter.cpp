@@ -1848,10 +1848,17 @@ AnalyzeResult Interpreter::analyze_FieldAccess(
                 );
             }
 
-            Value field_val = result_context()
-                                  .result_value_opt(parent_inst)
-                                  .value()
-                                  .struct_field_val(field_index);
+            Value parent_val;
+            if (result_context().is_lvalue(parent_inst)) {
+                Pointer ptr = result_context().result_value_opt(parent_inst).value().pointer_val();
+                if (ptr.is_null()) {
+                    return make_result(pc_ref, inst_error(pc_ref, "解引用空指针"));
+                }
+                parent_val = ptr.load(parent_type);
+            } else {
+                parent_val = result_context().result_value_opt(parent_inst).value();
+            }
+            Value field_val = parent_val.struct_field_val(field_index);
             return make_result(pc_ref, ResultDesc::make_value(field_type, field_val));
         }
 

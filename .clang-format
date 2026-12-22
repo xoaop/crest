@@ -30,6 +30,9 @@ AllowShortLambdasOnASingleLine: None
 BinPackArguments: false
 BinPackParameters: false
 AlignAfterOpenBracket: BlockIndent
+# 续行不按操作数列对齐；深缩进惩罚让长表达式优先在运算符前换行
+AlignOperands: DontAlign
+PenaltyIndentedWhitespace: 100
 AllowAllArgumentsOnNextLine: true
 AllowAllParametersOfDeclarationOnNextLine: true
 BreakBeforeBinaryOperators: NonAssignment
