@@ -1,0 +1,22 @@
+// @pass
+// @run
+
+S :: struct { a: []i32; }
+
+read :: (s: S) -> i32 {
+    total : i32 = 0;
+    for v in s.a {
+        total = total + v;
+    }
+    return total;
+}
+
+main :: () -> i32 {
+    arr : [3]i32 = { 1i32, 2, 3 };
+    s : S = S.{ a = arr };
+    if read(s) != 6 { return 1; }
+    if s.a.count != 3 { return 2; }
+    s.a[0] = 10;
+    if arr[0] != 10 { return 3; }
+    return 0;
+}

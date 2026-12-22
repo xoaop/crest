@@ -108,6 +108,14 @@ void LLVMGenerator::gen_ir_inst(CIRInstructionRef ref, LLVMBasicBlockMapper& blk
 
                 const unsigned element_index =
                     llvm_struct_field_index(llvm_struct_type, (isize)field_index);
+
+                TypeRef field_type = struct_type->struct_info.struct_fields[field_index].type;
+                TypeRef value_type = curr_func_state.ctx.result_of(field_inst).actual_type();
+                if (value_type && is_array_type(value_type) && is_slice_struct_type(field_type)) {
+                    field_val =
+                        gen_ir_cast(blk.last_frag_blk(), value_type, field_type, field_val);
+                }
+
                 struct_val = emit_insert_value(
                     unit.builder,
                     blk.last_frag_blk(),
