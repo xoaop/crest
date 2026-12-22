@@ -1,0 +1,22 @@
+sleep_ms :: (ms: u32) -> void {
+    _sleep_ms(ms);
+    return;
+}
+
+#under_is_file_scope
+
+#if TARGET_IS_WINDOWS {
+    Sleep :: (ms: u32) -> void extern_C
+
+    _sleep_ms :: (ms: u32) -> void {
+        Sleep(ms);
+        return;
+    }
+} else {
+    usleep :: (usec: u32) -> i32 extern_C
+
+    _sleep_ms :: (ms: u32) -> void {
+        usleep(ms * 1000);
+        return;
+    }
+}
