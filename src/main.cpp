@@ -422,6 +422,8 @@ int main(int argc_raw, char **argv_raw) {
     }
 
     mark_stage("analyze packages");
+    
+    println_out("Total source lines: {}", context()->total_source_lines);
 
     if (context()->scope_dump) {
         print_scope_tree(&*context()->global_blank_package->package_scope);

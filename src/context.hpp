@@ -53,6 +53,8 @@ struct Context {
 
     Array<Package> all_packages;
 
+    isize total_source_lines = 0;
+
     Array<Scope> all_scopes;
 
     SlotMap<CIRPackage> all_cir_packages;

@@ -183,6 +183,7 @@ AstFile tokenize_and_parse_file(const char *path) {
 
     SourceCode src_code =
         make_source_code(get_or_insert_global_string(path), code_str, permanent_allocator());
+    context()->total_source_lines += src_code.line_start_indices.count;
 
     Array<Token> tokens = tokenize(&src_code);
 
