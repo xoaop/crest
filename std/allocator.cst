@@ -62,6 +62,12 @@ alloc :: (allocator: *Allocator, size: isize) -> *void {
     return allocator.proc(allocator.data, AllocationType.Alloc, null, size, 0);
 }
 
+alloc_item :: $(T: type) -> ? {
+    return (allocator: *Allocator) -> *T {
+        return cast(*T) alloc(allocator, cast(isize) sizeof(T));
+    };
+}
+
 free :: (allocator: *Allocator, ptr: *void) -> void {
     allocator.proc(allocator.data, AllocationType.Free, ptr, 0, 0);
     return;
