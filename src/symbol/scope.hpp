@@ -17,10 +17,6 @@ enum class ScopeType {
     // 内置类型, 如string
     Global,
 
-    // package作用域, 包括:
-    // 包下所有文件的所有函数声明, 结构体声明
-    Package,
-
     // 文件作用域， 包括:
     // import的package
     File,
@@ -49,8 +45,6 @@ inline const char *to_string(ScopeType t) {
     switch (t) {
         case ScopeType::Global:
             return "Global";
-        case ScopeType::Package:
-            return "Package";
         case ScopeType::File:
             return "File";
         case ScopeType::Function:

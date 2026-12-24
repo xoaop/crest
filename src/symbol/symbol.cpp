@@ -103,20 +103,19 @@ bool SymbolInfo::has_val() const {
 }
 
 SymbolInfo make_symbol(
-    GlobalStringIndex name, Value value, PackageRef package, AstFile *file, Ast *ast
+    GlobalStringIndex name, Value value, AstFile *file, Ast *ast
 ) {
     SymbolInfo info{};
     info.name = name;
     info.val(value);
-    info.package = package;
     info.file = file;
     info.ast = ast;
     info.state = SymbolState::Solved;
     return info;
 }
 
-SymbolInfo make_symbol(GlobalStringIndex name, PackageRef package, AstFile *file, Ast *ast) {
-    SymbolInfo info = make_symbol(name, make_value(), package, file, ast);
+SymbolInfo make_symbol(GlobalStringIndex name, AstFile *file, Ast *ast) {
+    SymbolInfo info = make_symbol(name, make_value(), file, ast);
     info.state = SymbolState::Unsolved;
 
     info.value_store_type = ValueStoreType::Nothing;

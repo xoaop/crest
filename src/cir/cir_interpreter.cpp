@@ -8,7 +8,6 @@
 
 #include "type.hpp"
 
-#include "package.hpp"
 #include "scope.hpp"
 #include "symbol.hpp"
 
@@ -29,9 +28,8 @@
 //
 //
 
-Interpreter::Interpreter(xpAllocator allocator, PackageRef pkg_ref, EvalInstance inst)
-    : pkg_ref(pkg_ref),
-      pkg(get_cir_package(pkg_ref)),
+Interpreter::Interpreter(xpAllocator allocator, EvalInstance inst)
+    : pkg(get_cir_package()),
       eval_instance(std::move(inst)) {
     frames = make_array<BlockFrame>(allocator);
 }
@@ -44,16 +42,10 @@ Interpreter::~Interpreter() {
 //
 // 分析入口
 //
-void analyze_package(PackageRef pkg, xpAllocator allocator) {
-    DEBUG_TRACE("start analyzing package {}", get_global_string(pkg->path));
-
-    context()->lcir_modules.get_or_insert(pkg, [&]() {
-        return lcir::Module::init(permanent_allocator());
-    });
-
-    // 根 interp 跑包的顶层块
-    Interpreter root(allocator, pkg, EvalInstance::make(get_cir_package(pkg), 0, allocator));
-    root.analyze_block(get_cir_package(pkg)->top_blk);
+void analyze_program(xpAllocator allocator) {
+    // 根 interp 跑全局顶层块
+    Interpreter root(allocator, EvalInstance::make(get_cir_package(), 0, allocator));
+    root.analyze_block(get_cir_package()->top_blk);
     root.collect_lcir_globals();
 }
 
@@ -61,9 +53,7 @@ void analyze_package(PackageRef pkg, xpAllocator allocator) {
 // 顶层变量登记进 lcir 工作表
 //
 void Interpreter::collect_lcir_globals() {
-    auto& mod = context()->lcir_modules.get_or_insert(pkg->package_ref, [&]() {
-        return lcir::Module::init(permanent_allocator());
-    });
+    auto& mod = context()->lcir_module;
 
     for (auto ref : pkg->block(pkg->top_blk)) {
         if (pkg->inst(ref).op != CIROperator::GlobalVariableDecl) {
@@ -82,8 +72,7 @@ void Interpreter::collect_lcir_globals() {
                     .raw_name = lcir::mangle_name(
                         key,
                         std::optional<xpString>(get_global_string(gvd.name)),
-                        false,
-                        pkg->package_ref
+                        false
                     ),
                     .init_result = init_key,
                     .decl_result = key,
@@ -160,7 +149,7 @@ bool Interpreter::analyze_instruction(
         return false;
     }
 
-    auto dep_arr = deps_of(&inst, pkg_ref->stage_allocator);
+    auto dep_arr = deps_of(&inst, stage_allocator());
 
     // 自动 deps 错误传播
     for (const auto& dependent_inst_ref : dep_arr) {
@@ -478,19 +467,13 @@ void Interpreter::capture_lcir_function(CIRInstResultRef fk) {
     const xpString nm = lcir::mangle_name(
         fk,
         has_symbol ? std::optional<xpString>(get_global_string(fdecl.symbol->name)) : std::nullopt,
-        fdecl.is_extern_c,
-        fk.inst_ref.pkg->package_ref
+        fdecl.is_extern_c
     );
 
-    const auto owner = fk.inst_ref.pkg->package_ref;
-    const auto caller = pkg->package_ref;
     const bool is_instance = fk.result_instance != CIRResultInstanceRef::INVALID_REF;
 
-    // owner 侧：由 owner 发定义。extern_c/builtin 只声明；实例/匿名走 COMDAT；具名普通定义
     {
-        auto& owner_mod = context()->lcir_modules.get_or_insert(owner, [&]() {
-            return lcir::Module::init(permanent_allocator());
-        });
+        auto& owner_mod = context()->lcir_module;
 
         owner_mod.functions.get_or_insert(fk, [&]() {
             // 文件作用域（#under_is_file_scope）下的 extern_C 定义包外不可见，
@@ -521,20 +504,6 @@ void Interpreter::capture_lcir_function(CIRInstResultRef fk) {
         });
     }
 
-    // 调用方侧：跨包引用补一条声明，本模块 phase1 才能声明它
-    if (owner != caller) {
-        auto& caller_mod = context()->lcir_modules.get_or_insert(caller, [&]() {
-            return lcir::Module::init(permanent_allocator());
-        });
-
-        caller_mod.functions.get_or_insert(fk, [&]() {
-            return lcir::FunctionDecl{
-                .linkage = lcir::FunctionDecl::Linkage::PureDeclaration,
-                .raw_name = nm,
-                .decl_result = fk,
-            };
-        });
-    }
 }
 
 void Interpreter::apply_result(CIRInstructionRef ref, const ResultDesc& result) {
@@ -1758,43 +1727,7 @@ AnalyzeResult Interpreter::analyze_FieldAccess(
         return nullptr;
     };
 
-    if (is_package_type(parent_type)) {
-        // 包成员访问: pkg.symbol
-        PackageRef pkg_val = parent_type->package_info;
-        auto field_sym = find_symbol_ref_curr(pkg_val->package_scope, info.field_name);
-        if (field_sym == SymbolInfoRef::INVALID_REF) {
-            return make_result(
-                pc_ref, inst_error(pc_ref, "包成员 '{}' 不存在", get_global_string(info.field_name))
-            );
-        }
-
-        if (!analyze_symbol_of_package(*this, field_sym)) {
-            return make_result(
-                pc_ref,
-                inst_error(
-                    pc_ref, "循环依赖导致包成员 '{}' 无法求值", get_global_string(info.field_name)
-                )
-            );
-        }
-
-        auto r = field_sym->result(curr_cache_key());
-        if (r.state == CIRResultState::Error || r.state == CIRResultState::NothingYet) {
-            return make_result(
-                pc_ref,
-                inst_error(
-                    pc_ref,
-                    "包成员 '{}' 无可用结果（未求值或出错）",
-                    get_global_string(info.field_name)
-                )
-            );
-        }
-        if (r.state == CIRResultState::WholeValue) {
-            // type = 成员的类型，actual = 成员的实际值（可能来自 value_inst，类型不同）
-            return make_result(pc_ref, ResultDesc::make_value(r.type(), r.actual_val()));
-        }
-        return make_result(pc_ref, ResultDesc::make_type_only(r.type()));
-
-    } else if (TypeRef struct_type = get_struct_type(parent_type)) {
+    if (TypeRef struct_type = get_struct_type(parent_type)) {
         // get_field：字段下标由编译期常量给出；否则按名字查
         isize field_index = -1;
         if (info.field_name == GLOBAL_STRING_NONE) {
@@ -1967,56 +1900,6 @@ AnalyzeResult Interpreter::analyze_FieldPtr(
     const CIRFieldPtrInfo& info, CIRInstructionRef pc_ref, const AnalyzeParams& params
 ) {
     CIRInstructionRef parent_inst = info.parent_inst;
-
-    // 包成员取指针：解析成员符号，产出其值作为左值（函数成员即得到函数指针）
-    if (result_context().has_result_type(parent_inst)
-        && is_package_type(result_context().result_type_opt(parent_inst).value())) {
-        PackageRef pkg_val = result_context().result_type_opt(parent_inst).value()->package_info;
-        auto field_sym = find_symbol_ref_curr(pkg_val->package_scope, info.field_name);
-
-        if (field_sym == SymbolInfoRef::INVALID_REF) {
-            return make_result(
-                pc_ref, inst_error(pc_ref, "包成员 '{}' 不存在", get_global_string(info.field_name))
-            );
-        }
-
-        if (!analyze_symbol_of_package(*this, field_sym)) {
-            return make_result(
-                pc_ref,
-                inst_error(
-                    pc_ref, "循环依赖导致包成员 '{}' 无法求值", get_global_string(info.field_name)
-                )
-            );
-        }
-
-        auto r = field_sym->result(curr_cache_key());
-
-        if (r.state == CIRResultState::Error || r.state == CIRResultState::NothingYet) {
-            return make_result(
-                pc_ref,
-                inst_error(
-                    pc_ref,
-                    "包成员 '{}' 无可用结果（未求值或出错）",
-                    get_global_string(info.field_name)
-                )
-            );
-        }
-
-        if (!field_sym->is_var_decl() && !field_sym->is_const_decl_and_func()) {
-            return make_result(
-                pc_ref,
-                inst_error(pc_ref, "包成员 '{}' 不是可寻址实体", get_global_string(info.field_name))
-            );
-        }
-
-        if (r.state == CIRResultState::WholeValue) {
-            return make_result(
-                pc_ref, ResultDesc::make_value(r.type(), r.actual_val(), CIRValueKind::LValue)
-            );
-        }
-
-        return make_result(pc_ref, ResultDesc::make_type_only(r.type(), CIRValueKind::LValue));
-    }
 
     if (!result_context().is_lvalue(parent_inst)) {
         return make_result(pc_ref, inst_error(pc_ref, "不能对非左值表达式取字段指针"));
@@ -3690,10 +3573,8 @@ AnalyzeResult Interpreter::analyze_InstantiateFunc(
         key_refs.push_back(CIRInstResultRef::init(decl_arg_inst, parent_instance));
     }
 
-    // 另起一个只看得见 callee 包的 interp 来具化
     Interpreter callee_interp(
         xp_heap_allocator(),
-        fv.func_key.inst_ref.pkg->package_ref,
         EvalInstance::make(fv.func_key.inst_ref.pkg, generic_func.slot_count, permanent_allocator())
     );
 
@@ -3924,9 +3805,7 @@ AnalyzeResult Interpreter::analyze_Call(
         auto eval_inst = EvalInstance::make(callee_pkg_ref, func.slot_count, permanent_allocator());
         eval_inst.ctx.enter_call(cache_key, lexical_parent);
 
-        Interpreter callee_interp(
-            xp_heap_allocator(), callee_pkg.package_ref, std::move(eval_inst)
-        );
+        Interpreter callee_interp(xp_heap_allocator(), std::move(eval_inst));
 
         FOR_0_TO(func.arg_decl_insts.count) {
             // 实参在调用侧取好，槽在 callee 侧分配
@@ -3992,15 +3871,6 @@ AnalyzeResult Interpreter::analyze_IdentRef(
     }
 
     if (!sym->is_var_decl() && !sym->is_const_decl_and_func()) {
-        // 包符号无左值地址：透传包值，供 FieldPtr 解析成员（如 &foo.func）
-        if (analyze_symbol_of_package(*this, sym)) {
-            auto pr = sym->result(curr_cache_key());
-
-            if (pr.state == CIRResultState::WholeValue && is_package_type(pr.actual_val().type)) {
-                return make_result(pc_ref, ResultDesc::make_value(pr.type(), pr.actual_val()));
-            }
-        }
-
         return make_result(
             pc_ref, inst_error(pc_ref, "标识符 '{}' 不是可寻址实体", get_global_string(sym->name))
         );
@@ -4133,27 +4003,9 @@ AnalyzeResult Interpreter::analyze_IdentVal(
 AnalyzeResult Interpreter::analyze_ImportPackage(
     const CIRImportPackageInfo& info, CIRInstructionRef pc_ref, const AnalyzeParams& params
 ) {
-    if (result_context().has_result_val_in_curr_instance_and_pkg(pc_ref)) {
-        return {};
-    }
-
-    // import 是编译期求值：compile_package_from_import 解析路径→查表/现场构建（循环 import
-    // 在查表时检测报错）
-    xpString cycle_err = xp_make_string_zero();
-    auto pkg_opt = compile_package_from_import(get_global_string(info.path), &cycle_err);
-    if (pkg_opt.is_none()) {
-        if (xp_string_count(cycle_err) > 0) {
-            return make_result(pc_ref, inst_error(pc_ref, "{}", cycle_err));
-        }
-        return make_result(
-            pc_ref, inst_error(pc_ref, "找不到包 '{}'", get_global_string(info.path))
-        );
-    }
-
-    PackageRef pkg_ref{pkg_opt.unwrap().index};
-    Value v = make_value(package_type(pkg_ref));
-    v.package_val(pkg_ref);
-    return make_result(pc_ref, ResultDesc::make_value(v.type, v));
+    return make_result(
+        pc_ref, inst_error(pc_ref, "import 已移除；当前为单文件编译模式")
+    );
 }
 
 // handler: PublishReturnValue（提前登记返回值到目标块, 供递归调用命中）
@@ -4183,12 +4035,12 @@ bool analyze_symbol_of_package(Interpreter& interp, SymbolInfoRef sym) {
 
         if (!sym->has_val() && sym->ast != nullptr && sym->ast->type == AstType_ConstDecl
             && sym->ast->ConstDecl.resolved) {
-            CIRBuilder::build_inst_for_const_decl(sym->package, sym->ast);
+            CIRBuilder::build_inst_for_const_decl(sym->ast);
         } else if (
             !sym->has_val() && sym->ast != nullptr && sym->ast->type == AstType_VariableDecl
             && sym->ast->VariableDecl.resolved
         ) {
-            CIRBuilder::build_inst_for_global_var_decl(sym->package, sym->ast);
+            CIRBuilder::build_inst_for_global_var_decl(sym->ast);
         }
 
         // 符号尚未绑定指令（其 CIR 未建/未分析）：无 CIR 可跑，放行走调用点的
@@ -4197,19 +4049,7 @@ bool analyze_symbol_of_package(Interpreter& interp, SymbolInfoRef sym) {
             return true;
         }
 
-        // 跨包：另起一个只看得见该符号所属包的 interpreter，结果落它自己的全局上下文
-        if (sym->inst_key.inst_ref.pkg != interp.pkg) {
-            Interpreter sub(
-                xp_heap_allocator(),
-                sym->inst_key.inst_ref.pkg->package_ref,
-                EvalInstance::make(sym->inst_key.inst_ref.pkg, 0, permanent_allocator())
-            );
-            analyze_symbol_of_package(sub, sym);
-
-            return sym->state != SymbolState::Solving;
-        }
-
-        // 同包：压一个带包全局上下文的单指令帧并当场跑完，结果落全局，不污染触发实例
+        // 压一个带全局上下文的单指令帧并当场跑完，结果落全局，不污染触发实例
         const auto sym_inst = sym->val_as_inst_key().inst_ref;
         BlockFrame frame = {
             .blk = sym_inst.block_ref,

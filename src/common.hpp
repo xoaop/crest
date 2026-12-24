@@ -8,7 +8,6 @@
 
 #include "xoaop.h"
 
-struct Package;
 struct Scope;
 struct Ast;
 
@@ -18,7 +17,7 @@ struct Ast;
 xpAllocator permanent_allocator();
 xpAllocator temp_allocator();
 
-// @deprecated: 现在只有 llvm backend 使用了, 后面换成Package的stage_allocator即可
+// 编译阶段临时分配器（阶段间清空）
 xpAllocator stage_allocator();
 
 void global_allocators_init();

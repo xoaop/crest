@@ -6,7 +6,6 @@
 #include "array.hpp"
 #include "common.hpp"
 #include "scope.hpp"
-#include "package_ref.hpp"
 #include "global_string.hpp"
 
 struct CIRResultInstance; // 前向声明（union_info.creation_instance）
@@ -37,7 +36,6 @@ struct CIRResultInstance; // 前向声明（union_info.creation_instance）
     TYPE_KIND(untyped_float)                                                                       \
                                                                                                    \
     TYPE_KIND(type)                                                                                \
-    TYPE_KIND(package)                                                                             \
                                                                                                    \
     TYPE_KIND(var_arg_c)                                                                           \
                                                                                                    \
@@ -75,8 +73,6 @@ typedef Type *TypeRef;
 constexpr TypeRef INVALID_TYPE = nullptr;
 
 struct StructField;
-
-struct Package;
 
 struct Ast;
 
@@ -154,9 +150,6 @@ struct Type {
 
         // 元类型
         TypeRef self_type_info;
-
-        // package类型
-        PackageRef package_info;
     };
 
     // *重要: 用于hash set比较Type, 不然会出问题
@@ -199,7 +192,6 @@ bool is_union_type(TypeRef type);
 bool is_enum_type(TypeRef type);
 bool is_array_type(TypeRef type);
 bool is_type_type(TypeRef type);
-bool is_package_type(TypeRef type);
 bool is_slice_struct_type(TypeRef type);
 bool is_anon_struct_type(TypeRef type);
 bool is_value_type(TypeRef type);
@@ -304,7 +296,6 @@ TypeRef array_type(TypeRef element_type, usize count);
 TypeRef anonymous_struct_type(Ast *decl, Array<StructField> fields);
 TypeRef struct_type(Ast *decl, GlobalStringIndex name, Array<StructField> fields);
 TypeRef type_type();
-TypeRef package_type(PackageRef package_info);
 TypeRef undefined_type();
 TypeRef error_type();
 

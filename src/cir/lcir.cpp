@@ -15,16 +15,11 @@ static xpHashMap<CIRInstResultRef, xpString>& name_cache() {
 xpString mangle_name(
     CIRInstResultRef key,
     std::optional<xpString> base_name_opt,
-    bool is_extern_c,
-    PackageRef package
+    bool is_extern_c
 ) {
     auto& map = name_cache();
 
     return map.get_or_insert(key, [&] {
-        // const auto& inst = key.cir_package->inst(key.inst_ref);
-        // ASSERT(inst.op == CIROperator::FunctionDecl);
-
-        // SymbolInfo* sym = inst.symbol.try_get();
         xpString base_name = base_name_opt.value_or([] {
             static isize anon_counter = 0;
             xpString name = xp_make_string(permanent_allocator(), "__anon_");
@@ -48,13 +43,7 @@ xpString mangle_name(
             base_name = uniq;
         }
 
-        return xp_string_concat_mid(
-            package != PackageRef::INVALID_REF ? get_global_string(package->path)
-                                               : xp_make_string_zero(),
-            base_name,
-            xpOption<xpString>(xp_make_string(permanent_allocator(), ".")),
-            permanent_allocator()
-        );
+        return base_name;
     });
 }
 

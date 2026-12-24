@@ -27,7 +27,7 @@ void LLVMGenerator::gen_ir_inst(CIRInstructionRef ref, LLVMBasicBlockMapper& blk
         UNREACHABLE();
     }
 
-    const auto& inst = get_cir_package(pkg)->inst(ref);
+    const auto& inst = get_cir_package()->inst(ref);
     DEBUG_TRACE("gen_ir_inst ref=%{} op={}, loc= {}", ref, to_string(inst.op), inst.src_loc);
 
     auto op = inst.op;
@@ -48,7 +48,7 @@ void LLVMGenerator::gen_ir_inst(CIRInstructionRef ref, LLVMBasicBlockMapper& blk
         case CIROperator::BlockRef: {
             auto child_blk = inst.info<CIROperator::BlockRef>().block_ref;
             // comptime 子块无运行时代码，跳过；运行时子块正常生成
-            if (!get_cir_package(pkg)->block(child_blk).is_comptime) {
+            if (!get_cir_package()->block(child_blk).is_comptime) {
                 gen_ir_block_in_func_block(ref, blk, true);
             }
         } break;
@@ -521,7 +521,7 @@ void LLVMGenerator::gen_ir_inst(CIRInstructionRef ref, LLVMBasicBlockMapper& blk
                 ASSERT(live_blk != INVALID_BLOCK);
 
                 gen_ir_block_in_func_block(
-                    CIRInstructionRef{live_blk, get_cir_package(pkg)}, blk, false
+                    CIRInstructionRef{live_blk, get_cir_package()}, blk, false
                 );
                 auto *live_mapper = mapper(live_blk);
                 emit_br(unit.builder, blk.last_frag_blk(), live_mapper->first_frag_blk());
@@ -539,10 +539,10 @@ void LLVMGenerator::gen_ir_inst(CIRInstructionRef ref, LLVMBasicBlockMapper& blk
             // 用单参构造（inst_index = INVALID_INST_INDEX
             // 的"块级引用"），gen_ir_block_in_func_block 据此跳过 inst 解引用
             gen_ir_block_in_func_block(
-                CIRInstructionRef{info.true_block, get_cir_package(pkg)}, blk, false
+                CIRInstructionRef{info.true_block, get_cir_package()}, blk, false
             );
             gen_ir_block_in_func_block(
-                CIRInstructionRef{info.false_block, get_cir_package(pkg)}, blk, false
+                CIRInstructionRef{info.false_block, get_cir_package()}, blk, false
             );
 
             auto *true_mapper = mapper(info.true_block);
@@ -576,7 +576,7 @@ void LLVMGenerator::gen_ir_inst(CIRInstructionRef ref, LLVMBasicBlockMapper& blk
                 ASSERT(live_blk != INVALID_BLOCK);
 
                 gen_ir_block_in_func_block(
-                    CIRInstructionRef{live_blk, get_cir_package(pkg)}, blk, false
+                    CIRInstructionRef{live_blk, get_cir_package()}, blk, false
                 );
                 auto *live_mapper = mapper(live_blk);
                 emit_br(unit.builder, blk.last_frag_blk(), live_mapper->first_frag_blk());
@@ -588,7 +588,7 @@ void LLVMGenerator::gen_ir_inst(CIRInstructionRef ref, LLVMBasicBlockMapper& blk
                 // 活臂块的值 = 它的带值 break（存在块句柄）；void if 表达式不透传
                 if (curr_func_state.ctx.result_of(ref).actual_type()->kind != Type_void) {
                     save_llvm_val_of_inst(
-                        ref, get_llvm_val_of_inst(CIRInstructionRef{live_blk, get_cir_package(pkg)})
+                        ref, get_llvm_val_of_inst(CIRInstructionRef{live_blk, get_cir_package()})
                     );
                 }
                 break;
@@ -598,10 +598,10 @@ void LLVMGenerator::gen_ir_inst(CIRInstructionRef ref, LLVMBasicBlockMapper& blk
 
             // 两臂是独立 Block，自身接线由 connect_to_parent=false 处理
             gen_ir_block_in_func_block(
-                CIRInstructionRef{info.true_block, get_cir_package(pkg)}, blk, false
+                CIRInstructionRef{info.true_block, get_cir_package()}, blk, false
             );
             gen_ir_block_in_func_block(
-                CIRInstructionRef{info.false_block, get_cir_package(pkg)}, blk, false
+                CIRInstructionRef{info.false_block, get_cir_package()}, blk, false
             );
 
             auto *true_mapper = mapper(info.true_block);
@@ -626,9 +626,9 @@ void LLVMGenerator::gen_ir_inst(CIRInstructionRef ref, LLVMBasicBlockMapper& blk
             TypeRef result_type = curr_func_state.ctx.result_of(ref).actual_type();
             if (result_type->kind != Type_void) {
                 LLVMValueRef true_val =
-                    get_llvm_val_of_inst(CIRInstructionRef{info.true_block, get_cir_package(pkg)});
+                    get_llvm_val_of_inst(CIRInstructionRef{info.true_block, get_cir_package()});
                 LLVMValueRef false_val =
-                    get_llvm_val_of_inst(CIRInstructionRef{info.false_block, get_cir_package(pkg)});
+                    get_llvm_val_of_inst(CIRInstructionRef{info.false_block, get_cir_package()});
                 LLVMValueRef slot = emit_alloca_before_last_inst_which_is_br(
                     unit.builder,
                     curr_func_state.entry,
@@ -918,7 +918,7 @@ void LLVMGenerator::gen_ir_inst_break(
         // 句柄 {blk,-1}（if 表达式臂）直接取 block_ref；真实 BlockRef 指令才 deref
         auto target_blk_ref = (target_block.inst_index == INVALID_INST_INDEX)
             ? target_block.block_ref
-            : get_cir_package(pkg)->inst(target_block).info<CIROperator::BlockRef>().block_ref;
+            : get_cir_package()->inst(target_block).info<CIROperator::BlockRef>().block_ref;
         auto target_block_mapper = mapper(target_blk_ref);
         LLVMBasicBlockRef target_block_exit = target_block_mapper->exit_blk();
 

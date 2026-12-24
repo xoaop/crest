@@ -3,7 +3,6 @@
 #include "array.hpp"
 #include "cir_instruction_ref.hpp"
 #include "cir_package.hpp"
-#include "package.hpp"
 #include "type.hpp"
 
 namespace lcir {
@@ -43,8 +42,7 @@ struct Module {
 xpString mangle_name(
     CIRInstResultRef key,
     std::optional<xpString> base_name_opt,
-    bool is_extern_c,
-    PackageRef package
+    bool is_extern_c
 );
 
 }; // namespace lcir

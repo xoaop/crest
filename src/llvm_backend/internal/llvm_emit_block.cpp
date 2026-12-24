@@ -26,13 +26,13 @@ void LLVMGenerator::gen_ir_block_in_func_block(
     // blk_ref_inst：引用子块的 BlockRef 指令；或 CondBr 分支块入口 {blk, INVALID_INST_INDEX}
     CIRBlockRef blk_ref = blk_ref_inst.block_ref;
     if (blk_ref_inst.inst_index >= 0) {
-        const auto& ref_inst = get_cir_package(pkg)->inst(blk_ref_inst);
+        const auto& ref_inst = get_cir_package()->inst(blk_ref_inst);
         if (ref_inst.op == CIROperator::BlockRef) {
             blk_ref = ref_inst.info<CIROperator::BlockRef>().block_ref;
         }
     }
 
-    auto& block_info = get_cir_package(pkg)->block(blk_ref);
+    auto& block_info = get_cir_package()->block(blk_ref);
     bool is_loop = block_info.is_loop;
 
     auto& blk_mapper = get_or_create_mapper(blk_ref, curr_func_state.curr_function);

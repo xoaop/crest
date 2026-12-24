@@ -364,69 +364,30 @@ int main(int argc_raw, char **argv_raw) {
         (const char *)context()->current_working_directory.generic_u8string().c_str()
     );
 
-    // 初始化package搜索路径
-    context()->package_search_paths = make_array<xpString>(permanent_allocator());
-    context()->package_search_paths.push_back(xp_make_string(
-        permanent_allocator(), (const char *)context()->compiler_path.generic_u8string().c_str()
-    ));
-
     context()->reporter = make_error_reporter(permanent_allocator());
 
     // 类型系统初始化
     init_type_table(context());
     defer(free_type_table(context()));
 
-    // TODO: CIRPackage * has risk
-    context()->all_packages = make_array_capacity<Package>(permanent_allocator(), 128);
     context()->all_cir_packages = SlotMap<CIRPackage>::init(permanent_allocator());
 
     context()->all_scopes = make_array<Scope>(permanent_allocator());
     context()->static_values = ValueArray::init(permanent_allocator());
-    context()->lcir_modules = xp_hash_map_make<PackageRef, lcir::Module>(permanent_allocator());
-
-    // 各包的 stage arena 统一在退出时回收（含以下所有报错早退路径）
-    defer({
-        for (auto& pkg : context()->all_packages) {
-            xp_free_all(pkg.stage_allocator);
-        }
-    });
-
-    // builtin 完整构建+分析（删全局循环后没有 import 会触发它，必须显式做，且在 main 之前）。
-    auto builtin_pkg_opt =
-        compile_package_from_import(xp_make_string(permanent_allocator(), "std/builtin"));
-    if (builtin_pkg_opt.is_none()) {
-        err("std/builtin package not found");
-        return 1;
-    }
+    context()->lcir_module = lcir::Module::init(permanent_allocator());
 
     const xpString main_path_str = xp_make_string(permanent_allocator(), main_path);
-    xpString main_dir;
-    if (is_existing_directory(main_path_str)) {
-        main_dir = main_path_str;
-    } else {
-        main_dir = xp_make_string(
-            permanent_allocator(),
-            (const char *)std::filesystem::path(as_u8(main_path_str))
-                .parent_path()
-                .generic_u8string()
-                .c_str()
-        );
-    }
-    context()->main_src_dir_path = main_dir;
-    context()->package_search_paths.push_back(main_dir);
-
-    auto main_pkg_opt = compile_package_from_path(main_path_str);
-    if (main_pkg_opt.is_none()) {
-        err("main package path '{}' is not a valid directory or file", main_path);
+    if (!compile_program(main_path)) {
+        context()->reporter.print_msg();
         return 1;
     }
 
-    mark_stage("analyze packages");
-    
+    mark_stage("analyze program");
+
     println_out("Total source lines: {}", context()->total_source_lines);
 
     if (context()->scope_dump) {
-        print_scope_tree(&*context()->global_blank_package->package_scope);
+        print_scope_tree(&*context()->global_scope);
         return 0;
     }
 
@@ -435,21 +396,6 @@ int main(int argc_raw, char **argv_raw) {
         return 1;
     }
 
-    // TODO: move to a function
-    // std::for_each(context()->lcir_modules.begin(), context()->lcir_modules.end(), [](const auto&
-    // entry) {
-    //     auto& module = entry.value;
-
-    //     println_out("Module for package: {}", entry.key->path);
-
-    //     std::for_each(module.functions.begin(), module.functions.end(), [](const auto& func) {
-    //         println_out("Function: {} (linkage: {})", func.value.raw_name,
-    //         static_cast<int>(func.value.linkage));
-    //     });
-
-    //     println_out("");
-    // });
-
     init_llvm();
 
     std::filesystem::create_directories(context()->output_path);
@@ -457,7 +403,7 @@ int main(int argc_raw, char **argv_raw) {
     LLVMIRGenerateConfig llvm_config;
     llvm_config.optimization_level = opt_level;
     llvm_config.export_dll_symbols = shared_lib && target_is_windows();
-    Array<xpString> obj_paths = gen_ir_all_packages(context()->lcir_modules, llvm_config);
+    Array<xpString> obj_paths = gen_ir(context()->lcir_module, llvm_config, main_path_str);
 
     mark_stage("generate LLVM IR");
 

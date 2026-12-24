@@ -7,10 +7,9 @@
 #include "scope.hpp"
 #include "symbol_info_ref.hpp"
 
-struct Package;
 struct AstFile;
 
-void resolve_package(PackageRef pkg);
+void resolve_program();
 
 // 注册基础类型符号
 void init_global_symbols();

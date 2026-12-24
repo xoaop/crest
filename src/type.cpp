@@ -9,10 +9,6 @@
 
 #include "symbol.hpp"
 
-#include "context.hpp"
-
-#include "package.hpp"
-
 #include "scope.hpp"
 
 #include "cir_package.hpp"
@@ -96,9 +92,6 @@ Type copy_type(Type *src) {
         } break;
         case Type_type: {
             t.self_type_info = src->self_type_info;
-        } break;
-        case Type_package: {
-            t.package_info = src->package_info;
         } break;
 
             // TODO: 更多复杂类型
@@ -379,10 +372,6 @@ bool is_array_type(TypeRef type) {
 
 bool is_type_type(TypeRef type) {
     return type->kind == Type_type;
-}
-
-bool is_package_type(TypeRef type) {
-    return type->kind == Type_package;
 }
 
 bool is_slice_struct_type(TypeRef type) {
@@ -671,14 +660,6 @@ TypeRef type_type() {
     return type_type(undefined_type());
 }
 
-TypeRef package_type(PackageRef package_info) {
-    Type t = {};
-    t.kind = Type_package;
-    t.package_info = package_info;
-
-    return get_or_add_type(t);
-}
-
 TypeRef undefined_type() {
     Type t = {};
     t.kind = Type_Undefined;
@@ -920,8 +901,6 @@ GlobalStringIndex get_or_make_type_str(
         xp_string_append(&type_str, ")");
         return get_or_insert_global_string(type_str);
 
-    } else if (is_package_type(type)) {
-        return type->package_info->path;
     } else if (type->kind == Type_error) {
         return get_type_kind_str(Type_error);
     } else if (type->kind == Type_Undefined) {
@@ -1020,13 +999,6 @@ template <> struct std::hash<Type> {
                 u64 hash_type = Type_type;
                 u64 hash_self_type_info = cast(u64)(std::hash<Type>{}(*type.self_type_info));
                 u64 hash_value = xp_hash_combine_u64(hash_type, hash_self_type_info);
-                return cast(usize)(hash_value);
-            } break;
-
-            case Type_package: {
-                u64 hash_package = Type_package;
-                u64 hash_package_info = cast(u64)(type.package_info->path);
-                u64 hash_value = xp_hash_combine_u64(hash_package, hash_package_info);
                 return cast(usize)(hash_value);
             } break;
 

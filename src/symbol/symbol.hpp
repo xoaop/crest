@@ -9,12 +9,10 @@
 #include "global_string.hpp"
 #include "cir_instruction_ref.hpp"
 #include "cir_inst_result_ref.hpp"
-#include "package_ref.hpp"
 
 #include "value.hpp"
 
 struct AstFile;
-struct Package;
 struct Ast;
 struct Scope;
 
@@ -34,7 +32,6 @@ enum class ValueStoreType {
 struct SymbolInfo {
     GlobalStringIndex name;
     SymbolState state;
-    PackageRef package;
     AstFile *file;
     Ast *ast;
 
@@ -67,9 +64,9 @@ public:
 };
 
 SymbolInfo make_symbol(
-    GlobalStringIndex name, Value value, PackageRef package, AstFile *file, Ast *ast
+    GlobalStringIndex name, Value value, AstFile *file, Ast *ast
 );
-SymbolInfo make_symbol(GlobalStringIndex name, PackageRef package, AstFile *file, Ast *ast);
+SymbolInfo make_symbol(GlobalStringIndex name, AstFile *file, Ast *ast);
 
 struct SymbolTable {
     xpHashMap<GlobalStringIndex, SymbolInfo> symbols;

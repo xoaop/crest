@@ -23,7 +23,7 @@ enum class LinkOutputKind {
 
 // 一次链接请求：把一组 .o 链成可执行文件 / 共享库，或归档成静态库
 struct LinkRequest {
-    Array<xpString> obj_paths; // gen_ir_all_packages 产出的 .o 路径
+    Array<xpString> obj_paths; // gen_ir 产出的 .o 路径
     std::string output_binary_path;
     LinkOutputKind kind = LinkOutputKind::Executable;
     std::string import_lib_path; // Windows 共享库的导入库；空串表示不生成
