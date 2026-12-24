@@ -2,6 +2,8 @@
 #include "cir_builder.hpp"
 #include "type.hpp"
 
+#include "context.hpp"
+
 #include "print.hpp"
 
 struct Ast;
@@ -14,6 +16,10 @@ SymbolInfo& Scope::operator[](GlobalStringIndex name) {
 
 ScopeIterator Scope::begin() const {
     return ScopeIterator{symbols.symbols.begin()};
+}
+
+ScopeIterator::ScopeEntry ScopeIterator::operator*() const {
+    return ScopeEntry{outer->key, *outer->value};
 }
 
 ScopeIterator Scope::end() const {
@@ -68,18 +74,26 @@ Scope *get_upper_scope_with_type(Scope *scope, ScopeType type, std::optional<Sco
     return NULL;
 }
 
-void add_symbol_to_scope(Scope *scope, GlobalStringIndex symbol_ident, SymbolInfo info) {
-    add_symbol(&scope->symbols, symbol_ident, info);
+SymbolInfoRef add_symbol_to_scope(Scope *scope, GlobalStringIndex symbol_ident, SymbolInfo info) {
+    info.scope = ScopeRef{(isize)(scope - context()->all_scopes.data)};
+    SymbolInfoRef ref{context()->all_symbols.emplace(info)};
+    add_symbol(&scope->symbols, symbol_ident, ref);
+    return ref;
 }
 
-void add_symbol_to_scope(Scope *scope, SymbolInfo info) {
-    add_symbol(&scope->symbols, info.name, info);
+SymbolInfoRef add_symbol_to_scope(Scope *scope, SymbolInfo info) {
+    GlobalStringIndex name = info.name;
+    return add_symbol_to_scope(scope, name, info);
+}
+
+static SymbolInfo *resolve_symbol_ref(SymbolInfoRef *ref) {
+    return ref != nullptr ? ref->operator->() : nullptr;
 }
 
 SymbolInfo *find_symbol_curr(Scope *scope, GlobalStringIndex symbol_ident) {
     ASSERT(scope != NULL);
 
-    return find_symbol(&scope->symbols, symbol_ident);
+    return resolve_symbol_ref(find_symbol(&scope->symbols, symbol_ident));
 }
 
 SymbolInfo *find_symbol_until(
@@ -121,14 +135,14 @@ SymbolInfoRef find_symbol_ref_until(
     ScopeRef curr = scope;
     while (curr != ScopeRef::INVALID_REF) {
         Scope& s = *curr;
-        SymbolInfo *info = find_symbol(&s.symbols, symbol_ident);
+        SymbolInfoRef *info = find_symbol(&s.symbols, symbol_ident);
         if (info != nullptr) {
-            return SymbolInfoRef{.scope = curr, .name = symbol_ident};
+            return *info;
         }
         for (auto&& injected : s.kid_scopes) {
             info = find_symbol(&(*injected).symbols, symbol_ident);
             if (info != nullptr) {
-                return SymbolInfoRef{.scope = injected, .name = symbol_ident};
+                return *info;
             }
         }
         if (s.scope_type == top_scope_type) {
@@ -145,9 +159,9 @@ SymbolInfoRef find_symbol_ref_until_global(ScopeRef scope, GlobalStringIndex sym
 
 SymbolInfoRef find_symbol_ref_curr(ScopeRef scope, GlobalStringIndex symbol_ident) {
     Scope& s = *scope;
-    SymbolInfo *info = find_symbol(&s.symbols, symbol_ident);
+    SymbolInfoRef *info = find_symbol(&s.symbols, symbol_ident);
     if (info != nullptr) {
-        return SymbolInfoRef{.scope = scope, .name = symbol_ident};
+        return *info;
     }
     return SymbolInfoRef::INVALID_REF;
 }

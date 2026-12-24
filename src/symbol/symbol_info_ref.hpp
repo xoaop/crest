@@ -3,30 +3,26 @@
 #include <functional>
 
 #include "xoaop.h"
-#include "scope_ref.hpp"
-#include "symbol.hpp"
+#include "slot_map.hpp"
+
+struct SymbolInfo;
 
 struct SymbolInfoRef {
     static const SymbolInfoRef INVALID_REF;
 
-    ScopeRef scope = ScopeRef::INVALID_REF;
-    GlobalStringIndex name;
+    SlotIndex slot = SlotIndex{};
 
     SymbolInfo *operator->() const;
-    SymbolInfo& operator*() const {
-        return *operator->();
-    }
+    SymbolInfo& operator*() const;
 
     bool operator==(const SymbolInfoRef& other) const {
-        return scope == other.scope && name == other.name;
+        return slot == other.slot;
     }
 };
 
 template <> struct std::hash<SymbolInfoRef> {
-    size_t operator()(const SymbolInfoRef& r) const {
-        u64 h = xp_hash_combine_u64(0, (u64)(usize)r.scope.index);
-        h = xp_hash_combine_u64(h, (u64)r.name);
-        return h;
+    usize operator()(const SymbolInfoRef& r) const {
+        return std::hash<SlotIndex>{}(r.slot);
     }
 };
 

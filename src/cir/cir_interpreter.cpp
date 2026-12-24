@@ -479,8 +479,8 @@ void Interpreter::capture_lcir_function(CIRInstResultRef fk) {
             // 文件作用域（#under_is_file_scope）下的 extern_C 定义包外不可见，
             // 符号按内部链接发，两个包各写一个同名函数不会在链接期冲突。
             const bool is_internal = fdecl.is_extern_c && has_symbol
-                                     && fdecl.symbol.scope != ScopeRef::INVALID_REF
-                                     && fdecl.symbol.scope->scope_type == ScopeType::File;
+                                     && fdecl.symbol->scope != ScopeRef::INVALID_REF
+                                     && fdecl.symbol->scope->scope_type == ScopeType::File;
 
             // 纯声明（extern_C/builtin 无体、跨包引用）不生成代码；
             // 带体就是定义，extern_C 的定义同样要发出去给 C 链接。

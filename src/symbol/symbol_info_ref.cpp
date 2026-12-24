@@ -1,11 +1,12 @@
 #include "symbol_info_ref.hpp"
 
-#include "scope.hpp"
+#include "context.hpp"
 
 SymbolInfo *SymbolInfoRef::operator->() const {
-    ASSERT(scope != ScopeRef::INVALID_REF);
+    ASSERT(slot.is_valid());
+    return &context()->all_symbols[slot];
+}
 
-    SymbolInfo *info = find_symbol(&scope->symbols, name);
-    ASSERT(info != nullptr);
-    return info;
+SymbolInfo& SymbolInfoRef::operator*() const {
+    return *operator->();
 }

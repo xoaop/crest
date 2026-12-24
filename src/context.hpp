@@ -56,6 +56,9 @@ struct Context {
 
     Array<Scope> all_scopes;
 
+    // 所有声明的 SymbolInfo，身份独立于 scope 绑定
+    SlotMap<SymbolInfo> all_symbols;
+
     SlotMap<CIRPackage> all_cir_packages;
     CIRPackageRef cir_package = CIRPackageRef::INVALID_REF;
     lcir::Module lcir_module;

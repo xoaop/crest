@@ -371,6 +371,7 @@ int main(int argc_raw, char **argv_raw) {
     defer(free_type_table(context()));
 
     context()->all_cir_packages = SlotMap<CIRPackage>::init(permanent_allocator());
+    context()->all_symbols = SlotMap<SymbolInfo>::init(permanent_allocator());
 
     context()->all_scopes = make_array<Scope>(permanent_allocator());
     context()->static_values = ValueArray::init(permanent_allocator());

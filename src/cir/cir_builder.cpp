@@ -158,7 +158,7 @@ CIRInstructionRef CIRBuilder::build_inst_for_const_decl(Ast *const_decl_ast) {
     defer(CIRBuildContext::free(ctx));
 
     ctx.pkg = get_cir_package();
-    ctx.scope = const_decl_ast->ast_symbol.scope;
+    ctx.scope = const_decl_ast->ast_symbol->scope;
     ctx.block_stack.push_back(ctx.pkg->top_blk);
 
     auto inst = build_inst_for_const_decl(ctx, const_decl_ast);
@@ -524,8 +524,7 @@ static CIRInstructionRef alloc_internal_var(
 
     // 符号必须挂在 VariableDecl AST 上：解释器靠 ast->type 判断是否可寻址
     SymbolInfo symbol = make_symbol(name, nullptr, decl);
-    add_symbol_to_scope(&*ctx.scope, name, symbol);
-    decl->ast_symbol = SymbolInfoRef{.scope = ctx.scope, .name = name};
+    decl->ast_symbol = add_symbol_to_scope(&*ctx.scope, name, symbol);
 
     return CIRBuilder::build_inst_for_var_decl(ctx, decl);
 }
@@ -830,7 +829,7 @@ CIRInstructionRef CIRBuilder::build_inst_for_global_var_decl(Ast *var_decl_ast) 
     defer(CIRBuildContext::free(ctx));
 
     ctx.pkg = get_cir_package();
-    ctx.scope = var_decl_ast->ast_symbol.scope;
+    ctx.scope = var_decl_ast->ast_symbol->scope;
     ctx.block_stack.push_back(ctx.pkg->top_blk);
 
     auto inst = build_inst_for_global_var_decl(ctx, var_decl_ast);
@@ -1853,7 +1852,7 @@ CIRInstructionRef CIRBuilder::build_inst_for_expr(
             // 命名取分析期绑好的 ast_symbol（const 直接值或 if 臂）；匿名则无名
             SymbolInfoRef func_sym = expr->ast_symbol;
 
-            if (func_sym.scope != ScopeRef::INVALID_REF) {
+            if (func_sym != SymbolInfoRef::INVALID_REF) {
                 result = build_func_decl(ctx, expr, func_sym);
             } else {
                 result = build_func_decl(ctx, expr, std::nullopt);

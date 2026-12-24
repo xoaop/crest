@@ -641,7 +641,7 @@ template <> struct CIRFormat<SymbolInfoRef> {
             return "-";
         }
 
-        return CIRFormat<xpString>::as_string(get_global_string(v.name));
+        return CIRFormat<xpString>::as_string(get_global_string(v->name));
     }
 };
 
