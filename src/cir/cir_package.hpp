@@ -17,8 +17,6 @@
 #include "cir_result_instance.hpp"
 #include "cir_result_context.hpp"
 
-struct Package;
-
 struct CIRBlock {
     StableOrderedArray<CIRInstruction> insts;
     CIRBlockRef self = -1;     // 本块号（create_block 填）
@@ -62,12 +60,9 @@ struct CIRBlock {
 
 struct CIRPackage {
     CIRPackageRef self_ref; // 自身句柄
-    PackageRef package_ref; // 本包在 context()->all_packages 中的编号
 
     CIRBlockRef top_blk;
     Array<CIRBlock> blocks;
-
-    ScopeRef package_scope; // 包级 scope（顶层驱动的初始 scope）
 
     Array<GlobalStringIndex> string_literals;
 

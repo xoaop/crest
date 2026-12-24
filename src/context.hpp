@@ -4,7 +4,6 @@
 #include <string>
 #include <vector>
 
-#include "package.hpp"
 #include "error_msg.hpp"
 #include "target.hpp"
 #include "link.hpp"
@@ -26,6 +25,7 @@
 #include "lcir.hpp"
 
 struct ThreadPool;
+struct AstFile;
 
 struct Context {
     std::filesystem::path compiler_path;
@@ -44,21 +44,21 @@ struct Context {
 
     xpString main_src_dir_path;
 
-    // Package搜索路径 — 按优先级排列
-    Array<xpString> package_search_paths;
+    // 全局公共声明空间
+    ScopeRef global_scope;
 
-    PackageRef global_blank_package = PackageRef::INVALID_REF;
+    // 本次编译纳入的所有源文件
+    Array<AstFile *> ast_files;
 
     ErrorReporter reporter;
-
-    Array<Package> all_packages;
 
     isize total_source_lines = 0;
 
     Array<Scope> all_scopes;
 
     SlotMap<CIRPackage> all_cir_packages;
-    xpHashMap<PackageRef, lcir::Module> lcir_modules;
+    CIRPackageRef cir_package = CIRPackageRef::INVALID_REF;
+    lcir::Module lcir_module;
 
     // 编译期产出的 Value 槽（字面量字节、变量槽）：permanent，不回收
     ValueArray static_values;
@@ -70,9 +70,7 @@ struct Context {
     ThreadPool *thread_pool;
 };
 
-CIRPackageRef get_cir_package(PackageRef pkg);
-
-PackageRef add_package(Context *ctx, Package pkg);
+CIRPackageRef get_cir_package();
 
 const CIRInstruction& inst(CIRInstructionRef ref);
 

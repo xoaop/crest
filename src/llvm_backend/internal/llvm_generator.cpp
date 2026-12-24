@@ -9,11 +9,10 @@
 //
 // Init
 //
-void LLVMGenerator::init(PackageRef pkg_ref, xpAllocator allocator) {
-    Package *pkg = &*pkg_ref;
+void LLVMGenerator::init(xpAllocator allocator) {
     // 全局会话（ctx/target_machine/target_data）由 init_llvm() 创建一次，这里只建逐单元部分
     unit.module =
-        LLVMModuleCreateWithNameInContext(get_global_string(pkg->path), g_llvm_session.ctx);
+        LLVMModuleCreateWithNameInContext("crest", g_llvm_session.ctx);
     unit.builder = LLVMCreateBuilderInContext(g_llvm_session.ctx);
 
     // 模块级 triple / data layout
@@ -25,7 +24,6 @@ void LLVMGenerator::init(PackageRef pkg_ref, xpAllocator allocator) {
     LLVMSetDataLayout(unit.module, mod_datalayout);
     LLVMDisposeMessage(mod_datalayout);
 
-    this->pkg = pkg_ref;
     this->curr_func_state = {nullptr, nullptr};
     syms = IRSymbolTable{.local_vals = xp_hash_map_make<SymbolInfoRef, LLVMValueRef>(allocator)};
     inst_llvm_vals = xp_hash_map_make<CIRInstResultRef, LLVMValueRef>(allocator);

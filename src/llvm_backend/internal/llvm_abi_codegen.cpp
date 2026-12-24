@@ -317,17 +317,15 @@ LLVMValueRef LLVMGenerator::gen_ir_call_result_by_abi(
     return call_result;
 }
 
-// ── 跨包 extern_C 符号一致性 ────────────────────────────────────────────
+// ── extern_C 符号一致性 ────────────────────────────────────────────────
 //
-// extern_C 用裸符号名，跨包同名就是同一个 C 符号。Crest 一次编译所有包，
-// 所以在生成 IR 前统一检查：同名最多一个定义，ABI 签名必须兼容。
-// 比的是 make_c_abi_plan 的结果而不是类型身份——C 的兼容性看布局，
-// 两个包各自声明、布局相同的 struct 本来就是合法的。
+// extern_C 用裸符号名，同名就是同一个 C 符号。生成 IR 前统一检查：
+// 同名最多一个定义，ABI 签名必须兼容。
+// 比的是 make_c_abi_plan 的结果而不是类型身份——C 的兼容性看布局。
 
 struct ExternCSymbol {
-    TypeRef type; // 只存类型：需要时重算 plan，避免持有跨包 arena 里的数组
+    TypeRef type; // 只存类型：需要时重算 plan
     bool is_definition;
-    PackageRef owner;
 };
 
 // LLVM 类型在 context 内唯一化，fn_type 指针相等即返回类型、参数类型与变参性都相同。
@@ -364,7 +362,6 @@ static bool same_abi_signature(const ABIFunctionPlan& a, const ABIFunctionPlan& 
 // 一个 extern_C 声明/定义与同名记录比对；定义比声明更有代表性，后来的定义成为基准。
 static void check_one_extern_c_symbol(
     xpHashMap<xpString, ExternCSymbol>& seen,
-    const PackageRef pkg,
     CIRInstResultRef fk,
     const lcir::FunctionDecl& fd,
     ABIKind abi
@@ -384,7 +381,7 @@ static void check_one_extern_c_symbol(
 
     ExternCSymbol *prev = xp_hash_map_get(seen, fd.raw_name);
     if (prev == nullptr) {
-        xp_hash_map_insert(&seen, fd.raw_name, ExternCSymbol{sig, is_definition, pkg});
+        xp_hash_map_insert(&seen, fd.raw_name, ExternCSymbol{sig, is_definition});
         return;
     }
 
@@ -399,33 +396,22 @@ static void check_one_extern_c_symbol(
     } else if (prev->is_definition && is_definition) {
         context()->reporter.report_error(
             inst.src_loc,
-            "extern \"C\" 符号 '{}' 重复定义（另一处在包 '{}'）",
-            fd.raw_name,
-            get_global_string(prev->owner->path)
+            "extern \"C\" 符号 '{}' 重复定义",
+            fd.raw_name
         );
     }
 
     if (is_definition) {
         prev->is_definition = true;
-        prev->owner = pkg;
     }
 }
 
-void check_extern_c_symbols(const xpHashMap<PackageRef, lcir::Module>& modules) {
+void check_extern_c_symbols(const lcir::Module& module) {
     const ABIKind abi = current_abi(context()->target.os);
     xpHashMap<xpString, ExternCSymbol> seen =
         xp_hash_map_make<xpString, ExternCSymbol>(permanent_allocator());
 
-    for (const auto& mod_entry : modules) {
-        const PackageRef pkg = mod_entry.key;
-
-        for (const auto& fn_entry : mod_entry.value.functions) {
-            // 调用方侧为跨包引用补的声明：fk 属于被调包，签名必然与 owner 一致
-            if (fn_entry.key.inst_ref.pkg->package_ref != pkg) {
-                continue;
-            }
-
-            check_one_extern_c_symbol(seen, pkg, fn_entry.key, fn_entry.value, abi);
-        }
+    for (const auto& fn_entry : module.functions) {
+        check_one_extern_c_symbol(seen, fn_entry.key, fn_entry.value, abi);
     }
 }

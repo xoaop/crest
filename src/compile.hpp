@@ -2,8 +2,5 @@
 
 #include "analyser.hpp"
 
-// cycle_err：命中 import 循环依赖时写入报错消息并返回 none
-xpOption<PackageRef> compile_package_from_path(xpString path, xpString *cycle_err = nullptr);
-xpOption<PackageRef> compile_package_from_import(
-    xpString import_path, xpString *cycle_err = nullptr
-);
+// 将 builtin 源文件与主源文件纳入同一个全局编译单元，完成解析/分析/CIR/编译期求值
+bool compile_program(const char *main_path);

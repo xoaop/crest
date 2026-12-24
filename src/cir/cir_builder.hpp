@@ -15,7 +15,6 @@
 #include "stable_ordered_array.hpp"
 
 #include "cir_package.hpp"
-#include "package.hpp"
 
 struct CIRBuilder;
 
@@ -26,7 +25,6 @@ struct CIRBuildContext {
     xpAllocator allocator;
 
     CIRPackageRef pkg;
-    PackageRef pkg_ref;
     CIRFunctionDeclInfo *func;
     CIRInstructionRef func_body_block; // 函数体 Block 指令，return 就是 break 到此 block
     ScopeRef scope;
@@ -51,8 +49,8 @@ struct ScopeGuard {
 
 struct CIRBuilder {
     static CIRInstructionRef build_inst_for_const_decl(CIRBuildContext& ctx, Ast *const_decl_ast);
-    static CIRInstructionRef build_inst_for_const_decl(PackageRef pkg_ref, Ast *const_decl_ast);
-    static CIRInstructionRef build_inst_for_global_var_decl(PackageRef pkg_ref, Ast *var_decl_ast);
+    static CIRInstructionRef build_inst_for_const_decl(Ast *const_decl_ast);
+    static CIRInstructionRef build_inst_for_global_var_decl(Ast *var_decl_ast);
     static CIRInstructionRef build_func_decl(
         CIRBuildContext& ctx, Ast *fd, std::optional<SymbolInfoRef> func_sym
     );
@@ -128,7 +126,7 @@ struct CIRBuilder {
     static bool enter_scope(CIRBuildContext& ctx, Ast *ast);
     static void exit_scope(CIRBuildContext& ctx);
 
-    static void build_cir_package(PackageRef pkg);
+    static void build_cir_program();
     static void build_top_stmt(CIRBuildContext& ctx, Ast *ast);
 
 private:

@@ -60,8 +60,6 @@ bool Value::equal(const Value& other) const {
                 other.is_unresolved_func_val() ? other.unresolved_func_val() : other.func_val();
             return self_func.func_key == other_func.func_key;
         }
-        case ActualValueType::Package:
-            return package_val() == other.package_val();
         case ActualValueType::Struct: {
             const auto self_fields = struct_fields_val();
             const auto other_fields = other.struct_fields_val();
@@ -247,15 +245,6 @@ TypeRef Value::type_val() const {
     return type_value;
 }
 
-void Value::package_val(PackageRef pkg) {
-    actual_value_type = ActualValueType::Package;
-    package_value = pkg;
-}
-PackageRef Value::package_val() const {
-    ASSERT(actual_value_type == ActualValueType::Package);
-    return package_value;
-}
-
 Value clone_value(const Value& v, xpAllocator allocator) {
     Value copy = make_value(v.type);
     copy.is_null = v.is_null;
@@ -275,9 +264,6 @@ Value clone_value(const Value& v, xpAllocator allocator) {
             break;
         case ActualValueType::Type:
             copy.type_val(v.type_val());
-            break;
-        case ActualValueType::Package:
-            copy.package_val(v.package_val());
             break;
         case ActualValueType::Function: {
             copy.actual_value_type = ActualValueType::Function;
@@ -334,7 +320,7 @@ Value Value::zero(TypeRef type, xpAllocator allocator) {
         }
         v.array_element_values(elems);
     }
-    // 其余类型（void/type/function/package）没有数据载荷，留 Nothing
+    // 其余类型（void/type/function）没有数据载荷，留 Nothing
 
     return v;
 }

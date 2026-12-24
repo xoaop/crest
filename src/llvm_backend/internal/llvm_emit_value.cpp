@@ -330,7 +330,7 @@ LLVMValueRef LLVMGenerator::get_llvm_val_of_inst(CIRInstructionRef ref) {
     DEBUG_TRACE(
         "get_llvm_val_of_inst ENTER: ref={} pkg={} call_inst={} gen_ref={}",
         ref,
-        (void *)&*get_cir_package(pkg),
+        (void *)&*get_cir_package(),
         curr_func_state.ctx.call_instance().index,
         debug_curr_gen_ref
     );
@@ -383,7 +383,7 @@ void LLVMGenerator::save_llvm_val_of_inst(CIRInstructionRef ref, LLVMValueRef ll
     DEBUG_TRACE(
         "save_llvm_val_of_inst: ref={} pkg={} call_inst={}",
         ref,
-        (void *)&*get_cir_package(pkg),
+        (void *)&*get_cir_package(),
         curr_func_state.ctx.call_instance().index
     );
     xp_hash_map_insert(&inst_llvm_vals, key, llvm_val);

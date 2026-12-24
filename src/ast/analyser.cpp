@@ -18,13 +18,13 @@
 #include "error_msg.hpp"
 
 #include "print.hpp"
+#include <cstring>
 
 #include "path.hpp"
 #include "value_ops.hpp"
 #include "cir_interpreter.hpp"
 
 struct Analyser {
-    PackageRef pkg;
     ScopeRef current_scope;
     AstFile *curr_ast_file;
     bool under_file_scope = false;
@@ -32,16 +32,23 @@ struct Analyser {
     isize defer_loop_depth = 0; // defer 内已进入的循环层数（循环里的 break/continue 合法）
 };
 
-Analyser make_analyser(AstFile *curr_ast_file, PackageRef pkg) {
+Analyser make_analyser(AstFile *curr_ast_file) {
     Analyser analyser = {};
-    analyser.pkg = pkg;
     analyser.current_scope = curr_ast_file->file_scope;
     analyser.curr_ast_file = curr_ast_file;
 
     return analyser;
 }
 
-void collect_top_level_symbols_in_file(AstFile *ast_file, PackageRef curr_pkg);
+static bool is_builtin_source_file(AstFile *file) {
+    if (file == nullptr) {
+        return false;
+    }
+    const char *path = (const char *)get_global_string(file->source_code.file_path);
+    return path != nullptr && std::strstr(path, "std/builtin/") != nullptr;
+}
+
+void collect_top_level_symbols_in_file(AstFile *ast_file);
 void collect_const_decl_symbol(Ast *const_decl_ast, Analyser analyser, bool under_file_scope);
 void collect_var_decl_symbol(Ast *var_decl_ast, Analyser analyser, bool under_file_scope);
 static bool shadow_blocked(ScopeRef target_scope, Ast *decl_ast, GlobalStringIndex name);
@@ -49,18 +56,15 @@ static bool shadow_blocked(ScopeRef target_scope, Ast *decl_ast, GlobalStringInd
 //
 // Symbol Collect
 //
-void collect_top_level_symbols_in_package(PackageRef pkg) {
-    Package *p = &*pkg;
-
-    for (auto&& it : p->ast_files) {
-        AstFile *ast_file = &it;
-        collect_top_level_symbols_in_file(ast_file, pkg);
+void collect_top_level_symbols_in_program() {
+    for (AstFile *ast_file : context()->ast_files) {
+        collect_top_level_symbols_in_file(ast_file);
     }
 }
 
-void collect_top_level_symbols_in_file(AstFile *ast_file, PackageRef curr_pkg) {
+void collect_top_level_symbols_in_file(AstFile *ast_file) {
     ast_file->file_scope = alloc_scope(
-        &context()->all_scopes, curr_pkg->package_scope, ScopeType::File, permanent_allocator()
+        &context()->all_scopes, context()->global_scope, ScopeType::File, permanent_allocator()
     );
 
     bool under_file_scope = false;
@@ -81,15 +85,11 @@ void collect_top_level_symbols_in_file(AstFile *ast_file, PackageRef curr_pkg) {
 
         switch (top_level->type) {
             case AstType_ConstDecl: {
-                collect_const_decl_symbol(
-                    top_level, make_analyser(ast_file, curr_pkg), under_file_scope
-                );
+                collect_const_decl_symbol(top_level, make_analyser(ast_file), under_file_scope);
             } break;
 
             case AstType_VariableDecl: {
-                collect_var_decl_symbol(
-                    top_level, make_analyser(ast_file, curr_pkg), under_file_scope
-                );
+                collect_var_decl_symbol(top_level, make_analyser(ast_file), under_file_scope);
             } break;
 
             default:
@@ -98,55 +98,25 @@ void collect_top_level_symbols_in_file(AstFile *ast_file, PackageRef curr_pkg) {
     }
 }
 
-static void inject_import_symbols(Ast *import_ast, Analyser analyser) {
-    CIRBuildContext ctx = CIRBuildContext::init(analyser.pkg->stage_allocator);
-    defer(CIRBuildContext::free(ctx));
-
-    ctx.pkg_ref = analyser.pkg;
-    ctx.pkg = get_cir_package(analyser.pkg);
-    ctx.scope = analyser.current_scope;
-
-    CIRBlockRef blk = CIRBuilder::build_block_inst_for_expr(ctx, import_ast, true, true);
-
-    Interpreter interp(ctx.allocator, analyser.pkg, EvalInstance::make(ctx.pkg, 0, ctx.allocator));
-    CIRInstructionRef blk_ref(blk, ctx.pkg);
-    interp.analyze_block(blk);
-
-    if (!interp.result_context().has_result_val(blk_ref)) {
-        return;
-    }
-    Value pkg_val = interp.result_context().result_value_opt(blk_ref).value();
-    if (!is_package_type(pkg_val.type)) {
-        return;
-    }
-
-    PackageRef target_pkg = pkg_val.package_val();
-    ScopeRef target_scope = target_pkg->package_scope;
-    analyser.current_scope->kid_scopes.push_back(target_scope);
-}
-
 void collect_const_decl_symbol(Ast *const_decl_ast, Analyser analyser, bool under_file_scope) {
     ASSERT(const_decl_ast->type == AstType_ConstDecl);
 
     Ast *value_ast = const_decl_ast->ConstDecl.value_ast;
 
-    if (value_ast != nullptr && value_ast->type == AstType_Import
-        && const_decl_ast->ConstDecl.name == GLOBAL_STRING_NONE) {
-        inject_import_symbols(value_ast, analyser);
+    if (value_ast != nullptr && value_ast->type == AstType_Import) {
+        context()->reporter.report_error(
+            value_ast->src_loc, "import 已移除；当前为单文件编译模式"
+        );
         return;
     }
 
-    // #builtin 无值；import 和 #under_is_file_scope 之下的声明落文件作用域，其余（含
-    // builtin）落包作用域
-    bool is_import = (value_ast != nullptr && value_ast->type == AstType_Import);
-    bool to_file_scope = is_import || under_file_scope;
+    // #builtin 无值；#under_is_file_scope 之下的声明落文件作用域，其余落全局公共空间
+    const bool to_file_scope = under_file_scope;
 
     SymbolInfoRef info =
         to_file_scope
             ? find_symbol_ref_curr(analyser.current_scope, const_decl_ast->ConstDecl.name)
-            : find_symbol_ref_until(
-                  ScopeType::Package, analyser.current_scope, const_decl_ast->ConstDecl.name
-              );
+            : find_symbol_ref_until_global(analyser.current_scope, const_decl_ast->ConstDecl.name);
 
     if (info != SymbolInfoRef::INVALID_REF) {
         context()->reporter.report_error(
@@ -157,15 +127,14 @@ void collect_const_decl_symbol(Ast *const_decl_ast, Analyser analyser, bool unde
         return;
     }
 
-    const auto target_scope = to_file_scope ? analyser.current_scope : analyser.pkg->package_scope;
+    const auto target_scope = to_file_scope ? analyser.current_scope : context()->global_scope;
 
     if (shadow_blocked(target_scope, const_decl_ast, const_decl_ast->ConstDecl.name)) {
         return;
     }
 
-    auto new_symbol = make_symbol(
-        const_decl_ast->ConstDecl.name, analyser.pkg, analyser.curr_ast_file, const_decl_ast
-    );
+    auto new_symbol =
+        make_symbol(const_decl_ast->ConstDecl.name, analyser.curr_ast_file, const_decl_ast);
     new_symbol.no_shadow = const_decl_ast->ConstDecl.is_builtin;
 
     add_symbol_to_scope(&*target_scope, const_decl_ast->ConstDecl.name, new_symbol);
@@ -201,7 +170,7 @@ void collect_var_decl_symbol(Ast *var_decl_ast, Analyser analyser, bool under_fi
             return;
         }
 
-        auto new_symbol = make_symbol(name, analyser.pkg, analyser.curr_ast_file, var_decl_ast);
+        auto new_symbol = make_symbol(name, analyser.curr_ast_file, var_decl_ast);
         add_symbol_to_scope(&*analyser.current_scope, name, new_symbol);
 
         // TODO: 事实上没用, 因为多变量, 这是兼容
@@ -229,7 +198,7 @@ static bool shadow_blocked(ScopeRef target_scope, Ast *decl_ast, GlobalStringInd
 //
 
 void resolve_ast_file(AstFile *ast_file, Analyser analyser);
-void resolve_top_level_comptime_if(PackageRef pkg);
+void resolve_top_level_comptime_if();
 void resolve_top_stmt(Ast *ast, Analyser analyser);
 void resolve_fn_param_list(Array<Ast *>, Analyser);
 void resolve_function_decl(Ast *ast, Analyser analyser);
@@ -265,8 +234,6 @@ CoroutineTask<void> resolve_comptime_if(
 
 // 注册基础类型符号
 void init_global_symbols() {
-    PackageRef blank_pkg{context()->global_blank_package.index};
-
     // basic types
     {
         auto insert_basic_type = [&](TypeKind kind) {
@@ -274,8 +241,8 @@ void init_global_symbols() {
             type_val.type_val(easy_type(kind));
 
             SymbolInfo symbol_info =
-                make_symbol(get_type_kind_str(kind), type_val, blank_pkg, nullptr, nullptr);
-            add_symbol_to_scope(&*blank_pkg->package_scope, symbol_info);
+                make_symbol(get_type_kind_str(kind), type_val, nullptr, nullptr);
+            add_symbol_to_scope(&*context()->global_scope, symbol_info);
         };
 
         insert_basic_type(Type_void);
@@ -301,41 +268,41 @@ void init_global_symbols() {
         type_type_value.type_val(type_type_ref);
 
         SymbolInfo type_symbol =
-            make_symbol(type_string, type_type_value, blank_pkg, nullptr, nullptr);
-        add_symbol_to_scope(&*blank_pkg->package_scope, type_string, type_symbol);
+            make_symbol(type_string, type_type_value, nullptr, nullptr);
+        add_symbol_to_scope(&*context()->global_scope, type_string, type_symbol);
     }
 }
 
-void resolve_ast_package(PackageRef pkg) {
-    Package *p = &*pkg;
+void resolve_ast_file(AstFile *ast_file, Analyser analyser) {
+    analyser.curr_ast_file = ast_file;
 
-    for (AstFile& ast_file : p->ast_files) {
-        resolve_ast_file(&ast_file, make_analyser(&ast_file, pkg));
+    for (auto&& it : ast_file->top_levels) {
+        Ast *top_level = it;
+
+        if (top_level->type == AstType_UnderIsFileScope) {
+            analyser.under_file_scope = true;
+            continue;
+        } else if (top_level->type == AstType_ComptimeIf) {
+            continue;
+        }
+
+        resolve_top_stmt(top_level, analyser);
     }
 }
 
-void resolve_package(PackageRef pkg) {
-    Package *p = &*pkg;
-
-    // 包 scope 创建属于 resolve 阶段：根包＝Global 根（并注册基础类型符号，须在 collect/resolve
-    // 前）； 其余包＝挂到根下的 Package scope
-    if (pkg == context()->global_blank_package) {
-        p->package_scope = alloc_scope(
+void resolve_program() {
+    if (context()->global_scope == ScopeRef::INVALID_REF) {
+        context()->global_scope = alloc_scope(
             &context()->all_scopes, ScopeRef::INVALID_REF, ScopeType::Global, permanent_allocator()
         );
         init_global_symbols();
-    } else {
-        p->package_scope = alloc_scope(
-            &context()->all_scopes,
-            context()->global_blank_package->package_scope,
-            ScopeType::Package,
-            permanent_allocator()
-        );
     }
 
-    collect_top_level_symbols_in_package(pkg);
-    resolve_top_level_comptime_if(pkg);
-    resolve_ast_package(pkg);
+    collect_top_level_symbols_in_program();
+    resolve_top_level_comptime_if();
+    for (AstFile *ast_file : context()->ast_files) {
+        resolve_ast_file(ast_file, make_analyser(ast_file));
+    }
 }
 
 //
@@ -412,17 +379,16 @@ CoroutineTask<void> resolve_comptime_if(
     auto& ci = ast->ComptimeIf;
     resolve_expr(ci.condition, analyser);
 
-    CIRBuildContext ctx = CIRBuildContext::init(analyser.pkg->stage_allocator);
+    CIRBuildContext ctx = CIRBuildContext::init(stage_allocator());
     defer(CIRBuildContext::free(ctx));
 
-    ctx.pkg_ref = analyser.pkg;
-    ctx.pkg = get_cir_package(analyser.pkg);
+    ctx.pkg = get_cir_package();
     ctx.scope = analyser.current_scope;
 
     CIRBlockRef blk = CIRBuilder::build_block_inst_for_expr(ctx, ci.condition, true, true);
 
     // 解释器自己的执行链：分配器不借用 CIRBuildContext（那是建 CIR 用的）
-    Interpreter interp(ctx.allocator, analyser.pkg, EvalInstance::make(ctx.pkg, 0, ctx.allocator));
+    Interpreter interp(ctx.allocator, EvalInstance::make(ctx.pkg, 0, ctx.allocator));
 
     CIRInstructionRef blk_ref(blk, ctx.pkg);
     interp.analyze_block(blk);
@@ -480,18 +446,18 @@ void resolve_comptime_if_bodies(Ast *ast, Analyser analyser) {
     }
 }
 
-void resolve_top_level_comptime_if(PackageRef pkg) {
+void resolve_top_level_comptime_if() {
     auto& manager = context()->coroutine_manager;
     ASSERT(manager.get_queued_task_count() == 0);
 
-    auto tasks = make_array<CoroutineTask<void>>(pkg->stage_allocator);
+    auto tasks = make_array<CoroutineTask<void>>(stage_allocator());
     defer(array_free(&tasks));
     bool report_errors = false;
 
-    for (auto& ast_file : pkg->ast_files) {
-        Analyser analyser = make_analyser(&ast_file, pkg);
+    for (AstFile *ast_file : context()->ast_files) {
+        Analyser analyser = make_analyser(ast_file);
 
-        for (auto *ast : ast_file.top_levels) {
+        for (auto *ast : ast_file->top_levels) {
             if (ast->type == AstType_UnderIsFileScope) {
                 analyser.under_file_scope = true;
                 continue;
@@ -564,10 +530,10 @@ void resolve_top_level_comptime_if(PackageRef pkg) {
         return;
     }
 
-    for (auto& ast_file : pkg->ast_files) {
-        Analyser analyser = make_analyser(&ast_file, pkg);
+    for (AstFile *ast_file : context()->ast_files) {
+        Analyser analyser = make_analyser(ast_file);
 
-        for (auto *ast : ast_file.top_levels) {
+        for (auto *ast : ast_file->top_levels) {
             if (ast->type == AstType_UnderIsFileScope) {
                 analyser.under_file_scope = true;
                 continue;
@@ -578,25 +544,6 @@ void resolve_top_level_comptime_if(PackageRef pkg) {
             }
         }
     }
-}
-
-void resolve_ast_file(AstFile *ast_file, Analyser analyser) {
-    analyser.curr_ast_file = ast_file;
-
-    for (auto&& it : ast_file->top_levels) {
-        Ast *top_level = it;
-
-        if (top_level->type == AstType_UnderIsFileScope) {
-            analyser.under_file_scope = true;
-            continue;
-        } else if (top_level->type == AstType_ComptimeIf) {
-            continue;
-        }
-
-        resolve_top_stmt(top_level, analyser);
-    }
-
-    return;
 }
 
 void resolve_top_level_const_decl(Ast *ast, Analyser analyser) {
@@ -610,16 +557,16 @@ void resolve_top_level_const_decl(Ast *ast, Analyser analyser) {
         return;
     }
 
-    // #builtin：无值标记，仅 builtin 包合法
+    // #builtin：无值标记，仅 builtin 源文件合法
     if (ast->ConstDecl.is_builtin) {
-        if (analyser.pkg != context()->global_blank_package) {
-            context()->reporter.report_error(ast->src_loc, "内建（#builtin）只能在 builtin 包声明");
+        if (!is_builtin_source_file(analyser.curr_ast_file)) {
+            context()->reporter.report_error(ast->src_loc, "内建（#builtin）只能在 builtin 源文件声明");
         }
         return;
     }
 
-    // @NOTE: import 的符号求解已移到 CIR 阶段（ImportPackage 指令），这里只收集符号
     if (ast->ConstDecl.value_ast->type == AstType_Import) {
+        context()->reporter.report_error(ast->ConstDecl.value_ast->src_loc, "import 已移除；当前为单文件编译模式");
         ast->ConstDecl.resolved = true;
         return;
     }
@@ -643,14 +590,14 @@ void resolve_symbol_decl(SymbolInfoRef symbol) {
 
     // 局部声明在 resolve_local_stmt 现场建符号，不走这条路径
     const ScopeType decl_scope_type = symbol.scope->scope_type;
-    if (decl_scope_type != ScopeType::File && decl_scope_type != ScopeType::Package) {
+    if (decl_scope_type != ScopeType::File && decl_scope_type != ScopeType::Global) {
         return;
     }
 
     if (info.ast->type == AstType_ConstDecl) {
-        resolve_top_level_const_decl(info.ast, make_analyser(info.file, info.package));
+        resolve_top_level_const_decl(info.ast, make_analyser(info.file));
     } else if (info.ast->type == AstType_VariableDecl) {
-        resolve_top_level_var_decl(info.ast, make_analyser(info.file, info.package));
+        resolve_top_level_var_decl(info.ast, make_analyser(info.file));
     }
 }
 
@@ -767,7 +714,7 @@ void resolve_const_decl_local(Ast *const_decl_ast, Analyser analyser, TypeRef ta
         }
 
         const auto new_symbol = make_symbol(
-            const_decl_ast->ConstDecl.name, analyser.pkg, analyser.curr_ast_file, const_decl_ast
+            const_decl_ast->ConstDecl.name, analyser.curr_ast_file, const_decl_ast
         );
         add_symbol_to_scope(&*analyser.current_scope, const_decl_ast->ConstDecl.name, new_symbol);
 
@@ -851,7 +798,7 @@ void resolve_struct_decl(Ast *decl, Analyser analyser) {
         resolve_expr(field->StructField.type_ast, struct_analyser);
 
         SymbolInfo field_symbol =
-            make_symbol(field->StructField.name, analyser.pkg, analyser.curr_ast_file, field);
+            make_symbol(field->StructField.name, analyser.curr_ast_file, field);
         add_symbol_to_scope(&*struct_analyser.current_scope, field->StructField.name, field_symbol);
     }
 }
@@ -875,7 +822,7 @@ void resolve_union_decl(Ast *decl, Analyser analyser) {
         resolve_expr(field->StructField.type_ast, union_analyser);
 
         SymbolInfo field_symbol =
-            make_symbol(field->StructField.name, analyser.pkg, analyser.curr_ast_file, field);
+            make_symbol(field->StructField.name, analyser.curr_ast_file, field);
         add_symbol_to_scope(&*union_analyser.current_scope, field->StructField.name, field_symbol);
     }
 }
@@ -906,7 +853,7 @@ void resolve_enum_decl(Ast *decl, Analyser analyser) {
             }
 
             SymbolInfo field_symbol =
-                make_symbol(field_name, analyser.pkg, analyser.curr_ast_file, field);
+                make_symbol(field_name, analyser.curr_ast_file, field);
             add_symbol_to_scope(&*enum_analyser.current_scope, field_name, field_symbol);
         }
     }
@@ -945,7 +892,7 @@ void resolve_fn_param_list(Array<Ast *> params, Analyser analyser) {
         }
 
         const auto param_symbol =
-            make_symbol(param->ParamDecl.name, analyser.pkg, analyser.curr_ast_file, param);
+            make_symbol(param->ParamDecl.name, analyser.curr_ast_file, param);
         add_symbol_to_scope(&*analyser.current_scope, param->ParamDecl.name, param_symbol);
         param->ast_symbol =
             SymbolInfoRef{.scope = analyser.current_scope, .name = param->ParamDecl.name};
@@ -981,7 +928,7 @@ void resolve_fn_param_list(Array<Ast *> params, Analyser analyser) {
                 }
 
                 const auto info =
-                    make_symbol(type_var_name, analyser.pkg, analyser.curr_ast_file, type_ast);
+                    make_symbol(type_var_name, analyser.curr_ast_file, type_ast);
                 add_symbol_to_scope(&*analyser.current_scope, type_var_name, info);
                 type_ast->ast_symbol =
                     SymbolInfoRef{.scope = analyser.current_scope, .name = type_var_name};
@@ -1019,7 +966,7 @@ void resolve_fn_param(Ast *param_ast, Analyser analyser) {
     }
 
     const auto param_symbol =
-        make_symbol(param_ast->ParamDecl.name, analyser.pkg, analyser.curr_ast_file, param_ast);
+        make_symbol(param_ast->ParamDecl.name, analyser.curr_ast_file, param_ast);
     add_symbol_to_scope(&*analyser.current_scope, param_ast->ParamDecl.name, param_symbol);
     param_ast->ast_symbol =
         SymbolInfoRef{.scope = analyser.current_scope, .name = param_ast->ParamDecl.name};
@@ -1214,7 +1161,7 @@ void resolve_var_decl(Ast *var_decl_ast, Analyser analyser) {
             break;
         }
 
-        const auto info = make_symbol(name, analyser.pkg, analyser.curr_ast_file, var_decl_ast);
+        const auto info = make_symbol(name, analyser.curr_ast_file, var_decl_ast);
         add_symbol_to_scope(&*analyser.current_scope, name, info);
 
         // TODO: 事实上没用, 因为多变量, 这是兼容
@@ -1452,41 +1399,8 @@ void resolve_field_access(Ast *field_access_ast, Analyser analyser) {
         return;
     }
 
-    SymbolInfo& parent_symbol_info = *parent_ast->ast_symbol;
-    auto r = parent_symbol_info.result();
-    Value parent_value = r.state == CIRResultState::WholeValue ? r.actual_val() : make_value();
-    TypeRef parent_type = parent_value.type;
-    if (is_package_type(parent_type)) {
-        PackageRef pkg = parent_value.type->package_info;
-
-        Analyser pkg_analyser = analyser;
-        pkg_analyser.current_scope = pkg->package_scope;
-        pkg_analyser.curr_ast_file = parent_symbol_info.file;
-        pkg_analyser.pkg = parent_symbol_info.package;
-
-        SymbolInfo *field_sym = resolve_string_as_ident(field_name, pkg_analyser);
-
-        if (field_sym == NULL) {
-            context()->reporter.report_error(
-                field_access_ast->src_loc,
-                "undefined symbol '{}' in package '{}'",
-                get_global_string(field_name),
-                get_global_string(parent_symbol_info.name)
-            );
-
-            return;
-        }
-
-        field_access_ast->ast_symbol =
-            find_symbol_ref_until_global(pkg_analyser.current_scope, field_name);
-        return;
-    } else {
-        // TODO: 结构体字段访问, 枚举字段访问, 放到type_check阶段检查
-        // 因为目前还没有类型信息, 没法检查
-
-        // 非包字段访问, 目前只有结构体字段访问, 结构体字段访问的合法性在类型检查阶段检查
-        return;
-    }
+    // 非包字段访问目前只有结构体/枚举字段访问，合法性在类型检查/解释器阶段处理
+    return;
 
     UNREACHABLE();
 }

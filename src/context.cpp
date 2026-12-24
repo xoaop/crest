@@ -6,13 +6,9 @@ Context *context() {
     return &global_context;
 }
 
-CIRPackageRef get_cir_package(PackageRef pkg_ref) {
-    Package *pkg = &*pkg_ref;
-
-    if (pkg->cir_package == CIRPackageRef::INVALID_REF) {
+CIRPackageRef get_cir_package() {
+    if (context()->cir_package == CIRPackageRef::INVALID_REF) {
         CIRPackage cir = make_cir_package(permanent_allocator());
-        cir.package_scope = pkg->package_scope;
-        cir.package_ref = pkg_ref;
 
         CIRPackageRef ref{context()->all_cir_packages.insert(cir)};
 
@@ -20,15 +16,10 @@ CIRPackageRef get_cir_package(PackageRef pkg_ref) {
         created.self_ref = ref;
         created.top_blk = created.create_block(true, true, false, false);
 
-        pkg->cir_package = ref;
+        context()->cir_package = ref;
     }
 
-    return pkg->cir_package;
-}
-
-PackageRef add_package(Context *ctx, Package pkg) {
-    ctx->all_packages.push_back(pkg);
-    return PackageRef{ctx->all_packages.count - 1};
+    return context()->cir_package;
 }
 
 const CIRInstruction& inst(CIRInstructionRef ref) {

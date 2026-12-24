@@ -20,7 +20,7 @@
 #include "lcir.hpp"
 #include "llvm-c/Core.h"
 
-xpString LLVMGenerator::gen_ir_package(const lcir::Module& mod, LLVMIRGenerateConfig config) {
+xpString LLVMGenerator::gen_ir_module(const lcir::Module& mod, LLVMIRGenerateConfig config, xpString source_path) {
     // 消费传入的 lcir::Module 工作表（interp 已填）：
     // phase0 顶层变量，phase1 声明所有函数（含 in-pkg 互调的前向声明），phase2 生成体。
 
@@ -71,7 +71,20 @@ xpString LLVMGenerator::gen_ir_package(const lcir::Module& mod, LLVMIRGenerateCo
             fn_type = get_llvm_type_from_type(sig);
         }
 
-        LLVMValueRef f = LLVMAddFunction(unit.module, fd.raw_name, fn_type);
+        // extern_C 用裸符号名：同一 C 符号的声明/定义必须落到同一个 LLVM function，
+        // 否则 LLVMAddFunction 会把后加入的那个自动改名成 name.1。
+        // 文件作用域内部链接的 extern_C 定义是各自独立的符号，不参与按名复用。
+        LLVMValueRef f = nullptr;
+        if (fdecl.is_extern_c
+            && fd.linkage != lcir::FunctionDecl::Linkage::InternalDefinition) {
+            f = LLVMGetNamedFunction(unit.module, fd.raw_name);
+            if (f != nullptr && LLVMGetLinkage(f) == LLVMInternalLinkage) {
+                f = nullptr;
+            }
+        }
+        if (f == nullptr) {
+            f = LLVMAddFunction(unit.module, fd.raw_name, fn_type);
+        }
 
         // 文件作用域下的 extern_C 定义：符号不出包
         if (fd.linkage == lcir::FunctionDecl::Linkage::InternalDefinition) {
@@ -116,7 +129,7 @@ xpString LLVMGenerator::gen_ir_package(const lcir::Module& mod, LLVMIRGenerateCo
 
     // 输出 .ll 文件
     char *error = nullptr;
-    const std::filesystem::path pkg_path(as_u8(get_global_string(pkg->path)));
+    const std::filesystem::path pkg_path(as_u8(source_path));
     std::string file_name = (const char *)pkg_path.generic_u8string().c_str();
     // 单文件包 path 带扩展名(.cst), 输出文件名不带后缀
     if (pkg_path.has_extension()) {
@@ -217,7 +230,7 @@ void LLVMGenerator::gen_func_body_walk(CIRInstResultRef key, LLVMValueRef llvm_f
         c_abi = make_c_abi_plan(sig, current_abi(context()->target.os));
     }
 
-    CIRResultContext func_ctx = CIRResultContext::create(get_cir_package(pkg));
+    CIRResultContext func_ctx = CIRResultContext::create(get_cir_package());
     if (key.result_instance != CIRResultInstanceRef::INVALID_REF) {
         func_ctx.enter_call_instance(key.result_instance);
     }

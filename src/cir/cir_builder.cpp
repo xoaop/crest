@@ -34,7 +34,6 @@ CIRBuildContext CIRBuildContext::init(xpAllocator allocator) {
 
     ctx.func = nullptr;
     ctx.pkg = CIRPackageRef::INVALID_REF;
-    ctx.pkg_ref = PackageRef::INVALID_REF;
     ctx.scope = ScopeRef::INVALID_REF;
     ctx.func_body_block = INVALID_INST;
     ctx.building_return_type_decl = false;
@@ -59,30 +58,27 @@ void CIRBuildContext::free(CIRBuildContext& ctx) {
     xp_hash_map_free(ctx.scope_defered_stmts);
 }
 
-void CIRBuilder::build_cir_package(PackageRef pkg_ref) {
-    Package *pkg = &*pkg_ref;
-
-    CIRBuildContext ctx = CIRBuildContext::init(pkg->stage_allocator);
+void CIRBuilder::build_cir_program() {
+    CIRBuildContext ctx = CIRBuildContext::init(stage_allocator());
     defer(CIRBuildContext::free(ctx));
 
-    ctx.pkg_ref = pkg_ref;
-    ctx.scope = pkg->package_scope;
+    ctx.scope = context()->global_scope;
 
-    const CIRPackageRef cir_pkg = get_cir_package(pkg_ref);
+    const CIRPackageRef cir_pkg = get_cir_package();
     ctx.pkg = cir_pkg;
 
     ctx.block_stack.push_back(cir_pkg->top_blk);
     defer(ctx.block_stack.pop_back());
 
-    for (AstFile& ast_file : pkg->ast_files) {
-        ctx.scope = ast_file.file_scope;
+    for (AstFile *ast_file : context()->ast_files) {
+        ctx.scope = ast_file->file_scope;
 
-        for (Ast *ast : ast_file.top_levels) {
+        for (Ast *ast : ast_file->top_levels) {
             build_top_stmt(ctx, ast);
         }
     }
 
-    ctx.scope = pkg->package_scope;
+    ctx.scope = context()->global_scope;
 }
 
 void CIRBuilder::build_top_stmt(CIRBuildContext& ctx, Ast *ast) {
@@ -157,14 +153,11 @@ CIRInstructionRef CIRBuilder::build_inst_for_const_decl(CIRBuildContext& ctx, As
     return const_decl;
 }
 
-CIRInstructionRef CIRBuilder::build_inst_for_const_decl(PackageRef pkg_ref, Ast *const_decl_ast) {
-    Package *pkg = &*pkg_ref;
-
-    CIRBuildContext ctx = CIRBuildContext::init(pkg->stage_allocator);
+CIRInstructionRef CIRBuilder::build_inst_for_const_decl(Ast *const_decl_ast) {
+    CIRBuildContext ctx = CIRBuildContext::init(stage_allocator());
     defer(CIRBuildContext::free(ctx));
 
-    ctx.pkg_ref = pkg_ref;
-    ctx.pkg = get_cir_package(pkg_ref);
+    ctx.pkg = get_cir_package();
     ctx.scope = const_decl_ast->ast_symbol.scope;
     ctx.block_stack.push_back(ctx.pkg->top_blk);
 
@@ -226,7 +219,7 @@ CIRInstructionRef CIRBuilder::build_func_decl(
                 {
                     .ident = type_str,
                     .symbol = find_symbol_ref_curr(
-                        get_cir_package(context()->global_blank_package)->package_scope,
+                        context()->global_scope,
                         context()->known_global_strings.type
                     ),
                 }
@@ -242,7 +235,7 @@ CIRInstructionRef CIRBuilder::build_func_decl(
     CIRBlockRef param_types_blk = Begin_Block(ctx, true, true);
 
     // 1. 每个参数：类型 block + 分配 slot
-    auto param_decls = make_array<CIRVariableDeclInfo>(ctx.pkg_ref->stage_allocator);
+    auto param_decls = make_array<CIRVariableDeclInfo>(ctx.allocator);
     FOR(fd->FunctionDeclValue.params) {
         Ast *param = it;
         ASSERT(param->type == AstType_ParamDecl);
@@ -530,7 +523,7 @@ static CIRInstructionRef alloc_internal_var(
     decl->VariableDecl.no_zero_init = false;
 
     // 符号必须挂在 VariableDecl AST 上：解释器靠 ast->type 判断是否可寻址
-    SymbolInfo symbol = make_symbol(name, ctx.pkg_ref, nullptr, decl);
+    SymbolInfo symbol = make_symbol(name, nullptr, decl);
     add_symbol_to_scope(&*ctx.scope, name, symbol);
     decl->ast_symbol = SymbolInfoRef{.scope = ctx.scope, .name = name};
 
@@ -832,14 +825,11 @@ CIRInstructionRef CIRBuilder::build_inst_for_var_decl(CIRBuildContext& ctx, Ast 
     return last_vd;
 }
 
-CIRInstructionRef CIRBuilder::build_inst_for_global_var_decl(
-    PackageRef pkg_ref, Ast *var_decl_ast
-) {
-    CIRBuildContext ctx = CIRBuildContext::init(pkg_ref->stage_allocator);
+CIRInstructionRef CIRBuilder::build_inst_for_global_var_decl(Ast *var_decl_ast) {
+    CIRBuildContext ctx = CIRBuildContext::init(stage_allocator());
     defer(CIRBuildContext::free(ctx));
 
-    ctx.pkg_ref = pkg_ref;
-    ctx.pkg = get_cir_package(pkg_ref);
+    ctx.pkg = get_cir_package();
     ctx.scope = var_decl_ast->ast_symbol.scope;
     ctx.block_stack.push_back(ctx.pkg->top_blk);
 
@@ -1223,7 +1213,7 @@ CIRInstructionRef CIRBuilder::build_inst_for_expr(
                         result = build_field_access_by_index(ctx, expr, parent.inst, index_inst);
                     } else {
                         auto hook_args =
-                            make_array<CIRInstructionRef>(ctx.pkg_ref->stage_allocator);
+                            make_array<CIRInstructionRef>(ctx.allocator);
                         for (auto&& it : expr->FunctionCallExpr.args) {
                             hook_args.push_back(build_inst_for_expr(ctx, it));
                         }
@@ -1244,7 +1234,7 @@ CIRInstructionRef CIRBuilder::build_inst_for_expr(
             auto called_thing_inst = build_inst_for_expr(ctx, expr->FunctionCallExpr.func_ident);
 
             Array<CIRInstructionRef> arg_insts =
-                make_array<CIRInstructionRef>(ctx.pkg_ref->stage_allocator);
+                make_array<CIRInstructionRef>(ctx.allocator);
             for (auto&& it : expr->FunctionCallExpr.args) {
                 arg_insts.push_back(build_inst_for_expr(ctx, it));
             }
@@ -1538,7 +1528,7 @@ CIRInstructionRef CIRBuilder::build_inst_for_expr(
                 && expr->StructInitExpr.field_names[0] != GLOBAL_STRING_NONE;
 
             Array<CIRInstructionRef> field_insts =
-                make_array<CIRInstructionRef>(ctx.pkg_ref->stage_allocator);
+                make_array<CIRInstructionRef>(ctx.allocator);
             FOR(expr->StructInitExpr.field_inits) {
                 Ast *field_init = it;
 
@@ -1595,7 +1585,7 @@ CIRInstructionRef CIRBuilder::build_inst_for_expr(
 
         case AstType_ArrayInitExpr: {
             Array<CIRInstructionRef> element_insts =
-                make_array<CIRInstructionRef>(ctx.pkg_ref->stage_allocator);
+                make_array<CIRInstructionRef>(ctx.allocator);
             for (Ast *elem : expr->ArrayInitExpr.elements) {
                 element_insts.push_back(build_inst_for_expr(ctx, elem));
             }
@@ -1650,7 +1640,7 @@ CIRInstructionRef CIRBuilder::build_inst_for_expr(
                 {
                     .ident = context()->known_global_strings.string,
                     .symbol = find_symbol_ref_until_global(
-                        context()->global_blank_package->package_scope,
+                        context()->global_scope,
                         context()->known_global_strings.string
                     ),
                 }
@@ -1716,7 +1706,7 @@ CIRInstructionRef CIRBuilder::build_inst_for_expr(
 
         case AstType_AnonStructType: {
             Array<CIRInstructionRef> field_type_insts =
-                make_array<CIRInstructionRef>(ctx.pkg_ref->stage_allocator);
+                make_array<CIRInstructionRef>(ctx.allocator);
             FOR(expr->AnonStructType.field_types) {
                 field_type_insts.push_back(build_inst_for_expr(ctx, it));
             }
@@ -1760,7 +1750,7 @@ CIRInstructionRef CIRBuilder::build_inst_for_expr(
 
             // 2. 每个字段: 类型 Block + StructField（纯数据，不干活）
             Array<CIRInstructionRef> field_insts =
-                make_array<CIRInstructionRef>(ctx.pkg_ref->stage_allocator);
+                make_array<CIRInstructionRef>(ctx.allocator);
             for (Ast *field : expr->StructDeclValue.fields) {
                 ASSERT(field->type == AstType_StructField);
 
@@ -1901,7 +1891,7 @@ CIRInstructionRef CIRBuilder::build_inst_for_expr(
 
             // 2. 每个字段: 类型 Block + StructField（纯数据，不干活）
             Array<CIRInstructionRef> field_insts =
-                make_array<CIRInstructionRef>(ctx.pkg_ref->stage_allocator);
+                make_array<CIRInstructionRef>(ctx.allocator);
             for (Ast *field : expr->UnionDecl.fields) {
                 ASSERT(field->type == AstType_StructField);
 
@@ -1937,7 +1927,7 @@ CIRInstructionRef CIRBuilder::build_inst_for_expr(
 
         case AstType_FunctionType: {
             Array<CIRInstructionRef> param_type_insts =
-                make_array<CIRInstructionRef>(ctx.pkg_ref->stage_allocator);
+                make_array<CIRInstructionRef>(ctx.allocator);
             for (Ast *param_type : expr->FunctionType.param_types) {
                 param_type_insts.push_back(build_inst_for_expr(ctx, param_type));
             }

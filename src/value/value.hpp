@@ -4,13 +4,11 @@
 #include "common.hpp"
 #include "array.hpp"
 #include "cir_instruction_ref.hpp"
-#include "package_ref.hpp"
 
 struct Value;
 struct Ast;
 struct Type;
 using TypeRef = Type *;
-struct Package;
 struct ValueArray;
 
 // 指向某个容器持有的 Value 槽（ValueArray 或 Array<Value> 的元素），不是随便一个 Value*
@@ -54,7 +52,6 @@ enum class ActualValueType {
     Function,
     Pointer, // comptime 指针：Pointer{Value* slot}，type 字段指向 *T
     Type,    // 类型值：TypeRef 存储在 union 中
-    Package, // 包值：Package* 存储在 union 中
 };
 
 struct FuncValue {
@@ -84,7 +81,6 @@ public:
     void func_val_key(CIRInstResultRef key);
     void pointer_val(Pointer ptr); // comptime 指针
     void type_val(TypeRef type_ref);
-    void package_val(PackageRef pkg);
 
     i128 integer_val() const;
     double float_val() const;
@@ -101,7 +97,6 @@ public:
     ValueRef element_ref(isize index);
     Pointer pointer_val() const; // comptime 指针
     TypeRef type_val() const;
-    PackageRef package_val() const;
     FuncValue func_val() const;
 
     // $T 泛型模板的函数值: payload 是函数, 但 type 未定(签名要等调用点推导出类型变量)。
@@ -127,8 +122,6 @@ private:
         Pointer pointer_value; // comptime 指针
 
         TypeRef type_value; // 类型值
-
-        PackageRef package_value; // 包值（全局包表编号）
     };
 
 public:
@@ -169,9 +162,6 @@ template <> struct std::hash<Value> {
                 const auto fv = v.is_unresolved_func_val() ? v.unresolved_func_val() : v.func_val();
                 h = xp_hash_combine_u64(h, std::hash<CIRInstResultRef>{}(fv.func_key));
             } break;
-            case ActualValueType::Package:
-                h = xp_hash_combine_u64(h, std::hash<PackageRef>{}(v.package_val()));
-                break;
             case ActualValueType::Struct: {
                 const auto fields = v.struct_fields_val();
                 h = xp_hash_combine_u64(h, static_cast<u64>(fields.count));

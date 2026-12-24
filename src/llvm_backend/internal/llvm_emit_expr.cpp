@@ -26,7 +26,7 @@ void LLVMGenerator::gen_ir_binary_expr(CIRInstructionRef inst, LLVMBasicBlockMap
         return;
     }
 
-    auto binary_info = get_cir_package(pkg)->inst(inst).info<CIROperator::Binary>();
+    auto binary_info = get_cir_package()->inst(inst).info<CIROperator::Binary>();
 
     TokenType op = binary_info.op;
     CIRInstructionRef left_inst = binary_info.left_inst;
@@ -265,7 +265,7 @@ void LLVMGenerator::gen_ir_unary(CIRInstructionRef inst, LLVMBasicBlockMapper& b
         return;
     }
 
-    auto unary_info = get_cir_package(pkg)->inst(inst).info<CIROperator::Unary>();
+    auto unary_info = get_cir_package()->inst(inst).info<CIROperator::Unary>();
 
     auto op = unary_info.op;
     LLVMValueRef operand = get_llvm_val_of_inst(unary_info.operand_inst);

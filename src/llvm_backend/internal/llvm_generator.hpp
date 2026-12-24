@@ -20,7 +20,6 @@
 #include "llvm_basic_block_mapper.hpp"
 
 struct SymbolInfo;
-struct Package;
 struct Value;
 struct CIRPackage;
 
@@ -51,7 +50,7 @@ struct LLVMModuleState {
 // LLVM IR 生成器, 保存生成一个Module所需的状态
 // 目前一个Module就代表一个package
 struct LLVMGenerator {
-    void init(PackageRef pkg, xpAllocator allocator);
+    void init(xpAllocator allocator);
     void deinit();
 
     // ── C ABI 降级（实现见 llvm_abi_codegen.cpp）──
@@ -110,7 +109,7 @@ struct LLVMGenerator {
     );
     void gen_ir_binary_expr(CIRInstructionRef inst, LLVMBasicBlockMapper& blk);
     void gen_ir_unary(CIRInstructionRef inst, LLVMBasicBlockMapper& blk);
-    xpString gen_ir_package(const lcir::Module& mod, LLVMIRGenerateConfig config);
+    xpString gen_ir_module(const lcir::Module& mod, LLVMIRGenerateConfig config, xpString source_path);
 
     LLVMValueRef gen_ir_cast(
         LLVMBasicBlockRef bb, TypeRef from_type, TypeRef to_type, LLVMValueRef value
@@ -154,8 +153,6 @@ struct LLVMGenerator {
 
 public:
     LLVMModuleState unit; // 逐单元 LLVM 句柄（module + builder）
-    PackageRef pkg;
-
     IRSymbolTable syms;
     xpHashMap<CIRInstResultRef, LLVMValueRef> inst_llvm_vals;
     xpHashMap<CIRBlockRef, Array<LLVMBasicBlockMapper>> block_to_bbs;
