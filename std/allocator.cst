@@ -4,6 +4,7 @@ C :: import "std/c"
 
 AllocationType :: enum u8 {
     Alloc :: 0;
+    AllocZero;
     Free;
     FreeAll;
     Realloc;
@@ -38,6 +39,8 @@ heap_allocator_proc :: (allocator_data: *void, type: AllocationType, ptr: *void,
 
     if(type == AllocationType.Alloc) {
         result = C.malloc(cast(u64)size);
+    } else if(type == AllocationType.AllocZero) {
+        result = C.calloc(1, cast(u64)size);
     } else if(type == AllocationType.Free) {
         C.free(ptr);
     } else if(type == AllocationType.FreeAll) {
@@ -62,9 +65,13 @@ alloc :: (allocator: *Allocator, size: isize) -> *void {
     return allocator.proc(allocator.data, AllocationType.Alloc, null, size, 0);
 }
 
+alloc_zero :: (allocator: *Allocator, size: isize) -> *void {
+    return allocator.proc(allocator.data, AllocationType.AllocZero, null, size, 0);
+}
+
 alloc_item :: $(T: type) -> ? {
     return (allocator: *Allocator) -> *T {
-        return cast(*T) alloc(allocator, cast(isize) sizeof(T));
+        return cast(*T) alloc_zero(allocator, cast(isize) sizeof(T));
     };
 }
 
@@ -166,6 +173,11 @@ arena_allocator_proc :: (allocator_data: *void, type: AllocationType, ptr: *void
 
     if type == AllocationType.Alloc {
         result = arena_alloc_item(arena, size);
+    } else if type == AllocationType.AllocZero {
+        result = arena_alloc_item(arena, size);
+        if result != null {
+            mem_set([]u8.{ cast(*u8) result, size }, 0);
+        }
     } else if type == AllocationType.Free {
         // no-op: arena doesn't free individual allocations
     } else if type == AllocationType.Realloc {
