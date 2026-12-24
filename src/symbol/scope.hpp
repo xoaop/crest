@@ -88,9 +88,9 @@ struct ScopeIterator {
         const SymbolInfo& value;
     };
 
-    xpHashMapIterator<GlobalStringIndex, SymbolInfo> outer;
+    xpHashMapIterator<GlobalStringIndex, SymbolInfoRef> outer;
 
-    ScopeIterator(xpHashMapIterator<GlobalStringIndex, SymbolInfo> it) {
+    ScopeIterator(xpHashMapIterator<GlobalStringIndex, SymbolInfoRef> it) {
         outer = it;
     }
 
@@ -98,9 +98,7 @@ struct ScopeIterator {
         return outer != other.outer;
     }
 
-    ScopeEntry operator*() const {
-        return ScopeEntry{outer->key, outer->value};
-    }
+    ScopeEntry operator*() const;
 
     void operator++() {
         ++outer;
@@ -122,8 +120,8 @@ Scope *get_upper_scope_with_type(
     Scope *scope, ScopeType type, std::optional<ScopeType> stop_at = std::nullopt
 );
 
-void add_symbol_to_scope(Scope *scope, GlobalStringIndex symbol_ident, SymbolInfo info);
-void add_symbol_to_scope(Scope *scope, SymbolInfo info);
+SymbolInfoRef add_symbol_to_scope(Scope *scope, GlobalStringIndex symbol_ident, SymbolInfo info);
+SymbolInfoRef add_symbol_to_scope(Scope *scope, SymbolInfo info);
 
 SymbolInfo *find_symbol_curr(Scope *scope, GlobalStringIndex symbol_ident);
 SymbolInfo *find_symbol_until(

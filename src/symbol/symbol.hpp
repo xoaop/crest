@@ -9,6 +9,8 @@
 #include "global_string.hpp"
 #include "cir_instruction_ref.hpp"
 #include "cir_inst_result_ref.hpp"
+#include "scope_ref.hpp"
+#include "symbol_info_ref.hpp"
 
 #include "value.hpp"
 
@@ -34,6 +36,7 @@ struct SymbolInfo {
     SymbolState state;
     AstFile *file;
     Ast *ast;
+    ScopeRef scope = ScopeRef::INVALID_REF;
 
     bool no_shadow = false; // true = 不可被遮蔽，子 scope 不能出现同名符号
 
@@ -69,12 +72,12 @@ SymbolInfo make_symbol(
 SymbolInfo make_symbol(GlobalStringIndex name, AstFile *file, Ast *ast);
 
 struct SymbolTable {
-    xpHashMap<GlobalStringIndex, SymbolInfo> symbols;
+    xpHashMap<GlobalStringIndex, SymbolInfoRef> symbols;
 };
 SymbolTable make_symbol_table(xpAllocator allocator);
 
-void add_symbol(SymbolTable *table, GlobalStringIndex name, SymbolInfo info);
-SymbolInfo *find_symbol(SymbolTable *table, GlobalStringIndex name);
+void add_symbol(SymbolTable *table, GlobalStringIndex name, SymbolInfoRef info);
+SymbolInfoRef *find_symbol(SymbolTable *table, GlobalStringIndex name);
 
 // formatter
 template <> struct std::formatter<SymbolInfo> {
@@ -101,7 +104,9 @@ template <> struct std::formatter<SymbolTable> {
     template <typename FormatContext>
     auto format(const SymbolTable& symbol_table, FormatContext& ctx) const {
         for (const auto& entry : symbol_table.symbols) {
-            std::format_to(ctx.out(), "  '{}': {}\n", get_global_string(entry.key), entry.value);
+            std::format_to(
+                ctx.out(), "  '{}': {}\n", get_global_string(entry.key), *entry.value
+            );
         }
         return ctx.out();
     }

@@ -137,10 +137,9 @@ void collect_const_decl_symbol(Ast *const_decl_ast, Analyser analyser, bool unde
         make_symbol(const_decl_ast->ConstDecl.name, analyser.curr_ast_file, const_decl_ast);
     new_symbol.no_shadow = const_decl_ast->ConstDecl.is_builtin;
 
-    add_symbol_to_scope(&*target_scope, const_decl_ast->ConstDecl.name, new_symbol);
-
-    const_decl_ast->ast_symbol =
-        SymbolInfoRef{.scope = target_scope, .name = const_decl_ast->ConstDecl.name};
+    const_decl_ast->ast_symbol = add_symbol_to_scope(
+        &*target_scope, const_decl_ast->ConstDecl.name, new_symbol
+    );
 }
 
 void collect_var_decl_symbol(Ast *var_decl_ast, Analyser analyser, bool under_file_scope) {
@@ -171,11 +170,11 @@ void collect_var_decl_symbol(Ast *var_decl_ast, Analyser analyser, bool under_fi
         }
 
         auto new_symbol = make_symbol(name, analyser.curr_ast_file, var_decl_ast);
-        add_symbol_to_scope(&*analyser.current_scope, name, new_symbol);
+        const auto symbol_ref = add_symbol_to_scope(&*analyser.current_scope, name, new_symbol);
 
         // TODO: 事实上没用, 因为多变量, 这是兼容
         if (it_index == 0) {
-            var_decl_ast->ast_symbol = SymbolInfoRef{.scope = analyser.current_scope, .name = name};
+            var_decl_ast->ast_symbol = symbol_ref;
         }
     }
 }
@@ -589,7 +588,7 @@ void resolve_symbol_decl(SymbolInfoRef symbol) {
     }
 
     // 局部声明在 resolve_local_stmt 现场建符号，不走这条路径
-    const ScopeType decl_scope_type = symbol.scope->scope_type;
+    const ScopeType decl_scope_type = symbol->scope->scope_type;
     if (decl_scope_type != ScopeType::File && decl_scope_type != ScopeType::Global) {
         return;
     }
@@ -716,10 +715,9 @@ void resolve_const_decl_local(Ast *const_decl_ast, Analyser analyser, TypeRef ta
         const auto new_symbol = make_symbol(
             const_decl_ast->ConstDecl.name, analyser.curr_ast_file, const_decl_ast
         );
-        add_symbol_to_scope(&*analyser.current_scope, const_decl_ast->ConstDecl.name, new_symbol);
-
-        symbol_ref =
-            SymbolInfoRef{.scope = analyser.current_scope, .name = const_decl_ast->ConstDecl.name};
+        symbol_ref = add_symbol_to_scope(
+            &*analyser.current_scope, const_decl_ast->ConstDecl.name, new_symbol
+        );
     } else {
         // 顶层 const：符号在 collect 阶段建好了，直接用它登记的那个
         symbol_ref = const_decl_ast->ast_symbol;
@@ -893,9 +891,8 @@ void resolve_fn_param_list(Array<Ast *> params, Analyser analyser) {
 
         const auto param_symbol =
             make_symbol(param->ParamDecl.name, analyser.curr_ast_file, param);
-        add_symbol_to_scope(&*analyser.current_scope, param->ParamDecl.name, param_symbol);
         param->ast_symbol =
-            SymbolInfoRef{.scope = analyser.current_scope, .name = param->ParamDecl.name};
+            add_symbol_to_scope(&*analyser.current_scope, param->ParamDecl.name, param_symbol);
 
         if (param->ParamDecl.is_var_arg) {
             return;
@@ -929,9 +926,8 @@ void resolve_fn_param_list(Array<Ast *> params, Analyser analyser) {
 
                 const auto info =
                     make_symbol(type_var_name, analyser.curr_ast_file, type_ast);
-                add_symbol_to_scope(&*analyser.current_scope, type_var_name, info);
                 type_ast->ast_symbol =
-                    SymbolInfoRef{.scope = analyser.current_scope, .name = type_var_name};
+                    add_symbol_to_scope(&*analyser.current_scope, type_var_name, info);
 
             } break;
 
@@ -967,9 +963,8 @@ void resolve_fn_param(Ast *param_ast, Analyser analyser) {
 
     const auto param_symbol =
         make_symbol(param_ast->ParamDecl.name, analyser.curr_ast_file, param_ast);
-    add_symbol_to_scope(&*analyser.current_scope, param_ast->ParamDecl.name, param_symbol);
     param_ast->ast_symbol =
-        SymbolInfoRef{.scope = analyser.current_scope, .name = param_ast->ParamDecl.name};
+        add_symbol_to_scope(&*analyser.current_scope, param_ast->ParamDecl.name, param_symbol);
 
     resolve_expr(param_ast->ParamDecl.type_ast, analyser);
     return;
@@ -1162,11 +1157,11 @@ void resolve_var_decl(Ast *var_decl_ast, Analyser analyser) {
         }
 
         const auto info = make_symbol(name, analyser.curr_ast_file, var_decl_ast);
-        add_symbol_to_scope(&*analyser.current_scope, name, info);
+        const auto symbol_ref = add_symbol_to_scope(&*analyser.current_scope, name, info);
 
         // TODO: 事实上没用, 因为多变量, 这是兼容
         if (it_index == 0) {
-            var_decl_ast->ast_symbol = SymbolInfoRef{.scope = analyser.current_scope, .name = name};
+            var_decl_ast->ast_symbol = symbol_ref;
         }
     }
 }

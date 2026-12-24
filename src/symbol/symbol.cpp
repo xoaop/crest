@@ -131,15 +131,15 @@ SymbolTable make_symbol_table(xpAllocator allocator) {
     ASSERT(allocator.proc != xp_heap_allocator().proc); // TODO: 加个重载，而不是比proc
 
     SymbolTable table = {};
-    table.symbols = xp_hash_map_make<GlobalStringIndex, SymbolInfo>(allocator);
+    table.symbols = xp_hash_map_make<GlobalStringIndex, SymbolInfoRef>(allocator);
 
     return table;
 }
 
-void add_symbol(SymbolTable *table, GlobalStringIndex name, SymbolInfo info) {
+void add_symbol(SymbolTable *table, GlobalStringIndex name, SymbolInfoRef info) {
     xp_hash_map_insert(&table->symbols, name, info);
 }
 
-SymbolInfo *find_symbol(SymbolTable *table, GlobalStringIndex name) {
+SymbolInfoRef *find_symbol(SymbolTable *table, GlobalStringIndex name) {
     return xp_hash_map_get(table->symbols, name);
 }
