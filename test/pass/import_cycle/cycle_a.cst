@@ -1,0 +1,2 @@
+#import "cycle_b.cst"
+A_VALUE :: B_VALUE + 1

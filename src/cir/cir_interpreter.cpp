@@ -476,11 +476,11 @@ void Interpreter::capture_lcir_function(CIRInstResultRef fk) {
         auto& owner_mod = context()->lcir_module;
 
         owner_mod.functions.get_or_insert(fk, [&]() {
-            // 文件作用域（#under_is_file_scope）下的 extern_C 定义包外不可见，
-            // 符号按内部链接发，两个包各写一个同名函数不会在链接期冲突。
+            // #under_is_file_scope 下的 extern_C 定义文件外不可见，
+            // 符号按内部链接发，两个文件各写一个同名函数不会在链接期冲突。
             const bool is_internal = fdecl.is_extern_c && has_symbol
-                                     && fdecl.symbol->scope != ScopeRef::INVALID_REF
-                                     && fdecl.symbol->scope->scope_type == ScopeType::File;
+                                     && fdecl.symbol->file != nullptr
+                                     && fdecl.symbol->scope == fdecl.symbol->file->file_scope;
 
             // 纯声明（extern_C/builtin 无体、跨包引用）不生成代码；
             // 带体就是定义，extern_C 的定义同样要发出去给 C 链接。
@@ -3876,7 +3876,7 @@ AnalyzeResult Interpreter::analyze_IdentRef(
         );
     }
 
-    if (!analyze_symbol_of_package(*this, sym)) {
+    if (!analyze_symbol(*this, sym)) {
         return make_result(
             pc_ref, inst_error(pc_ref, "求值 '{}' 时检测到循环依赖", get_global_string(sym->name))
         );
@@ -3979,7 +3979,7 @@ AnalyzeResult Interpreter::analyze_IdentVal(
     }
 
     // 以支持顶层constDecl的顺序无关声明
-    if (!analyze_symbol_of_package(*this, sym)) {
+    if (!analyze_symbol(*this, sym)) {
         return make_result(
             pc_ref, inst_error(pc_ref, "求值 '{}' 时检测到循环依赖", get_global_string(sym->name))
         );
@@ -4000,14 +4000,6 @@ AnalyzeResult Interpreter::analyze_IdentVal(
     return make_result(pc_ref, ResultDesc::make_type_only(r.type()));
 }
 
-AnalyzeResult Interpreter::analyze_ImportPackage(
-    const CIRImportPackageInfo& info, CIRInstructionRef pc_ref, const AnalyzeParams& params
-) {
-    return make_result(
-        pc_ref, inst_error(pc_ref, "import 已移除；当前为单文件编译模式")
-    );
-}
-
 // handler: PublishReturnValue（提前登记返回值到目标块, 供递归调用命中）
 AnalyzeResult Interpreter::analyze_PublishReturnValue(
     const CIRPublishReturnValueInfo& info, CIRInstructionRef pc_ref, const AnalyzeParams& params
@@ -4025,7 +4017,7 @@ AnalyzeResult Interpreter::analyze_PublishReturnValue(
     return {};
 }
 
-bool analyze_symbol_of_package(Interpreter& interp, SymbolInfoRef sym) {
+bool analyze_symbol(Interpreter& interp, SymbolInfoRef sym) {
     if (sym->state == SymbolState::Unsolved) {
         // 声明还没解析：按需让 analyser 解析
         if (sym->ast != nullptr

@@ -1,0 +1,9 @@
+// @pass
+// @run
+
+#import "lib.cst"
+
+main :: () -> i32 {
+    if LIB_VALUE != 21 { return 1; }
+    return 0;
+}

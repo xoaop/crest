@@ -364,6 +364,12 @@ int main(int argc_raw, char **argv_raw) {
         (const char *)context()->current_working_directory.generic_u8string().c_str()
     );
 
+    // 初始化 import 搜索路径
+    context()->package_search_paths = make_array<xpString>(permanent_allocator());
+    context()->package_search_paths.push_back(xp_make_string(
+        permanent_allocator(), (const char *)context()->compiler_path.generic_u8string().c_str()
+    ));
+
     context()->reporter = make_error_reporter(permanent_allocator());
 
     // 类型系统初始化
@@ -378,6 +384,11 @@ int main(int argc_raw, char **argv_raw) {
     context()->lcir_module = lcir::Module::init(permanent_allocator());
 
     const xpString main_path_str = xp_make_string(permanent_allocator(), main_path);
+    const std::filesystem::path main_dir = std::filesystem::path(as_u8(main_path_str)).parent_path();
+    context()->package_search_paths.push_back(xp_make_string(
+        permanent_allocator(), (const char *)main_dir.generic_u8string().c_str()
+    ));
+
     if (!compile_program(main_path)) {
         context()->reporter.print_msg();
         return 1;

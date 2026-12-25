@@ -84,15 +84,13 @@ void CIRBuilder::build_cir_program() {
 void CIRBuilder::build_top_stmt(CIRBuildContext& ctx, Ast *ast) {
     switch (ast->type) {
         case AstType_ConstDecl: {
-            if (ast->ConstDecl.value_ast != nullptr
-                && ast->ConstDecl.value_ast->type == AstType_Import
-                && ast->ConstDecl.name == GLOBAL_STRING_NONE) {
-                break;
-            }
             build_inst_for_const_decl(ctx, ast);
         } break;
 
         case AstType_UnderIsFileScope: {
+        } break;
+
+        case AstType_Import: {
         } break;
 
         case AstType_VariableDecl: {
@@ -1174,17 +1172,6 @@ CIRInstructionRef CIRBuilder::build_inst_for_expr(
             );
 
             result = inst;
-        } break;
-
-        case AstType_Import: {
-            // import "path"  → 发射 ImportPackage，interp 解析出包值
-            result = Make_Instruction<CIROperator::ImportPackage>(
-                ctx,
-                expr,
-                {
-                    .path = expr->Import.path,
-                }
-            );
         } break;
 
         case AstType_FunctionCallExpr: {

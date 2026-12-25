@@ -18,7 +18,6 @@
 #include "error_msg.hpp"
 
 #include "print.hpp"
-#include <cstring>
 
 #include "path.hpp"
 #include "value_ops.hpp"
@@ -40,14 +39,6 @@ Analyser make_analyser(AstFile *curr_ast_file) {
     return analyser;
 }
 
-static bool is_builtin_source_file(AstFile *file) {
-    if (file == nullptr) {
-        return false;
-    }
-    const char *path = (const char *)get_global_string(file->source_code.file_path);
-    return path != nullptr && std::strstr(path, "std/builtin/") != nullptr;
-}
-
 void collect_top_level_symbols_in_file(AstFile *ast_file);
 void collect_const_decl_symbol(Ast *const_decl_ast, Analyser analyser, bool under_file_scope);
 void collect_var_decl_symbol(Ast *var_decl_ast, Analyser analyser, bool under_file_scope);
@@ -58,15 +49,27 @@ static bool shadow_blocked(ScopeRef target_scope, Ast *decl_ast, GlobalStringInd
 //
 void collect_top_level_symbols_in_program() {
     for (AstFile *ast_file : context()->ast_files) {
+        if (ast_file->is_builtin) {
+            ast_file->public_file_scope = context()->global_scope;
+        } else {
+            ast_file->public_file_scope = alloc_scope(
+                &context()->all_scopes, context()->global_scope, ScopeType::PublicFile,
+                permanent_allocator()
+            );
+        }
+
+        ast_file->file_scope = alloc_scope(
+            &context()->all_scopes, ast_file->public_file_scope, ScopeType::File,
+            permanent_allocator()
+        );
+    }
+
+    for (AstFile *ast_file : context()->ast_files) {
         collect_top_level_symbols_in_file(ast_file);
     }
 }
 
 void collect_top_level_symbols_in_file(AstFile *ast_file) {
-    ast_file->file_scope = alloc_scope(
-        &context()->all_scopes, context()->global_scope, ScopeType::File, permanent_allocator()
-    );
-
     bool under_file_scope = false;
 
     for (auto&& it : ast_file->top_levels) {
@@ -80,6 +83,22 @@ void collect_top_level_symbols_in_file(AstFile *ast_file) {
                 );
             }
             under_file_scope = true;
+            continue;
+        }
+
+        if (top_level->type == AstType_Import) {
+            for (AstFile *imported_file : context()->ast_files) {
+                if (imported_file->source_code.file_path != top_level->Import.path) {
+                    continue;
+                }
+                if (imported_file->public_file_scope != ScopeRef::INVALID_REF) {
+                    ScopeRef target_scope = under_file_scope
+                        ? ast_file->file_scope
+                        : ast_file->public_file_scope;
+                    target_scope->kid_scopes.push_back(imported_file->public_file_scope);
+                }
+                break;
+            }
             continue;
         }
 
@@ -101,23 +120,12 @@ void collect_top_level_symbols_in_file(AstFile *ast_file) {
 void collect_const_decl_symbol(Ast *const_decl_ast, Analyser analyser, bool under_file_scope) {
     ASSERT(const_decl_ast->type == AstType_ConstDecl);
 
-    Ast *value_ast = const_decl_ast->ConstDecl.value_ast;
-
-    if (value_ast != nullptr && value_ast->type == AstType_Import) {
-        context()->reporter.report_error(
-            value_ast->src_loc, "import 已移除；当前为单文件编译模式"
-        );
-        return;
-    }
-
-    // #builtin 无值；#under_is_file_scope 之下的声明落文件作用域，其余落全局公共空间
-    const bool to_file_scope = under_file_scope;
+    const ScopeRef target_scope = under_file_scope
+        ? analyser.current_scope
+        : analyser.curr_ast_file->public_file_scope;
 
     SymbolInfoRef info =
-        to_file_scope
-            ? find_symbol_ref_curr(analyser.current_scope, const_decl_ast->ConstDecl.name)
-            : find_symbol_ref_until_global(analyser.current_scope, const_decl_ast->ConstDecl.name);
-
+        find_symbol_ref_curr(target_scope, const_decl_ast->ConstDecl.name);
     if (info != SymbolInfoRef::INVALID_REF) {
         context()->reporter.report_error(
             const_decl_ast->src_loc,
@@ -126,8 +134,6 @@ void collect_const_decl_symbol(Ast *const_decl_ast, Analyser analyser, bool unde
         );
         return;
     }
-
-    const auto target_scope = to_file_scope ? analyser.current_scope : context()->global_scope;
 
     if (shadow_blocked(target_scope, const_decl_ast, const_decl_ast->ConstDecl.name)) {
         return;
@@ -181,8 +187,8 @@ void collect_var_decl_symbol(Ast *var_decl_ast, Analyser analyser, bool under_fi
 
 // 目标作用域里有不可遮蔽的符号则报错，返回 true
 static bool shadow_blocked(ScopeRef target_scope, Ast *decl_ast, GlobalStringIndex name) {
-    const auto *shadowed = find_symbol_until_global(&*target_scope, name);
-    if (shadowed != nullptr && shadowed->no_shadow) {
+    SymbolInfoRef shadowed = find_symbol_ref_until_global(target_scope, name);
+    if (shadowed != SymbolInfoRef::INVALID_REF && shadowed->no_shadow) {
         context()->reporter.report_error(
             decl_ast->src_loc, "symbol '{}' cannot be shadowed", get_global_string(name)
         );
@@ -353,7 +359,7 @@ static bool comptime_if_condition_ready(Ast *expr, Analyser analyser, bool repor
             return AstVisit::Stop;
         }
 
-        // 符号一旦出现即可：解析与求值交给解释器的按需路径（analyze_symbol_of_package）
+        // 符号一旦出现即可：解析与求值交给解释器的按需路径（analyze_symbol）
         return AstVisit::Continue;
     };
 
@@ -558,15 +564,9 @@ void resolve_top_level_const_decl(Ast *ast, Analyser analyser) {
 
     // #builtin：无值标记，仅 builtin 源文件合法
     if (ast->ConstDecl.is_builtin) {
-        if (!is_builtin_source_file(analyser.curr_ast_file)) {
+        if (!analyser.curr_ast_file->is_builtin) {
             context()->reporter.report_error(ast->src_loc, "内建（#builtin）只能在 builtin 源文件声明");
         }
-        return;
-    }
-
-    if (ast->ConstDecl.value_ast->type == AstType_Import) {
-        context()->reporter.report_error(ast->ConstDecl.value_ast->src_loc, "import 已移除；当前为单文件编译模式");
-        ast->ConstDecl.resolved = true;
         return;
     }
 
@@ -587,9 +587,8 @@ void resolve_symbol_decl(SymbolInfoRef symbol) {
         return;
     }
 
-    // 局部声明在 resolve_local_stmt 现场建符号，不走这条路径
-    const ScopeType decl_scope_type = symbol->scope->scope_type;
-    if (decl_scope_type != ScopeType::File && decl_scope_type != ScopeType::Global) {
+    // Global / PublicFile / File 是顶层声明作用域（依赖 ScopeType 枚举顺序）
+    if (!(symbol->scope->scope_type <= ScopeType::File)) {
         return;
     }
 
@@ -633,6 +632,14 @@ void resolve_top_stmt(Ast *ast, Analyser analyser) {
 
         case AstType_UnderIsFileScope: {
             // 指令标记，无内容
+        } break;
+
+        case AstType_Import: {
+            // 指令标记，无内容
+        } break;
+
+        case AstType_BadDecl: {
+            // 解析阶段已报错，不再重复报非法顶层声明
         } break;
 
         case AstType_VariableDecl: {
@@ -684,26 +691,16 @@ void resolve_const_decl_local(Ast *const_decl_ast, Analyser analyser, TypeRef ta
     }
 
     Ast *val_ast = const_decl_ast->ConstDecl.value_ast;
-    switch (val_ast->type) {
-        case AstType_Import: {
-            // NOTE: 不允许import在局部定义
-            context()->reporter.report_error(
-                val_ast->src_loc, "import declaration is not allowed in local scope"
-            );
-        } break;
-
-        default: {
-            resolve_expr(val_ast, analyser);
-        } break;
-    }
+    resolve_expr(val_ast, analyser);
 
     SymbolInfoRef symbol_ref;
     if (analyser.current_scope->scope_type != ScopeType::File) {
         // 局部 const：在当前作用域现场建符号
 
-        const auto *shadowed =
-            find_symbol_until_global(&*analyser.current_scope, const_decl_ast->ConstDecl.name);
-        if (shadowed != nullptr && shadowed->no_shadow) {
+        SymbolInfoRef shadowed = find_symbol_ref_until_global(
+            analyser.current_scope, const_decl_ast->ConstDecl.name
+        );
+        if (shadowed != SymbolInfoRef::INVALID_REF && shadowed->no_shadow) {
             context()->reporter.report_error(
                 const_decl_ast->src_loc,
                 "symbol '{}' cannot be shadowed",
@@ -878,9 +875,9 @@ void resolve_fn_param_list(Array<Ast *> params, Analyser analyser) {
             );
         }
 
-        const auto *shadowed =
-            find_symbol_until_global(&*analyser.current_scope, param->ParamDecl.name);
-        if (shadowed != nullptr && shadowed->no_shadow) {
+        SymbolInfoRef shadowed =
+            find_symbol_ref_until_global(analyser.current_scope, param->ParamDecl.name);
+        if (shadowed != SymbolInfoRef::INVALID_REF && shadowed->no_shadow) {
             context()->reporter.report_error(
                 param->src_loc,
                 "symbol '{}' cannot be shadowed",
@@ -913,9 +910,9 @@ void resolve_fn_param_list(Array<Ast *> params, Analyser analyser) {
                     break;
                 }
 
-                const auto *shadowed =
-                    find_symbol_until_global(&*analyser.current_scope, type_var_name);
-                if (shadowed != nullptr && shadowed->no_shadow) {
+                SymbolInfoRef shadowed =
+                    find_symbol_ref_until_global(analyser.current_scope, type_var_name);
+                if (shadowed != SymbolInfoRef::INVALID_REF && shadowed->no_shadow) {
                     context()->reporter.report_error(
                         type_ast->src_loc,
                         "symbol '{}' cannot be shadowed",
@@ -950,9 +947,9 @@ void resolve_fn_param(Ast *param_ast, Analyser analyser) {
         );
     }
 
-    const auto *shadowed =
-        find_symbol_until_global(&*analyser.current_scope, param_ast->ParamDecl.name);
-    if (shadowed != nullptr && shadowed->no_shadow) {
+    SymbolInfoRef shadowed =
+        find_symbol_ref_until_global(analyser.current_scope, param_ast->ParamDecl.name);
+    if (shadowed != SymbolInfoRef::INVALID_REF && shadowed->no_shadow) {
         context()->reporter.report_error(
             param_ast->src_loc,
             "symbol '{}' cannot be shadowed",
@@ -1148,8 +1145,9 @@ void resolve_var_decl(Ast *var_decl_ast, Analyser analyser) {
             break;
         }
 
-        const auto *shadowed = find_symbol_until_global(&*analyser.current_scope, name);
-        if (shadowed != nullptr && shadowed->no_shadow) {
+        SymbolInfoRef shadowed =
+            find_symbol_ref_until_global(analyser.current_scope, name);
+        if (shadowed != SymbolInfoRef::INVALID_REF && shadowed->no_shadow) {
             context()->reporter.report_error(
                 var_decl_ast->src_loc, "symbol '{}' cannot be shadowed", get_global_string(name)
             );
@@ -1359,26 +1357,17 @@ void resolve_expr(Ast *expr_ast, Analyser analyser) {
     }
 }
 
-SymbolInfo *resolve_string_as_ident(GlobalStringIndex str, Analyser analyser) {
-    SymbolInfo *info = find_symbol_until_global(&*analyser.current_scope, str);
-    if (info == NULL) {
-        return NULL;
-    }
-
-    return info;
-}
-
 void resolve_ident(Ast *ident_ast, Analyser analyser) {
     GlobalStringIndex ident_str = ident_ast->Ident.name;
-    SymbolInfo *info = resolve_string_as_ident(ident_str, analyser);
+    SymbolInfoRef ref = find_symbol_ref_until_global(analyser.current_scope, ident_str);
 
-    if (info == NULL) {
+    if (ref == SymbolInfoRef::INVALID_REF) {
         context()->reporter.report_error(
             ident_ast->src_loc, "undefined symbol '{}'", get_global_string(ident_str)
         );
     }
 
-    ident_ast->ast_symbol = find_symbol_ref_until_global(analyser.current_scope, ident_str);
+    ident_ast->ast_symbol = ref;
 
     return;
 }

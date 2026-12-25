@@ -1,0 +1,4 @@
+B_VALUE :: X_VALUE
+
+#under_is_file_scope
+#import "inner.cst"

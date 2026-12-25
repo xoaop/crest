@@ -17,8 +17,12 @@ enum class ScopeType {
     // 内置类型, 如string
     Global,
 
-    // 文件作用域， 包括:
-    // import的package
+    // 文件对外可见作用域，包括:
+    // 文件自身 public 声明，以及 public import 的 package
+    PublicFile,
+
+    // 文件内部作用域，包括:
+    // #under_is_file_scope 下的声明和 import
     File,
 
     // 函数的Block, 包括:
@@ -45,6 +49,8 @@ inline const char *to_string(ScopeType t) {
     switch (t) {
         case ScopeType::Global:
             return "Global";
+        case ScopeType::PublicFile:
+            return "PublicFile";
         case ScopeType::File:
             return "File";
         case ScopeType::Function:
@@ -78,8 +84,6 @@ struct Scope {
 
     ScopeIterator begin() const;
     ScopeIterator end() const;
-
-    SymbolInfo& operator[](GlobalStringIndex name);
 };
 
 struct ScopeIterator {
@@ -122,18 +126,6 @@ Scope *get_upper_scope_with_type(
 
 SymbolInfoRef add_symbol_to_scope(Scope *scope, GlobalStringIndex symbol_ident, SymbolInfo info);
 SymbolInfoRef add_symbol_to_scope(Scope *scope, SymbolInfo info);
-
-SymbolInfo *find_symbol_curr(Scope *scope, GlobalStringIndex symbol_ident);
-SymbolInfo *find_symbol_until(
-    ScopeType top_scope_type, Scope *scope, GlobalStringIndex symbol_ident
-);
-SymbolInfo *find_symbol_until_global(Scope *scope, GlobalStringIndex symbol_ident);
-SymbolInfo *find_symbol_curr_spec_v(
-    Scope *scope, GlobalStringIndex symbol_ident, TypeKind type_kind
-);
-SymbolInfo *find_symbol_until_spec_v(
-    ScopeType top_scope_type, Scope *scope, GlobalStringIndex symbol_ident, TypeKind type_kind
-);
 
 SymbolInfoRef find_symbol_ref_until_global(ScopeRef scope, GlobalStringIndex symbol_ident);
 SymbolInfoRef find_symbol_ref_curr(ScopeRef scope, GlobalStringIndex symbol_ident);

@@ -1,0 +1,8 @@
+// @fail
+// @error "expected string literal"
+
+#import missing.cst
+
+main :: () -> i32 {
+    return 0;
+}
