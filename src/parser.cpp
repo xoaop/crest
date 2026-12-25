@@ -1,6 +1,7 @@
 
 #include "parser.hpp"
 
+#include "common.hpp"
 #include "path.hpp"
 
 #include "context.hpp"
@@ -96,6 +97,36 @@ Ast *parse_var_decl(Parser *p);
 
 Ast *parse_const_decl(Parser *p);
 
+Ast *parse_import(Parser *p);
+
+static GlobalStringIndex resolve_import_path(xpString raw_path) {
+    xpAutoArenaRestore temp_arena_restore{temp_allocator()};
+    xpString package_file = get_global_string(context()->known_global_strings.package_cst);
+    xpString last_path = raw_path;
+
+    for (xpString base : context()->package_search_paths) {
+        xpString candidate = concat_path(base, raw_path, temp_allocator());
+        last_path = candidate;
+        if (is_existing_file(candidate)) {
+            return get_or_insert_global_string(candidate);
+        }
+        if (is_existing_directory(candidate)) {
+            xpString package_path = concat_path(candidate, package_file, temp_allocator());
+            if (is_existing_file(package_path)) {
+                return get_or_insert_global_string(package_path);
+            }
+            last_path = package_path;
+        }
+    }
+
+    return get_or_insert_global_string(last_path);
+}
+
+static bool is_import(Parser *p) {
+    return curr_token(p).type == TokenType::Hash
+        && next_token(p).type == TokenType::KW_import;
+}
+
 Parser parser_make(Array<Token> tokens) {
     Parser p;
     p.curr_token_index = 0;
@@ -134,6 +165,8 @@ Array<Ast *> parse(Array<Token> tokens, SourceCode *src_code) {
             top_level = ast_alloc(
                 AstType_UnderIsFileScope, hash_token, merge(hash_token.src_loc, name_token.src_loc)
             );
+        } else if (is_import(&p)) {
+            top_level = parse_import(&p);
         } else {
             top_level = parse_stmt(&p);
         }
@@ -153,11 +186,11 @@ Ast *parse_type(Parser *p) {
 }
 
 Ast *parse_import(Parser *p) {
-    Token import_token = expect_assert(p, TokenType::KW_import);
+    Token first = expect(p, TokenType::Hash);
+    Token import_token = expect(p, TokenType::KW_import);
 
     auto path_succ = expect2(p, TokenType::StringLiteral);
     if (!path_succ.second) {
-        advance_to_next_top_level(p);
         return ast_alloc(AstType_BadDecl, import_token);
     }
 
@@ -172,9 +205,9 @@ Ast *parse_import(Parser *p) {
     }
 
     Ast *a = ast_alloc(
-        AstType_Import, import_token, merge(import_token.src_loc, path_succ.first.src_loc)
+        AstType_Import, import_token, merge(first.src_loc, path_succ.first.src_loc)
     );
-    a->Import.path = get_or_insert_global_string(normalize_path(raw_path, ast_allocator()));
+    a->Import.path = resolve_import_path(raw_path);
 
     return a;
 }
@@ -743,21 +776,6 @@ Ast *parse_stmt(Parser *p) {
             }
             break;
 
-        // TODO: 放到parse_const_decl里去处理
-        case TokenType::KW_import:
-            a = parse_import(p);
-
-            // 特殊处理, 包装成ConstDecl, 这样就不需要在顶层语义分析阶段单独处理import了
-            {
-                Ast *import_ast = a;
-                a = ast_alloc(AstType_ConstDecl, import_ast->token);
-                a->ConstDecl.name = GLOBAL_STRING_NONE;
-                a->ConstDecl.value_ast = import_ast;
-                a->src_loc = import_ast->src_loc;
-            }
-
-            break;
-
         case TokenType::Hash:
             if (next.type == TokenType::KW_if) {
                 a = parse_comptime_if(p);
@@ -1289,10 +1307,6 @@ Ast *parse_expr_factor(Parser *p, bool allow_struct_init) {
                         a = parse_function_type(p, lb, pre, tail);
                     }
                 }
-            } break;
-
-            case TokenType::KW_import: {
-                a = parse_import(p);
             } break;
 
             // 指针类型 / 数组类型 / 切片类型

@@ -2,17 +2,12 @@
 #include "cir_builder.hpp"
 #include "type.hpp"
 
+#include "common.hpp"
 #include "context.hpp"
 
 #include "print.hpp"
 
 struct Ast;
-
-SymbolInfo& Scope::operator[](GlobalStringIndex name) {
-    SymbolInfo *info = find_symbol_until_global(this, name);
-    ASSERT(info != nullptr);
-    return *info;
-}
 
 ScopeIterator Scope::begin() const {
     return ScopeIterator{symbols.symbols.begin()};
@@ -86,69 +81,51 @@ SymbolInfoRef add_symbol_to_scope(Scope *scope, SymbolInfo info) {
     return add_symbol_to_scope(scope, name, info);
 }
 
-static SymbolInfo *resolve_symbol_ref(SymbolInfoRef *ref) {
-    return ref != nullptr ? ref->operator->() : nullptr;
-}
-
-SymbolInfo *find_symbol_curr(Scope *scope, GlobalStringIndex symbol_ident) {
-    ASSERT(scope != NULL);
-
-    return resolve_symbol_ref(find_symbol(&scope->symbols, symbol_ident));
-}
-
-SymbolInfo *find_symbol_until(
-    ScopeType top_scope_type, Scope *scope, GlobalStringIndex symbol_ident
+SymbolInfoRef find_symbol_ref_until(
+    ScopeType top_scope_type, ScopeRef scope, GlobalStringIndex symbol_ident
 ) {
-    ASSERT(scope != NULL);
-
-    Scope *curr = scope;
-    while (curr != NULL) {
-        SymbolInfo *info = find_symbol_curr(curr, symbol_ident);
-        if (info != NULL) {
-            return info;
+    xpAutoArenaRestore temp_arena_restore{temp_allocator()};
+    xpHashSet<ScopeRef> visited = xp_hash_set_make<ScopeRef>(temp_allocator());
+    Array<ScopeRef> queue = make_array<ScopeRef>(temp_allocator());
+    auto mark_visited = [&](ScopeRef s) {
+        if (xp_hash_set_find(&visited, s)) {
+            return false;
         }
-        for (auto&& injected : curr->kid_scopes) {
-            info = find_symbol_curr(&*injected, symbol_ident);
-            if (info != NULL) {
-                return info;
+        xp_hash_set_insert(&visited, s);
+        return true;
+    };
+
+    ScopeRef curr = scope;
+    while (curr != ScopeRef::INVALID_REF) {
+        if (mark_visited(curr)) {
+            if (SymbolInfoRef *info = find_symbol(&curr->symbols, symbol_ident)) {
+                return *info;
+            }
+
+            queue.count = 0;
+            FOR(curr->kid_scopes) {
+                if (mark_visited(it)) {
+                    queue.push_back(it);
+                }
+            }
+
+            for (isize i = 0; i < queue.count; i++) {
+                ScopeRef queued = queue[i];
+                if (SymbolInfoRef *info = find_symbol(&queued->symbols, symbol_ident)) {
+                    return *info;
+                }
+                FOR(queued->kid_scopes) {
+                    if (mark_visited(it)) {
+                        queue.push_back(it);
+                    }
+                }
             }
         }
 
         if (curr->scope_type == top_scope_type) {
             break;
         }
-
-        ScopeRef parent = curr->parent;
-        curr = (parent == ScopeRef::INVALID_REF) ? NULL : &*parent;
-    }
-
-    return NULL;
-}
-
-SymbolInfo *find_symbol_until_global(Scope *scope, GlobalStringIndex symbol_ident) {
-    return find_symbol_until(ScopeType::Global, scope, symbol_ident);
-}
-
-SymbolInfoRef find_symbol_ref_until(
-    ScopeType top_scope_type, ScopeRef scope, GlobalStringIndex symbol_ident
-) {
-    ScopeRef curr = scope;
-    while (curr != ScopeRef::INVALID_REF) {
-        Scope& s = *curr;
-        SymbolInfoRef *info = find_symbol(&s.symbols, symbol_ident);
-        if (info != nullptr) {
-            return *info;
-        }
-        for (auto&& injected : s.kid_scopes) {
-            info = find_symbol(&(*injected).symbols, symbol_ident);
-            if (info != nullptr) {
-                return *info;
-            }
-        }
-        if (s.scope_type == top_scope_type) {
-            break;
-        }
-        curr = s.parent;
+        curr = curr->parent;
     }
     return SymbolInfoRef::INVALID_REF;
 }
@@ -164,42 +141,6 @@ SymbolInfoRef find_symbol_ref_curr(ScopeRef scope, GlobalStringIndex symbol_iden
         return *info;
     }
     return SymbolInfoRef::INVALID_REF;
-}
-
-SymbolInfo *find_symbol_curr_spec_v(
-    Scope *scope, GlobalStringIndex symbol_ident, TypeKind type_kind
-) {
-    ASSERT(scope != NULL);
-
-    SymbolInfo *info = find_symbol_curr(scope, symbol_ident);
-
-    if (info == NULL) {
-        return NULL;
-    }
-
-    if (info->result().type()->kind != type_kind) {
-        return NULL;
-    }
-
-    return info;
-}
-
-SymbolInfo *find_symbol_until_spec_v(
-    ScopeType top_scope_type, Scope *scope, GlobalStringIndex symbol_ident, TypeKind type_kind
-) {
-    ASSERT(scope != NULL);
-
-    SymbolInfo *info = find_symbol_until(top_scope_type, scope, symbol_ident);
-
-    if (info == NULL) {
-        return NULL;
-    }
-
-    if (info->result().type()->kind != type_kind) {
-        return NULL;
-    }
-
-    return info;
 }
 
 ScopeRef try_enter_scope(Scope *parent, Ast *ast_for_child_scope) {

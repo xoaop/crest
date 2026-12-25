@@ -1,0 +1,4 @@
+A_VALUE :: B_VALUE + 1
+
+#under_is_file_scope
+#import "b.cst"

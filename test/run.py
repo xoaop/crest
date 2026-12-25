@@ -94,6 +94,34 @@ def lib_stem(item):
     return item.stem if item.is_file() else item.name
 
 
+def entry_source(item):
+    """Pick the root source file for a test item.
+
+    Single-file items are passed through.  Directory tests keep fixtures next
+    to the entry; the entry is the direct child .cst carrying the @pass/@fail
+    directive (or the only direct child .cst).
+    """
+    if item.is_file():
+        return item
+
+    direct = sorted(
+        p for p in item.iterdir() if p.is_file() and p.suffix == ".cst"
+    )
+    marked = [
+        p for p in direct
+        if re.search(r"//\s*@(pass|fail)\b", p.read_text(encoding="utf-8"))
+    ]
+    if len(marked) == 1:
+        return marked[0]
+    if len(direct) == 1:
+        return direct[0]
+    for preferred in ("main.cst", "1.cst", "a.cst"):
+        candidate = item / preferred
+        if candidate in direct:
+            return candidate
+    return direct[0] if direct else item
+
+
 def link_consumer(item, directives, lib_kind):
     """Compile the @link-c driver and link it against the built library.
 
@@ -209,8 +237,9 @@ def main():
 
             # Always output to test/build_test/ to avoid polluting project root
             clean_dir(RUN_DIR)
+            src = entry_source(item)
             rc, combined, timed_out = oracle.run_compiler(
-                CREST, oracle.build_args(item, RUN_DIR, build_extra), timeout=60)
+                CREST, oracle.build_args(src, RUN_DIR, build_extra), timeout=60)
 
             verdict, reason = oracle.judge(rc, combined, timed_out)
 

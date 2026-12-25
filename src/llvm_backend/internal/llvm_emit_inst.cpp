@@ -73,8 +73,7 @@ void LLVMGenerator::gen_ir_inst(CIRInstructionRef ref, LLVMBasicBlockMapper& blk
         case CIROperator::TypeOfInstResult:
         case CIROperator::InstantiateFunc:
         case CIROperator::PublishReturnValue:
-        case CIROperator::FuncType:
-        case CIROperator::ImportPackage: {
+        case CIROperator::FuncType: {
         } break;
 
         // 不需要生成IR

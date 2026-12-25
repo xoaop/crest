@@ -246,4 +246,4 @@ public:
 };
 
 // 按需分析一个符号：解析声明 → 建 CIR → 压单指令帧跑完。true=可读结果，false=循环依赖
-bool analyze_symbol_of_package(Interpreter& interp, SymbolInfoRef sym_ref);
+bool analyze_symbol(Interpreter& interp, SymbolInfoRef sym_ref);

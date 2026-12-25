@@ -1,0 +1,10 @@
+// @pass
+// @run
+
+#import "."
+
+main :: () -> i32 {
+    if A_VALUE != 3 { return 1; }
+    if B_VALUE != 4 { return 1; }
+    return 0;
+}

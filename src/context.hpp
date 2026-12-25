@@ -44,6 +44,9 @@ struct Context {
 
     xpString main_src_dir_path;
 
+    // import 搜索路径 — 按优先级排列
+    Array<xpString> package_search_paths;
+
     // 全局公共声明空间
     ScopeRef global_scope;
 

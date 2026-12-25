@@ -1,0 +1,8 @@
+// @fail
+// @error "undefined symbol 'PRIVATE'"
+
+#import "lib.cst"
+
+main :: () -> i32 {
+    return PRIVATE;
+}

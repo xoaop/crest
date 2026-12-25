@@ -111,7 +111,6 @@ static void collect_refs_impl(F& f, Array<CIRInstructionRef>& r, xpAllocator a) 
     X(TypeOfInstResult)                                                                            \
     X(FuncType)                                                                                    \
     X(BlockRef)                                                                                    \
-    X(ImportPackage)                                                                               \
     X(PublishReturnValue)                                                                          \
     X(Hook)                                                                                        \
     /**/
@@ -496,10 +495,6 @@ struct CIRIndexPtrInfo {
     CIRInstructionRef index_inst;
 
     CIR_REFS(&CIRIndexPtrInfo::array_inst, &CIRIndexPtrInfo::index_inst)
-};
-
-struct CIRImportPackageInfo {
-    GlobalStringIndex path;
 };
 
 // 提前登记返回值（return <type-decl> 用）

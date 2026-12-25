@@ -56,6 +56,7 @@ KnownGlobalStrings make_known_global_strings(
     known.get_field_builtin = get_or_insert_global_string(global_strings, "get_field", allocator);
     known.compile_error_builtin =
         get_or_insert_global_string(global_strings, "compile_error", allocator);
+    known.package_cst = get_or_insert_global_string(global_strings, "package.cst", allocator);
     known.empty = get_or_insert_global_string(global_strings, "", allocator);
 
     return known;
