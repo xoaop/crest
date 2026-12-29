@@ -1,0 +1,20 @@
+// @pass
+// @run
+
+Empty :: struct {}
+Pair :: struct { tag: Empty; value: i32; }
+equal :: (a: Empty, b: Empty) -> bool { return a == b }
+different :: (a: Empty, b: Empty) -> bool { return a != b }
+
+main :: () -> i32 {
+    a: Empty
+    b: Empty
+    if !equal(a, b) { return 1 }
+    if different(a, b) { return 2 }
+    x: Pair
+    y: Pair
+    if x != y { return 3 }
+    y.value = 1
+    if x == y { return 4 }
+    return 0
+}

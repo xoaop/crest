@@ -273,16 +273,13 @@ void LLVMGenerator::gen_ir_unary(CIRInstructionRef inst, LLVMBasicBlockMapper& b
     auto op = unary_info.op;
     LLVMValueRef operand = get_llvm_val_of_inst(unary_info.operand_inst);
     TypeRef operand_type = curr_func_state.ctx.result_of(unary_info.operand_inst).actual_type();
-    LLVMTypeRef llvm_operand_type = get_llvm_type_from_type(operand_type);
 
     LLVMValueRef result;
 
     // 一元表达式（如负号）
     if (op == TokenType::Minus) {
         if (is_float_type(operand_type)) {
-            LLVMValueRef zero = LLVMConstReal(llvm_operand_type, 0.0);
-            result =
-                emit_binop(unit.builder, blk.last_frag_blk(), LLVMFSub, zero, operand, "fnegtmp");
+            result = emit_fneg(unit.builder, blk.last_frag_blk(), operand, "fnegtmp");
         } else {
             result = emit_neg(unit.builder, blk.last_frag_blk(), operand, "negtmp");
         }

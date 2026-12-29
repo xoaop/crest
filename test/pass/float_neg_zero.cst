@@ -1,0 +1,23 @@
+// @pass
+// @run
+
+Bits32 :: union { f: f32; u: u32; }
+Bits64 :: union { f: f64; u: u64; }
+neg32 :: (x: f32) -> f32 { return -x }
+neg64 :: (x: f64) -> f64 { return -x }
+
+main :: () -> i32 {
+    a: Bits32
+    b: Bits64
+    a.f = neg32(0.0f32)
+    b.f = neg64(0.0f64)
+    if a.u != 0x80000000 { return 1 }
+    if b.u != 0x8000000000000000 { return 2 }
+    a.f = neg32(a.f)
+    b.f = neg64(b.f)
+    if a.u != 0 || b.u != 0 { return 3 }
+    a.f = -0.0f32
+    b.f = -0.0f64
+    if a.u != 0x80000000 || b.u != 0x8000000000000000 { return 4 }
+    return 0
+}

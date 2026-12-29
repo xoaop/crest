@@ -58,6 +58,9 @@ LLVMValueRef emit_binop(
 LLVMValueRef emit_neg(
     LLVMBuilderRef b, LLVMBasicBlockRef bb, LLVMValueRef v, const char *name = ""
 );
+LLVMValueRef emit_fneg(
+    LLVMBuilderRef b, LLVMBasicBlockRef bb, LLVMValueRef v, const char *name = ""
+);
 LLVMValueRef emit_not(
     LLVMBuilderRef b, LLVMBasicBlockRef bb, LLVMValueRef v, const char *name = ""
 );

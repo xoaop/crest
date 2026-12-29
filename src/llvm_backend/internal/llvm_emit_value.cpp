@@ -266,7 +266,7 @@ LLVMValueRef LLVMGenerator::compare_two_values(
 
         // 空复杂类型视为相等
         if (result == nullptr) {
-            result = LLVMConstInt(LLVMInt1Type(), 1, false);
+            result = LLVMConstInt(LLVMInt1TypeInContext(g_llvm_session.ctx), 1, false);
         }
 
         if (is_not_equal) {
