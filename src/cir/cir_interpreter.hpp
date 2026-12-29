@@ -150,7 +150,7 @@ struct BlockFrame {
     CIRInstructionRef pc;
     isize end;
     EvalMode mode;
-    std::optional<CIRResultContext> ctx_override; // 包全局上下文切换（按需符号分析）
+    std::optional<CIRResultContext> ctx_override; // 上下文切换（按需符号分析）
     bool mark_done;    // 跑完时给块补 void 标记；按需求值单条指令的帧为 false
     bool done = false; // 块执行结束（Break 置位）
 };
@@ -184,8 +184,10 @@ struct Interpreter {
         std::optional<CIROperator> expected_op = std::nullopt, AnalyzeParams params = {}
     );
     void analyze_instruction_at(
-        CIRInstructionRef at_ref, std::optional<EvalMode> mode = std::nullopt
-    ); // 压单指令帧并当场跑完
+        CIRInstructionRef at_ref,
+        std::optional<CIRResultContext> ctx_override = std::nullopt,
+        std::optional<EvalMode> mode = std::nullopt
+    ); // 压单指令帧并当场跑完；传了 ctx_override 就用它，没传就继承当前帧
 
     void analyze_block(
         CIRBlockRef blk, std::optional<EvalMode> force_eval_mode = std::nullopt
@@ -244,6 +246,3 @@ public:
 
     Array<BlockFrame> frames;
 };
-
-// 按需分析一个符号：解析声明 → 建 CIR → 压单指令帧跑完。true=可读结果，false=循环依赖
-bool analyze_symbol(Interpreter& interp, SymbolInfoRef sym_ref);

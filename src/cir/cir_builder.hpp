@@ -19,12 +19,12 @@
 struct CIRBuilder;
 
 struct CIRBuildContext {
-    static CIRBuildContext init(xpAllocator allocator);
+    static CIRBuildContext init(xpAllocator allocator, ScopeRef scope, CIRBlockRef block);
     static void free(CIRBuildContext& ctx);
 
     xpAllocator allocator;
 
-    CIRPackageRef pkg;
+    CIRPackageRef pkg = nullptr;
     CIRFunctionDeclInfo *func;
     CIRInstructionRef func_body_block; // 函数体 Block 指令，return 就是 break 到此 block
     ScopeRef scope;
@@ -50,7 +50,10 @@ struct ScopeGuard {
 struct CIRBuilder {
     static CIRInstructionRef build_inst_for_const_decl(CIRBuildContext& ctx, Ast *const_decl_ast);
     static CIRInstructionRef build_inst_for_const_decl(Ast *const_decl_ast);
+    static CIRInstructionRef build_inst_for_import_decl(CIRBuildContext& ctx, Ast *import_ast);
+    static CIRInstructionRef build_inst_for_import_decl(Ast *import_ast);
     static CIRInstructionRef build_inst_for_global_var_decl(Ast *var_decl_ast);
+    static CIRInstructionRef build_inst_for_symbol_decl(SymbolInfoRef symbol);
     static CIRInstructionRef build_func_decl(
         CIRBuildContext& ctx, Ast *fd, std::optional<SymbolInfoRef> func_sym
     );

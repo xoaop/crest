@@ -20,7 +20,7 @@ constexpr CIRBlockRef INVALID_BLOCK = -1;
 constexpr isize INVALID_INST_INDEX = -1;
 
 struct CIRInstructionRef {
-    CIRPackageRef pkg;
+    CIRPackageRef pkg = nullptr;
     CIRBlockRef block_ref = INVALID_BLOCK;
     isize inst_index = INVALID_INST_INDEX;
 

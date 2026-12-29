@@ -63,8 +63,8 @@ LLVMTypeRef get_llvm_type_from_type(TypeRef type) {
             // TODO: 规范
             auto name_maybe = type->struct_info.hash_key.name;
             xpString name = name_maybe.has_value()
-                                ? get_global_string(name_maybe.value())
-                                : xp_make_string(stage_allocator(), "anonymous_struct");
+                ? get_global_string(name_maybe.value())
+                : xp_make_string(stage_allocator(), "anonymous_struct");
 
             LLVMTypeRef struct_ty = LLVMStructCreateNamed(
                 g_llvm_session.ctx, xp_string_to_c_style(name, stage_allocator())
@@ -130,8 +130,8 @@ LLVMTypeRef get_llvm_type_from_type(TypeRef type) {
 
             auto name_maybe = type->union_info.hash_key.name;
             xpString name = name_maybe.has_value()
-                                ? get_global_string(name_maybe.value())
-                                : xp_make_string(stage_allocator(), "anonymous_union");
+                ? get_global_string(name_maybe.value())
+                : xp_make_string(stage_allocator(), "anonymous_union");
 
             LLVMTypeRef struct_ty = LLVMStructCreateNamed(
                 g_llvm_session.ctx, xp_string_to_c_style(name, stage_allocator())

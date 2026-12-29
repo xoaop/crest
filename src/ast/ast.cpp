@@ -42,6 +42,28 @@ Ast ast_make(AstType type) {
     return ast;
 }
 
+void Ast::set_ast_symbol(SymbolInfoRef symbol) {
+    // 只有能被命名或被引用的节点才允许持有符号；其余节点保持无效引用。
+    switch (type) {
+        case AstType_ConstDecl:
+        case AstType_VariableDecl:
+        case AstType_Import:
+        case AstType_ParamDecl:
+        case AstType_TypeVariableDeclInParam:
+        case AstType_FunctionDeclValue:
+        case AstType_StructDeclValue:
+        case AstType_EnumDecl:
+        case AstType_UnionDecl:
+        case AstType_Ident:
+            break;
+        default:
+            ASSERT_MSG(false, "ast_symbol cannot be set on AstType_{}\n", ast_string(type));
+            break;
+    }
+
+    ast_symbol = symbol;
+}
+
 Ast *ast_alloc(AstType type, xpAllocator allocator) {
     Ast *a = cast(Ast *) xp_alloc(allocator, sizeof(Ast));
     *a = ast_make(type);
@@ -123,7 +145,7 @@ bool is_equal_compare_operator(TokenType t) {
 
 bool is_compare_operator(TokenType t) {
     return t == TokenType::LessThan || t == TokenType::LessEqual || t == TokenType::GreaterThan
-           || t == TokenType::GreaterEqual || is_equal_compare_operator(t);
+        || t == TokenType::GreaterEqual || is_equal_compare_operator(t);
 }
 
 bool is_operator_for_bool(TokenType t) {
@@ -136,12 +158,12 @@ bool is_logic_operator(TokenType t) {
 
 // 按位/移位：只接受整数操作数，结果为操作数类型（不返回 bool）
 bool is_bitwise_operator(TokenType t) {
-    return t == TokenType::And ||       // & (二元)
-           t == TokenType::Pipe ||      // |
-           t == TokenType::Caret ||     // ^ (二元)
-           t == TokenType::Tilde ||     // ~ (一元)
-           t == TokenType::ShiftLeft || // <<
-           t == TokenType::ShiftRight;  // >>
+    return t == TokenType::And ||    // & (二元)
+        t == TokenType::Pipe ||      // |
+        t == TokenType::Caret ||     // ^ (二元)
+        t == TokenType::Tilde ||     // ~ (一元)
+        t == TokenType::ShiftLeft || // <<
+        t == TokenType::ShiftRight;  // >>
 }
 
 bool is_return_bool_operator(TokenType t) {

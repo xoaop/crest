@@ -132,17 +132,17 @@ static std::string find_vs_install() {
         return "";
     }
     const fs::path vswhere = std::filesystem::path(as_u8(pf86)) / "Microsoft Visual Studio"
-                             / "Installer" / "vswhere.exe";
+        / "Installer" / "vswhere.exe";
     std::error_code ec;
     if (!fs::is_regular_file(vswhere, ec)) {
         return "";
     }
 
     std::string cmd = "\"" + vswhere.string()
-                      + "\""
-                        " -latest -products *"
-                        " -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64"
-                        " -property installationPath";
+        + "\""
+          " -latest -products *"
+          " -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64"
+          " -property installationPath";
     std::string out = run_capture(cmd);
     trim_ws(out);
     return out;

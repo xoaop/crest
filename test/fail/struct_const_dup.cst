@@ -1,0 +1,11 @@
+// @fail
+// @error "repeated definition"
+
+S :: struct {
+    A :: 1;
+    A :: 2;
+}
+
+main :: () -> i32 {
+    return S.A;
+}

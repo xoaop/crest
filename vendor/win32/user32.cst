@@ -1,3 +1,4 @@
+#import "vendor/win32/windows.cst"
 // user32.dll
 
 RegisterClassExW :: (wnd_class: *WNDCLASSEXW) -> ATOM extern_C

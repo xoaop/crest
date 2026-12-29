@@ -1,7 +1,7 @@
 // @pass
 // @run
 
-import "foo"
+#import "foo"
 
 // 被调方在别的包: 泛型信息随 CIR FunctionDecl 走, 调用点在解释期才实例化
 main :: () -> i32 {

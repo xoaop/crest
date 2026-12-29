@@ -1,6 +1,5 @@
 #pragma once
 
-#include <optional>
 #include <functional>
 #include <type_traits>
 
@@ -25,12 +24,6 @@ enum class SymbolState {
     Error     // 定义求值失败
 };
 
-enum class ValueStoreType {
-    Nothing,
-    InSymbolInfo,
-    InCIRInstruction,
-};
-
 struct SymbolInfo {
     GlobalStringIndex name;
     SymbolState state;
@@ -40,14 +33,10 @@ struct SymbolInfo {
 
     bool no_shadow = false; // true = 不可被遮蔽，子 scope 不能出现同名符号
 
-    ValueStoreType value_store_type;
-
-public: // @NOTE: 注意使用
-    union {
-        Value value;
-        CIRInstResultRef inst_key; // 该符号是由哪个CIR指令定义的,
-                                   // 用于在求值过程中定位到唯一的符号定义, 以便处理循环依赖等情况
-    };
+public:                                                        // @NOTE: 注意使用
+    CIRInstResultRef inst_key = CIRInstResultRef::INVALID_REF; // 该符号是由哪个CIR指令定义的,
+                                                               // 用于在求值过程中定位到唯一的符号定义,
+                                                               // 以便处理循环依赖等情况
 
 public:
     SymbolInfo();
@@ -55,20 +44,17 @@ public:
     SymbolInfo& operator=(const SymbolInfo& other);
 
     CIRInstResultRef val_as_inst_key() const;
-    CIRInstResult result(std::optional<FuncCallKey> key = std::nullopt) const;
-    void val(Value new_val);
+    CIRInstResult result(CIRResultInstanceRef instance = CIRResultInstanceRef::INVALID_REF) const;
     void val(CIRInstResultRef new_key);
 
     bool is_var_decl();
     bool is_const_decl();
     bool is_const_decl_and_func();
+    bool is_import_decl();
     bool is_built_in();
     bool has_val() const;
 };
 
-SymbolInfo make_symbol(
-    GlobalStringIndex name, Value value, AstFile *file, Ast *ast
-);
 SymbolInfo make_symbol(GlobalStringIndex name, AstFile *file, Ast *ast);
 
 struct SymbolTable {
@@ -104,9 +90,7 @@ template <> struct std::formatter<SymbolTable> {
     template <typename FormatContext>
     auto format(const SymbolTable& symbol_table, FormatContext& ctx) const {
         for (const auto& entry : symbol_table.symbols) {
-            std::format_to(
-                ctx.out(), "  '{}': {}\n", get_global_string(entry.key), *entry.value
-            );
+            std::format_to(ctx.out(), "  '{}': {}\n", get_global_string(entry.key), *entry.value);
         }
         return ctx.out();
     }

@@ -1,0 +1,14 @@
+// @fail
+// @error "循环依赖"
+
+Bad :: $(T: type) -> type {
+    return struct {
+        A :: B;
+        B :: A;
+    };
+}
+
+main :: () -> i32 {
+    B :: Bad(i32);
+    return B.A;
+}

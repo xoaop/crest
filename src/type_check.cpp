@@ -254,7 +254,7 @@ bool check_explicit_type_cast(TypeRef casted_expr_type, TypeRef target_type) {
 
         // 前提: 元素类型相同。slice的.ptr需要稳定地址，由调用点检查操作数是否为lvalue
         return target_type->struct_info.struct_fields[0].type->pointed_type
-               == casted_expr_type->array_info.element_type;
+            == casted_expr_type->array_info.element_type;
     } else if (is_enum_type(casted_expr_type)) {
         // 枚举类型可以转化为其底层整数类型
         if (casted_expr_type->enum_info.element_type == target_type) {
@@ -278,11 +278,11 @@ bool check_implicit_type_cast(TypeRef casted_expr_type, TypeRef target_type) {
     } else if (is_array_type(casted_expr_type) && is_slice_struct_type(target_type)) {
         // 数组可以转化为元素类型相同的 slice 结构体类型
         return target_type->struct_info.struct_fields[0].type->pointed_type
-               == casted_expr_type->array_info.element_type;
+            == casted_expr_type->array_info.element_type;
     } else if (is_untyped_type(casted_expr_type) && is_certain_type(target_type)) {
         // untyped_int 只能确定成整数，untyped_float 只能确定成浮点
         return (casted_expr_type == easy_type(Type_untyped_int) && is_integer_type(target_type))
-               || (casted_expr_type == easy_type(Type_untyped_float) && is_float_type(target_type));
+            || (casted_expr_type == easy_type(Type_untyped_float) && is_float_type(target_type));
     }
 
     return false;

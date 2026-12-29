@@ -17,7 +17,7 @@ void init_llvm() {
     LLVMInitializeNativeAsmParser();
     LLVMInitializeNativeDisassembler();
 
-    // 全局会话创建一次（跨 package 共享）：ctx + target_machine + target_data
+    // 全局会话创建一次：ctx + target_machine + target_data
     ASSERT(!context()->target_triple.empty());
     const char *triple = context()->target_triple.c_str();
     LLVMTargetRef target;

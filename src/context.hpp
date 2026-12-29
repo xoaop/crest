@@ -53,6 +53,9 @@ struct Context {
     // 本次编译纳入的所有源文件
     Array<AstFile *> ast_files;
 
+    // import 命名空间 struct 类型（同一文件唯一）
+    xpHashMap<AstFile *, TypeRef> import_struct_types;
+
     ErrorReporter reporter;
 
     isize total_source_lines = 0;
@@ -62,8 +65,7 @@ struct Context {
     // 所有声明的 SymbolInfo，身份独立于 scope 绑定
     SlotMap<SymbolInfo> all_symbols;
 
-    SlotMap<CIRPackage> all_cir_packages;
-    CIRPackageRef cir_package = CIRPackageRef::INVALID_REF;
+    CIRPackage cir_package;
     lcir::Module lcir_module;
 
     // 编译期产出的 Value 槽（字面量字节、变量槽）：permanent，不回收
@@ -75,8 +77,6 @@ struct Context {
     CoroutineManager coroutine_manager;
     ThreadPool *thread_pool;
 };
-
-CIRPackageRef get_cir_package();
 
 const CIRInstruction& inst(CIRInstructionRef ref);
 

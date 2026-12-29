@@ -6,24 +6,8 @@ Context *context() {
     return &global_context;
 }
 
-CIRPackageRef get_cir_package() {
-    if (context()->cir_package == CIRPackageRef::INVALID_REF) {
-        CIRPackage cir = make_cir_package(permanent_allocator());
-
-        CIRPackageRef ref{context()->all_cir_packages.insert(cir)};
-
-        CIRPackage& created = context()->all_cir_packages[ref.key];
-        created.self_ref = ref;
-        created.top_blk = created.create_block(true, true, false, false);
-
-        context()->cir_package = ref;
-    }
-
-    return context()->cir_package;
-}
-
 const CIRInstruction& inst(CIRInstructionRef ref) {
-    ASSERT(ref.pkg != CIRPackageRef::INVALID_REF);
+    ASSERT(ref.pkg != nullptr);
     return ref.pkg->inst(ref);
 }
 

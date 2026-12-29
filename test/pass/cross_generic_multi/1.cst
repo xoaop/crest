@@ -1,7 +1,7 @@
 // @pass
 // @run
 
-import "foo"
+#import "foo"
 
 main :: () -> i32 {
     // quad 的体会在 foo 包内实例化 twice(i32)：foo 模块多出一个 main 没引用的 twice 实例

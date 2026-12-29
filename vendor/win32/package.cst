@@ -1,0 +1,5 @@
+#import "vendor/win32/windows.cst"
+#import "vendor/win32/gdi32.cst"
+#import "vendor/win32/kernel32.cst"
+#import "vendor/win32/opengl32.cst"
+#import "vendor/win32/user32.cst"

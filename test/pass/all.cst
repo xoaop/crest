@@ -1,9 +1,8 @@
 // @pass
 // @run
 
-C :: import "std/c"
+C :: #import "std/c/lib.cst"
 
-std :: import "std"
 
 
 main :: () -> i32 {

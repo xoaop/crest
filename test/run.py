@@ -90,8 +90,8 @@ def error_count_of(output):
 
 
 def lib_stem(item):
-    """Library name stem: crest derives it from the main package path."""
-    return item.stem if item.is_file() else item.name
+    """Library name stem: crest derives it from the main source file stem."""
+    return entry_source(item).stem
 
 
 def entry_source(item):

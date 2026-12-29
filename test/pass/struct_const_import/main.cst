@@ -1,0 +1,10 @@
+// @pass
+// @run
+
+#import "mod.cst"
+
+main :: () -> i32 {
+    if Mod.get_secret() != 42 { return 1; }
+    if Mod.PUB != 10 { return 2; }
+    return 0;
+}

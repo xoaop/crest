@@ -1,5 +1,5 @@
 
-import "foo"
+#import "foo"
 
 
 func_in_same_pkg_diff_file :: () -> i32 {
@@ -22,4 +22,9 @@ test_slice :: () -> void {
 
 
     return;
+}
+
+test_struct :: struct {
+    a : i32;
+    b : f32;
 }

@@ -1,8 +1,8 @@
 // @pass
 // @run
 
-import "foo"
-import "std/c"
+#import "foo"
+#import "std/c/lib.cst"
 
 main :: () -> i32 {
     // 跨包顺序无关：LATE 声明在 foo 里 bar 之后，从编译期实例里按需分析

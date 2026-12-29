@@ -9,14 +9,6 @@ CIRResultContext CIRResultContext::create(CIRPackageRef pkg) {
     return ctx;
 }
 
-CIRPackageRef CIRResultContext::pkg() const {
-    return pkg_ref;
-}
-
-void CIRResultContext::set_pkg(CIRPackageRef new_pkg) {
-    pkg_ref = new_pkg;
-}
-
 void CIRResultContext::enter_call(FuncCallKey key, CIRResultInstanceRef parent) {
     key_ref = key;
     instance_ref = pkg_ref->get_or_init_result_instance(key, parent);
@@ -56,10 +48,8 @@ const CIRInstResult *CIRResultContext::result_ptr_of(CIRInstructionRef ref) cons
     return pkg_ref->find_result(ref, instance_ref);
 }
 
-const CIRInstResult *CIRResultContext::result_ptr_in_curr_instance_and_pkg(
-    CIRInstructionRef ref
-) const {
-    return pkg_ref->find_result_in_curr_instance_and_pkg(ref, instance_ref);
+const CIRInstResult *CIRResultContext::result_ptr_in_curr_instance(CIRInstructionRef ref) const {
+    return pkg_ref->find_result_in_curr_instance(ref, instance_ref);
 }
 
 CIRResultState CIRResultContext::result_state(CIRInstructionRef ref) const {
@@ -117,8 +107,8 @@ bool CIRResultContext::has_result_val(CIRInstructionRef ref) const {
     return result_value_opt(ref).has_value();
 }
 
-bool CIRResultContext::has_result_val_in_curr_instance_and_pkg(CIRInstructionRef ref) const {
-    const CIRInstResult *res = result_ptr_in_curr_instance_and_pkg(ref);
+bool CIRResultContext::has_result_val_in_curr_instance(CIRInstructionRef ref) const {
+    const CIRInstResult *res = result_ptr_in_curr_instance(ref);
     return res != nullptr && res->state == CIRResultState::WholeValue;
 }
 

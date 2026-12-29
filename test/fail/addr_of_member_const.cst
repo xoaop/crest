@@ -1,0 +1,14 @@
+// @fail
+// @error "不能对非左值表达式取地址"
+
+S :: struct {
+    x: i32;
+
+    C :: 7;
+}
+
+main :: () -> i32 {
+    p := &S.C;
+    if ^p != 7 { return 1; }
+    return 0;
+}

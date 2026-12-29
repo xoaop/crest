@@ -297,10 +297,9 @@ LLVMValueRef LLVMGenerator::gen_ir_call_result_by_abi(
         );
         LLVMValueRef vals[2] = {nullptr, nullptr};
         for (int k = 0; k < plan.ret_chunks; k++) {
-            vals[k] =
-                plan.ret_chunks == 1
-                    ? call_result
-                    : emit_extract_value(unit.builder, bb, call_result, (unsigned)k, "abichunk");
+            vals[k] = plan.ret_chunks == 1
+                ? call_result
+                : emit_extract_value(unit.builder, bb, call_result, (unsigned)k, "abichunk");
         }
 
         gen_ir_store_chunks(bb, tmp, vals, plan.ret_chunks);
@@ -371,7 +370,7 @@ static void check_one_extern_c_symbol(
         return;
     }
 
-    // 文件作用域下的定义是内部链接，包外看不到，不参与跨包比对
+    // 文件作用域下的定义是内部链接，不参与符号比对
     if (fd.linkage == lcir::FunctionDecl::Linkage::InternalDefinition) {
         return;
     }
@@ -395,9 +394,7 @@ static void check_one_extern_c_symbol(
         );
     } else if (prev->is_definition && is_definition) {
         context()->reporter.report_error(
-            inst.src_loc,
-            "extern \"C\" 符号 '{}' 重复定义",
-            fd.raw_name
+            inst.src_loc, "extern \"C\" 符号 '{}' 重复定义", fd.raw_name
         );
     }
 

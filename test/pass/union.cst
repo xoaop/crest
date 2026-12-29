@@ -1,7 +1,7 @@
 // @pass
 // @run
 
-import "std/c"
+#import "std/c/lib.cst"
 
 U :: union {
     a: i32;

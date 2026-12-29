@@ -1,0 +1,12 @@
+// @fail
+// @error "循环依赖"
+
+S :: struct {
+    A :: B;
+    B :: C;
+    C :: A;
+}
+
+main :: () -> i32 {
+    return S.A;
+}

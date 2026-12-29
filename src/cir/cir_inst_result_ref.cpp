@@ -7,7 +7,7 @@ CIRInstResultRef CIRInstResultRef::init(CIRInstructionRef ref, CIRResultInstance
 }
 
 CIRInstResult *CIRInstResultRef::operator->() const {
-    ASSERT(inst_ref.pkg != CIRPackageRef::INVALID_REF);
+    ASSERT(inst_ref.pkg != nullptr);
     return &inst_ref.pkg->result_of(inst_ref, result_instance);
 }
 

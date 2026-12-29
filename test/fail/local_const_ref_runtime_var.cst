@@ -1,0 +1,8 @@
+// @fail
+// @error "没有编译期值"
+
+main :: () -> i32 {
+    v: i32 = 9;
+    C :: v;
+    return C;
+}

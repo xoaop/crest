@@ -166,12 +166,12 @@ struct EnumFieldInit {
 };
 
 struct CIRFunctionDeclInfo {
-    SymbolInfoRef symbol; // 绑定的符号（跨包引用/导出发符号名用）
+    SymbolInfoRef symbol; // 绑定的符号（跨文件引用/导出发符号名用）
 
     [[= CIRFieldTag::ChildBlock]] CIRInstructionRef body_inst;
     CIRInstructionRef return_type_inst; // 返回类型 block 引用, nullopt 表示返回类型由返回值推导
-    Array<CIRInstructionRef>
-        arg_type_insts; // 每个参数的类型 block 引用（与 args 平行，var_arg 为 INVALID_INST）
+    Array<CIRInstructionRef> arg_type_insts; // 每个参数的类型 block 引用（与 args 平行，var_arg 为
+                                             // INVALID_INST）
     Array<CIRInstructionRef> arg_decl_insts; // 每个参数的 VariableDecl 指令引用
     isize return_count;                      // 返回值数量
     bool is_extern_c;                        // 是否是 extern "C" 函数
@@ -197,8 +197,8 @@ struct CIRFunctionDeclInfo {
 
 struct CIRCondBrInfo {
     CIRInstructionRef condition_inst;
-    [[= CIRFieldTag::ChildBlock]] CIRBlockRef
-        true_block; // 直接持有子 Block（不插入父块，避免双引用）
+    [[= CIRFieldTag::ChildBlock]] CIRBlockRef true_block; // 直接持有子
+                                                          // Block（不插入父块，避免双引用）
     [[= CIRFieldTag::ChildBlock]] CIRBlockRef false_block;
     bool is_short_circuit = false; // &&/|| 短路 CondBr：cond 已知时死分支（右操作数）整体跳过
 
@@ -298,8 +298,8 @@ struct CIRCastInfo {
 struct CIRFieldAccessInfo {
     CIRInstructionRef parent_inst;
     GlobalStringIndex field_name;
-    CIRInstructionRef field_index_inst =
-        INVALID_INST; // 非 INVALID 时按编译期常量下标取字段（get_field）
+    CIRInstructionRef field_index_inst = INVALID_INST; // 非 INVALID
+                                                       // 时按编译期常量下标取字段（get_field）
 
     CIR_REFS(&CIRFieldAccessInfo::parent_inst, &CIRFieldAccessInfo::field_index_inst)
 };
@@ -361,6 +361,10 @@ struct CIRAnonStructTypeInfo {
 struct CIRGetOrInitStructInfo {
     Ast *decl_ast;
     SymbolInfoRef symbol; // 可选的 ConstDecl 绑定符号，未完成类型创建后立即注册（自引用字段）
+    ScopeRef scope;       // resolve 建的 struct scope（含 :: 成员常量）
+    // 非空 = builder 已建好的全局唯一类型（如 import struct），解释器直接转发；
+    // 空 = 普通 struct，解释器按 decl_ast/symbol 现场造壳（逐实例）
+    TypeRef shared_type = nullptr;
 };
 
 struct CIRStructFieldInfo {
@@ -676,11 +680,10 @@ template <typename T> struct CIRFields {
     ) {
         std::vector<std::tuple<std::string, std::string>> out;
 
-        template for (constexpr auto m : std::define_static_array(
-                          std::meta::nonstatic_data_members_of(
-                              ^^T, std::meta::access_context::current()
-                          )
-                      )) {
+        template for (
+            constexpr auto m : std::define_static_array(
+                std::meta::nonstatic_data_members_of(^^T, std::meta::access_context::current())
+            )) {
             out.emplace_back(
                 std::meta::identifier_of(m),
                 CIRFormat<std::remove_cvref_t<decltype(p.[:m:])>>::as_string(p.[:m:])

@@ -8,7 +8,7 @@
 struct CIRInstResult;
 
 // 引用 CIRPackage 中某个指令的结果值
-// 值总在某张 CIRResultInstance 里：result_instance 为空 → 包级那张；否则 → 实例自己那张
+// 值总在某张 CIRResultInstance 里：result_instance 为空 → root 那张；否则 → 实例自己那张
 struct CIRInstResultRef {
     static const CIRInstResultRef INVALID_REF;
 

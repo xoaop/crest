@@ -1,0 +1,11 @@
+// @fail
+// @error "conflicts with constant declaration"
+
+S :: struct {
+    x: i32;
+    x :: 1;
+}
+
+main :: () -> i32 {
+    return S.x;
+}

@@ -1,0 +1,12 @@
+// @pass
+// @run
+
+S :: struct {
+    x: i32;
+    C :: 10;
+}
+
+main :: () -> i32 {
+    s: S = S.{ 1 };
+    return s.C - 10;
+}

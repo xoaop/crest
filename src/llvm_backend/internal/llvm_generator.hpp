@@ -109,7 +109,9 @@ struct LLVMGenerator {
     );
     void gen_ir_binary_expr(CIRInstructionRef inst, LLVMBasicBlockMapper& blk);
     void gen_ir_unary(CIRInstructionRef inst, LLVMBasicBlockMapper& blk);
-    xpString gen_ir_module(const lcir::Module& mod, LLVMIRGenerateConfig config, xpString source_path);
+    xpString gen_ir_module(
+        const lcir::Module& mod, LLVMIRGenerateConfig config, xpString source_path
+    );
 
     LLVMValueRef gen_ir_cast(
         LLVMBasicBlockRef bb, TypeRef from_type, TypeRef to_type, LLVMValueRef value

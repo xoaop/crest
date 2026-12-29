@@ -7,4 +7,8 @@ assert :: (condition: bool) -> void {
     return;
 }
 
+#under_is_file_scope
+
+#import "std/c/lib.cst"
+
 

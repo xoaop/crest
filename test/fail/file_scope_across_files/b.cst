@@ -1,3 +1,8 @@
+// @fail
+// @error "undefined symbol 'hidden'"
+
+#import "a.cst"
+
 use :: () -> i32 {
     return hidden;
 }

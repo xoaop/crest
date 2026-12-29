@@ -31,11 +31,10 @@ ValueResult exec_binary(Value& v1, Value& v2, TokenType op_type) {
     bool is_bool = v1.type == easy_type(Type_bool) && v2.type == easy_type(Type_bool);
     bool is_enum = is_enum_type(v1.type) && is_enum_type(v2.type);
     bool is_type = is_type_type(v1.type) && is_type_type(v2.type)
-                   && v1.actual_type() == ActualValueType::Type
-                   && v2.actual_type() == ActualValueType::Type;
+        && v1.actual_type() == ActualValueType::Type && v2.actual_type() == ActualValueType::Type;
     bool is_pointer = is_pointer_type(v1.type) && is_pointer_type(v2.type);
     bool is_aggregate = (is_struct_type(v1.type) && is_struct_type(v2.type))
-                        || (is_array_type(v1.type) && is_array_type(v2.type));
+        || (is_array_type(v1.type) && is_array_type(v2.type));
 
     bool is_int_overflow = false;
     switch (op_type) {
@@ -299,7 +298,7 @@ ValueResult exec_binary(Value& v1, Value& v2, TokenType op_type) {
                 overflowed = check_integer_overflow(result.integer_val(), v1.type);
             } else {
                 overflowed = result.integer_val() < INT64_MIN
-                             || result.integer_val() > static_cast<i128>(UINT64_MAX);
+                    || result.integer_val() > static_cast<i128>(UINT64_MAX);
             }
         } else if (is_float_or_untyped) {
             if (is_certain_type(v1.type)) {

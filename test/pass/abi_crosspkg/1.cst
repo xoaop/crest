@@ -2,7 +2,7 @@
 // @run
 
 // 跨包 ABI：结构体 sret 返回、byval 传参、i64 返回、结构体经运行期 if 汇合、跨包函数指针
-FOO :: import "foo"
+FOO :: #import "foo"
 
 locadd :: (x: i32) -> i32 { return x + 100; }
 

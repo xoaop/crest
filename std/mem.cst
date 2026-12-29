@@ -1,5 +1,3 @@
-import "std/c"
-
 mem_copy :: (dest: []u8, src: []u8) -> void {
     n := src.count;
     if dest.count < n {
@@ -22,3 +20,7 @@ mem_set :: (dest: []u8, byte: u8) -> void {
     memset(cast(*void) dest.data, cast(i32) byte, cast(u64) dest.count);
     return;
 }
+
+#under_is_file_scope
+
+#import "std/c"

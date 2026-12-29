@@ -1,0 +1,10 @@
+// @fail
+// @error "实例字段"
+
+S :: struct {
+    x: i32;
+}
+
+main :: () -> i32 {
+    return S.x;
+}

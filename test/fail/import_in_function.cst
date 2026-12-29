@@ -1,0 +1,7 @@
+// @fail
+// @error "#import 只能出现在文件顶层"
+
+main :: () -> i32 {
+    lib :: #import "missing.cst"
+    return 0;
+}

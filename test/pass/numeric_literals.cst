@@ -1,7 +1,7 @@
 // @pass
 // @run
 
-import "std/c"
+#import "std/c/lib.cst"
 
 main :: () -> i32 {
     // hex（含字母）

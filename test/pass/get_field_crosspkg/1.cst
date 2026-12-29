@@ -1,7 +1,7 @@
 // @pass
 // @run
 
-import "foo"
+#import "foo"
 
 // 结构体类型定义在主包，反射在 foo 包里的泛型实例中做
 Point :: struct { x: i32; y: i32; }

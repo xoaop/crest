@@ -126,5 +126,5 @@ hash_map_fix_remove :: $(K: type, V: type, Capacity: isize) -> ? {
 
 #under_is_file_scope
 
-
-c :: import "std/c"
+c :: #import "std/c"
+#import "std/hash_map.cst"

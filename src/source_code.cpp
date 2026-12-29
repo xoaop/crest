@@ -83,12 +83,11 @@ xpString get_line_str_of_pos(SourceCode code, BytePos pos, xpAllocator allocator
     BytePos line_start_pos =
         code.line_start_indices
             [line_index - 1]; // line_index从1开始计数，所以要减1得到正确的行起始位置
-    BytePos line_end_pos =
-        (line_index < line_count)
-            ? code.line_start_indices[line_index] - 1
-            : xp_string_count(
-                  code.code_string
-              ); // 如果是最后一行，行结束位置就是code_string的长度，否则就是下一行的起始位置减1
+    BytePos line_end_pos = (line_index < line_count)
+        ? code.line_start_indices[line_index] - 1
+        : xp_string_count(
+              code.code_string
+          ); // 如果是最后一行，行结束位置就是code_string的长度，否则就是下一行的起始位置减1
 
     xpString line_str = xp_make_string_capacity(
         allocator, code.code_string + line_start_pos, line_end_pos - line_start_pos

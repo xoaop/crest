@@ -44,6 +44,14 @@ const CIRBlock& CIRPackage::block(CIRBlockRef ref) const {
     return blocks[ref];
 }
 
+CIRBlock::InstRefIter CIRBlock::begin() const {
+    return {CIRInstructionRef{self, 0, &context()->cir_package}};
+}
+
+CIRBlock::InstRefIter CIRBlock::end() const {
+    return {CIRInstructionRef{self, static_cast<isize>(insts.count()), &context()->cir_package}};
+}
+
 CIRBlockRef CIRPackage::create_block(
     bool is_comptime, bool immediate_eval, bool is_loop, bool yields_value, ScopeRef scope
 ) {
@@ -56,14 +64,12 @@ CIRBlockRef CIRPackage::create_block(
     blk.scope = scope;
     CIRBlockRef ref = blocks.count;
     blk.self = ref;
-    blk.cir_package = self_ref;
     blocks.push_back(blk);
     return ref;
 }
 
 CIRResultInstanceRef CIRPackage::root_instance() const {
     CIRResultInstanceRef r;
-    r.cir_package = self_ref;
     r.index = 0;
     return r;
 }
@@ -78,7 +84,6 @@ CIRResultInstanceRef CIRPackage::get_or_init_result_instance(
     result_instances.push_back(CIRResultInstance::init(permanent_allocator(), parent));
 
     CIRResultInstanceRef r;
-    r.cir_package = self_ref;
     r.index = (isize)result_instances.count - 1;
     result_instance_map.insert(key, r);
     return r;
@@ -103,7 +108,7 @@ const CIRInstResult *CIRPackage::find_result(
     return root_instance()->find_along_chain(ref);
 }
 
-const CIRInstResult *CIRPackage::find_result_in_curr_instance_and_pkg(
+const CIRInstResult *CIRPackage::find_result_in_curr_instance(
     CIRInstructionRef ref, CIRResultInstanceRef instance
 ) const {
     if (instance != CIRResultInstanceRef::INVALID_REF) {
@@ -277,16 +282,14 @@ static void dump_cir_block(CIRPackage *pkg, CIRBlockRef block, isize depth) {
         line += op_name;
         line.append(op_name.size() < 15 ? 15 - op_name.size() : 1, ' ');
 
-        template for (constexpr auto e :
-                      std::define_static_array(std::meta::enumerators_of(^^CIROperator))) {
+        template for (
+            constexpr auto e : std::define_static_array(std::meta::enumerators_of(^^CIROperator))) {
             if (inst.op == [:e:]) {
                 const auto& payload = inst.info<([:e:])>();
 
                 // 布局在这一层定：每字段一格 " 名字=值"
-                for (auto& [name, value] :
-                     CIRFields<std::remove_cvref_t<decltype(payload)>>::field_strings(
-                         inst, payload
-                     )) {
+                for (auto& [name, value] : CIRFields<
+                         std::remove_cvref_t<decltype(payload)>>::field_strings(inst, payload)) {
                     line += ' ';
                     line += name;
                     line += '=';
@@ -335,17 +338,18 @@ static void dump_cir_block(CIRPackage *pkg, CIRBlockRef block, isize depth) {
         println_err("{}", line);
 
         // 子块：payload 里带 CIRFieldTag::ChildBlock 注解的字段，一律就地展开（层层包裹）
-        template for (constexpr auto e :
-                      std::define_static_array(std::meta::enumerators_of(^^CIROperator))) {
+        template for (
+            constexpr auto e : std::define_static_array(std::meta::enumerators_of(^^CIROperator))) {
             if (inst.op == [:e:]) {
                 const auto& payload = inst.info<([:e:])>();
                 using Payload = std::remove_cvref_t<decltype(payload)>;
 
-                template for (constexpr auto m : std::define_static_array(
-                                  std::meta::nonstatic_data_members_of(
-                                      ^^Payload, std::meta::access_context::current()
-                                  )
-                              )) {
+                template for (
+                    constexpr auto m : std::define_static_array(
+                        std::meta::nonstatic_data_members_of(
+                            ^^Payload, std::meta::access_context::current()
+                        )
+                    )) {
                     if constexpr (has_annotation(m, CIRFieldTag::ChildBlock)) {
                         dump_cir_block(pkg, child_block_of(payload.[:m:]), depth + 1);
                     }

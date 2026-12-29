@@ -15,8 +15,7 @@
 //
 
 SymbolInfo::SymbolInfo() {
-    value_store_type = ValueStoreType::Nothing;
-    value = make_value();
+    inst_key = CIRInstResultRef::INVALID_REF;
 }
 
 SymbolInfo::SymbolInfo(const SymbolInfo& other) {
@@ -30,22 +29,8 @@ SymbolInfo& SymbolInfo::operator=(const SymbolInfo& other) {
     return *this;
 }
 
-CIRInstResult SymbolInfo::result(std::optional<FuncCallKey> key) const {
-    if (value_store_type == ValueStoreType::InSymbolInfo) {
-        CIRInstResult r;
-        r.set_type(value.type);
-        r.set_val(value);
-        return r;
-    }
-    if (value_store_type == ValueStoreType::InCIRInstruction) {
-        CIRResultInstanceRef instance = CIRResultInstanceRef::INVALID_REF;
-        if (key.has_value()) {
-            if (auto *entry =
-                    xp_hash_map_get(inst_key.inst_ref.pkg->result_instance_map, key.value())) {
-                instance = *entry;
-            }
-        }
-
+CIRInstResult SymbolInfo::result(CIRResultInstanceRef instance) const {
+    if (has_val()) {
         if (const CIRInstResult *res =
                 inst_key.inst_ref.pkg->find_result(inst_key.inst_ref, instance)) {
             return *res;
@@ -56,16 +41,11 @@ CIRInstResult SymbolInfo::result(std::optional<FuncCallKey> key) const {
 }
 
 CIRInstResultRef SymbolInfo::val_as_inst_key() const {
-    ASSERT(value_store_type == ValueStoreType::InCIRInstruction);
+    ASSERT(has_val());
     return inst_key;
 }
 
-void SymbolInfo::val(Value new_val) {
-    value_store_type = ValueStoreType::InSymbolInfo;
-    value = new_val;
-}
 void SymbolInfo::val(CIRInstResultRef new_key) {
-    value_store_type = ValueStoreType::InCIRInstruction;
     inst_key = new_key;
 }
 
@@ -88,7 +68,15 @@ bool SymbolInfo::is_const_decl_and_func() {
         return false;
 
     return ast->type == AstType_ConstDecl && ast->ConstDecl.value_ast != nullptr
-           && ast->ConstDecl.value_ast->type == AstType_FunctionDeclValue;
+        && ast->ConstDecl.value_ast->type == AstType_FunctionDeclValue;
+}
+
+bool SymbolInfo::is_import_decl() {
+    if (ast == nullptr) {
+        return false;
+    }
+
+    return ast->type == AstType_Import && ast->Import.name != GLOBAL_STRING_NONE;
 }
 
 bool SymbolInfo::is_built_in() {
@@ -99,27 +87,15 @@ bool SymbolInfo::is_built_in() {
 }
 
 bool SymbolInfo::has_val() const {
-    return value_store_type != ValueStoreType::Nothing;
-}
-
-SymbolInfo make_symbol(
-    GlobalStringIndex name, Value value, AstFile *file, Ast *ast
-) {
-    SymbolInfo info{};
-    info.name = name;
-    info.val(value);
-    info.file = file;
-    info.ast = ast;
-    info.state = SymbolState::Solved;
-    return info;
+    return inst_key != CIRInstResultRef::INVALID_REF;
 }
 
 SymbolInfo make_symbol(GlobalStringIndex name, AstFile *file, Ast *ast) {
-    SymbolInfo info = make_symbol(name, make_value(), file, ast);
+    SymbolInfo info{};
+    info.name = name;
+    info.file = file;
+    info.ast = ast;
     info.state = SymbolState::Unsolved;
-
-    info.value_store_type = ValueStoreType::Nothing;
-    info.value = make_value();
     return info;
 }
 

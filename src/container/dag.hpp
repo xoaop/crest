@@ -106,7 +106,7 @@ template <typename K> struct DAG {
 
     bool has_node(K node) const {
         return xp_hash_map_get(deps, node) != nullptr
-               || xp_hash_map_get(dependents, node) != nullptr;
+            || xp_hash_map_get(dependents, node) != nullptr;
     }
 
     bool has_dependents(K node) const {

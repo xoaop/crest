@@ -216,3 +216,8 @@ hash_map_free :: $(K: type, V: type) -> ? {
         return;
     };
 }
+
+#under_is_file_scope
+
+#import "std/allocator.cst"
+#import "std/mem.cst"

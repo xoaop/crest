@@ -18,7 +18,7 @@ enum class ScopeType {
     Global,
 
     // 文件对外可见作用域，包括:
-    // 文件自身 public 声明，以及 public import 的 package
+    // 文件自身 public 声明，以及 public import 的文件
     PublicFile,
 
     // 文件内部作用域，包括:

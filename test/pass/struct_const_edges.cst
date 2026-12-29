@@ -1,0 +1,47 @@
+// @pass
+// @run
+
+Outer :: struct {
+    inner: Inner;
+
+    Inner :: struct {
+        owner: *Outer;
+        tag: Kind;
+    };
+
+    Kind :: enum u8 {
+        A;
+        B;
+    };
+
+    id :: (x: $T) -> T {
+        return x;
+    };
+
+    FROM_BELOW :: LATER_CONST;
+}
+
+LATER_CONST :: 55;
+
+main :: () -> i32 {
+    if Outer.FROM_BELOW != 55 { return 1; }
+    if Outer.id(123) != 123 { return 2; }
+    if Outer.Kind.B != Outer.Kind.B { return 3; }
+
+    Local :: struct {
+        a: i32;
+        X :: Y + 2;
+        Y :: 8;
+        get :: () -> i32 {
+            return X;
+        };
+    };
+
+    if Local.X != 10 { return 4; }
+    if Local.get() != 10 { return 5; }
+
+    o: Outer = Outer.{ Outer.Inner.{ null, Outer.Kind.A } };
+    if o.inner.tag != Outer.Kind.A { return 6; }
+
+    return 0;
+}

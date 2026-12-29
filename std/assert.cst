@@ -8,4 +8,4 @@ assert :: (cond: bool) -> void {
 
 #under_is_file_scope
 
-C :: import "std/c"
+C :: #import "std/c"

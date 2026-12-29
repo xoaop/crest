@@ -1,7 +1,7 @@
 // @pass
 // @run
 
-import "std/c"
+#import "std/c/lib.cst"
 
 // 顺序无关声明：foo 引用声明在后的 X（从编译期实例里按需分析，结果落 X 所属包全局）
 foo :: $(n: i32) -> i32 {

@@ -78,6 +78,7 @@ fflush :: (stream: *void) -> i32 extern_C
 // 文件IO
 fread :: (ptr: *void, size: size_t, count: size_t, stream: *void) -> size_t extern_C
 fwrite :: (ptr: *void, size: size_t, count: size_t, stream: *void) -> size_t extern_C
+write :: (fd: i32, buf: *void, count: size_t) -> ptrdiff_t extern_C
 
 // 文件定位
 fseek :: (stream: *void, offset: i64, origin: i32) -> i32 extern_C

@@ -3,7 +3,7 @@
 //   gl : glad.GL;
 //   if !glad.glad_load_gl(&gl) { ... }
 
-import "std"
+#import "std"
 
 // types
 GLenum :: u32

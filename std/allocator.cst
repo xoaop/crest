@@ -1,7 +1,3 @@
-C :: import "std/c"
-
-
-
 AllocationType :: enum u8 {
     Alloc :: 0;
     AllocZero;
@@ -256,5 +252,7 @@ arena_clear :: (arena: *Arena) -> void {
     return;
 }
 
+#under_is_file_scope
 
-
+C :: #import "std/c"
+#import "std/mem.cst"

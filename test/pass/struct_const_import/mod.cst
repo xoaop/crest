@@ -1,0 +1,10 @@
+Mod :: struct {
+    PUB :: 10;
+    get_secret :: () -> i32 {
+        return SECRET;
+    };
+}
+
+#under_is_file_scope
+
+SECRET :: 42;

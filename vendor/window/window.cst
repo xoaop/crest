@@ -2211,9 +2211,6 @@ Window :: *void
 #under_is_file_scope
 
 
-import "std"
-#if TARGET_IS_WINDOWS {
-    WIN32 :: import "vendor/win32"
-} else {
-    X11 :: import "vendor/x11"
-}
+#import "std"
+WIN32 :: #import "vendor/win32"
+X11 :: #import "vendor/x11"

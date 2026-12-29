@@ -1,3 +1,4 @@
+#import "vendor/win32/windows.cst"
 // opengl32.dll
 
 wglCreateContext :: (hdc: HDC) -> HGLRC extern_C

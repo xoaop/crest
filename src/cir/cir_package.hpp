@@ -19,9 +19,8 @@
 
 struct CIRBlock {
     StableOrderedArray<CIRInstruction> insts;
-    CIRBlockRef self = -1;     // 本块号（create_block 填）
-    CIRPackageRef cir_package; // 所属包
-    ScopeRef scope;            // 块创建时所在的作用域
+    CIRBlockRef self = -1; // 本块号（create_block 填）
+    ScopeRef scope;        // 块创建时所在的作用域
 
     bool is_comptime;
     bool immediate_eval;
@@ -50,23 +49,17 @@ struct CIRBlock {
         }
     };
 
-    InstRefIter begin() const {
-        return {CIRInstructionRef{self, 0, cir_package}};
-    }
-    InstRefIter end() const {
-        return {CIRInstructionRef{self, (isize)insts.count(), cir_package}};
-    }
+    InstRefIter begin() const;
+    InstRefIter end() const;
 };
 
 struct CIRPackage {
-    CIRPackageRef self_ref; // 自身句柄
-
     CIRBlockRef top_blk;
     Array<CIRBlock> blocks;
 
     Array<GlobalStringIndex> string_literals;
 
-    Array<CIRResultInstance> result_instances; // [0] = 包级根实例
+    Array<CIRResultInstance> result_instances; // [0] = 根实例
     xpHashMap<FuncCallKey, CIRResultInstanceRef> result_instance_map;
 
     CIRInstruction& inst_mut(CIRInstructionRef ref);
@@ -79,7 +72,7 @@ struct CIRPackage {
 
     CIRInstResult& result_of(CIRInstructionRef ref, CIRResultInstanceRef instance = {});
     const CIRInstResult *find_result(CIRInstructionRef ref, CIRResultInstanceRef instance) const;
-    const CIRInstResult *find_result_in_curr_instance_and_pkg(
+    const CIRInstResult *find_result_in_curr_instance(
         CIRInstructionRef ref, CIRResultInstanceRef instance
     ) const;
 

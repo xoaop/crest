@@ -1,3 +1,4 @@
+#import "vendor/x11/xlib.cst"
 // libGL（GLX）
 
 GLXContext :: *void

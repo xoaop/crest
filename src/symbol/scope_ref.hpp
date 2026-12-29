@@ -9,7 +9,9 @@ struct Scope;
 struct ScopeRef {
     static const ScopeRef INVALID_REF;
 
-    isize index = -1;
+    // index 0 = 占位（ScopeRef::INVALID_REF）：结构体零初始化天然落到无效 ref。
+    // 真实 scope 从索引 1 起（all_scopes[0] 是哑元素），见 main.cpp 的初始化。
+    isize index = 0;
 
     constexpr ScopeRef() = default;
     explicit constexpr ScopeRef(isize idx)

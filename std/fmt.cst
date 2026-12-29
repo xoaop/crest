@@ -1,5 +1,3 @@
-import "std/c"
-
 print :: (fmt: string, args: $T) -> void {
     print_fields(0, field_count(T), T)(fmt, 0, args);
     return;
@@ -12,6 +10,8 @@ println :: (fmt: string, args: $T) -> void {
 }
 
 #under_is_file_scope
+
+#import "std/c"
 
 print_value :: (v: $T) -> void {
     printer(T)(v);

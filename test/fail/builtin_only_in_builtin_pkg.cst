@@ -1,7 +1,7 @@
 // @fail
-// @error "只能在 builtin 包声明"
+// @error "只能在 builtin 源文件顶层声明"
 
-// #builtin 只能在 builtin 包声明
+// #builtin 只能在 builtin 源文件顶层声明
 foo :: #builtin
 
 main :: () -> i32 {

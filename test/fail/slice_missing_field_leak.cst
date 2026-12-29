@@ -1,0 +1,11 @@
+// @fail
+// @error "结构体字段 'TARGET_IS_LINUX' 不存在"
+
+main :: () -> i32 {
+    arr : [2]i32 = { 1i32, 2i32 };
+    s : []i32 = arr;
+    if s.TARGET_IS_LINUX {
+        return 0;
+    }
+    return 1;
+}

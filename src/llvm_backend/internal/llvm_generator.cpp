@@ -11,8 +11,7 @@
 //
 void LLVMGenerator::init(xpAllocator allocator) {
     // 全局会话（ctx/target_machine/target_data）由 init_llvm() 创建一次，这里只建逐单元部分
-    unit.module =
-        LLVMModuleCreateWithNameInContext("crest", g_llvm_session.ctx);
+    unit.module = LLVMModuleCreateWithNameInContext("crest", g_llvm_session.ctx);
     unit.builder = LLVMCreateBuilderInContext(g_llvm_session.ctx);
 
     // 模块级 triple / data layout

@@ -1,0 +1,19 @@
+// @pass
+// @run
+
+MakePair :: $(T: type) -> type {
+    return struct {
+        a: T;
+        b: T;
+        SIZE :: sizeof(T);
+    };
+}
+
+main :: () -> i32 {
+    P1 :: MakePair(i32);
+    P2 :: MakePair(i64);
+
+    if P1.SIZE != 4 { return 1; }
+    if P2.SIZE != 8 { return 2; }
+    return 0;
+}

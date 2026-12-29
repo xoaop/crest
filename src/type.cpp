@@ -41,6 +41,8 @@ Type make_type(TypeKind kind) {
     Type t{}; // 零初始化
     t.kind = kind;
     t.type_name = GLOBAL_STRING_NONE;
+    // t = {} 零初始化会把 struct_scope 的 index 置 0（全局作用域），不是 INVALID_REF
+    t.struct_info.struct_scope = ScopeRef::INVALID_REF;
 
     return t;
 }
@@ -69,6 +71,8 @@ Type copy_type(Type *src) {
             t.struct_info.struct_fields = src->struct_info.struct_fields.copy(type_allocator());
             t.struct_info.hash_key = src->struct_info.hash_key.clone(type_allocator());
             t.struct_info.explicit_align = src->struct_info.explicit_align;
+            t.struct_info.struct_scope = src->struct_info.struct_scope;
+            t.struct_info.creation_instance = src->struct_info.creation_instance;
             if (t.struct_info.hash_key.fields != nullptr) {
                 t.struct_info.hash_key.fields = t.struct_info.struct_fields.data;
                 t.struct_info.hash_key.field_count = t.struct_info.struct_fields.count;
@@ -170,7 +174,7 @@ bool is_equal_type(Type a, Type b) {
 
         case Type_array:
             return a.array_info.count == b.array_info.count
-                   && is_equal_type(*a.array_info.element_type, *b.array_info.element_type);
+                && is_equal_type(*a.array_info.element_type, *b.array_info.element_type);
 
         // 1. type_name
         // 2. decl_ast
@@ -227,7 +231,7 @@ bool is_complex_type_kind(TypeKind kind) {
 // 包括基本类型和字面量类型
 bool is_easy_type_kind(TypeKind kind) {
     return is_basic_type_kind(kind) || kind == Type_untyped_int || kind == Type_untyped_float
-           || kind == Type_var_arg_c;
+        || kind == Type_var_arg_c;
 }
 
 // 包括复杂类型和不确定类型
@@ -398,13 +402,13 @@ bool is_slice_struct_type(TypeRef type) {
 
 bool is_anon_struct_type(TypeRef type) {
     return is_struct_type(type) && !is_slice_struct_type(type)
-           && type->struct_info.hash_key.decl_ast == nullptr;
+        && type->struct_info.hash_key.decl_ast == nullptr;
 }
 
 bool is_value_type(TypeRef type) {
     return is_integer_or_untyped_type(type) || is_float_or_untyped_type(type)
-           || type->kind == Type_bool || is_pointer_type(type) || is_struct_type(type)
-           || is_array_type(type) || is_enum_type(type);
+        || type->kind == Type_bool || is_pointer_type(type) || is_struct_type(type)
+        || is_array_type(type) || is_enum_type(type);
 }
 
 bool is_var_arg_function(TypeRef type) {
@@ -536,6 +540,7 @@ TypeRef anonymous_struct_type(Ast *decl, Array<StructField> fields) {
 
     t.struct_info.struct_fields = fields;
     t.struct_info.hash_key = TypeHashKey{decl};
+    t.struct_info.struct_scope = ScopeRef::INVALID_REF;
 
     TypeRef type_ref = get_or_add_type(t);
 
@@ -549,6 +554,7 @@ TypeRef struct_type(Ast *decl, GlobalStringIndex name, Array<StructField> fields
 
     t.struct_info.struct_fields = fields;
     t.struct_info.hash_key = TypeHashKey{decl, name};
+    t.struct_info.struct_scope = ScopeRef::INVALID_REF;
 
     TypeRef type_ref = get_or_add_type(t);
 
@@ -559,6 +565,7 @@ TypeRef unfinished_anonymous_struct_type(Ast *decl) {
     Type t = {};
     t.kind = Type_struct;
     t.struct_info.hash_key = TypeHashKey{decl};
+    t.struct_info.struct_scope = ScopeRef::INVALID_REF;
 
     return add_type_unique(t);
 }
@@ -568,6 +575,7 @@ TypeRef unfinished_struct_type(Ast *decl, GlobalStringIndex ident) {
     t.kind = Type_struct;
     t.type_name = ident;
     t.struct_info.hash_key = TypeHashKey{decl, ident};
+    t.struct_info.struct_scope = ScopeRef::INVALID_REF;
 
     return add_type_unique(t);
 }
@@ -1144,7 +1152,7 @@ isize type_size_of(TypeRef type) {
                 return 0;
             auto& last = type->struct_info.struct_fields[type->struct_info.struct_fields.count - 1];
             isize raw = field_offset_in_struct(type, type->struct_info.struct_fields.count - 1)
-                        + type_size_of(last.type);
+                + type_size_of(last.type);
 
             return xp_align_up_isize(raw, type_align_of(type));
         }

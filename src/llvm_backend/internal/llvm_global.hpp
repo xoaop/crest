@@ -14,7 +14,7 @@
 
 #include "type.hpp"
 
-// 全局 LLVM 会话：跨 package 共享，init_llvm() 创建一次
+// 全局 LLVM 会话：init_llvm() 创建一次
 struct LLVMSession {
     LLVMContextRef ctx;
     LLVMTargetMachineRef target_machine;

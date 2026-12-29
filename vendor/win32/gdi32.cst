@@ -1,3 +1,4 @@
+#import "vendor/win32/windows.cst"
 // gdi32.dll
 
 PIXELFORMATDESCRIPTOR :: struct {

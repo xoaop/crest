@@ -2,7 +2,7 @@
 // @run
 
 // 同一个包里两个文件各自在 #under_is_file_scope 下定义同名普通函数
-import "foo"
+#import "foo"
 
 main :: () -> i32 {
     return pub_a() + pub_b() - 3;

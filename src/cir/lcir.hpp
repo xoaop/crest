@@ -12,7 +12,7 @@ struct FunctionDecl {
         PureDeclaration = 0, // 纯声明（无定义）
         Definition,          // 定义（有函数体）
         MergableDefinition,  // 可合并定义（COMDAT）
-        InternalDefinition,  // 内部链接定义（文件作用域，符号不出包）
+        InternalDefinition,  // 内部链接定义（文件作用域，符号不出文件）
     } linkage;
 
     xpString raw_name;
@@ -39,10 +39,6 @@ struct Module {
     xpHashMap<CIRInstResultRef, GlobalVariableDecl> globals;
 };
 
-xpString mangle_name(
-    CIRInstResultRef key,
-    std::optional<xpString> base_name_opt,
-    bool is_extern_c
-);
+xpString mangle_name(CIRInstResultRef key, std::optional<xpString> base_name_opt, bool is_extern_c);
 
 }; // namespace lcir

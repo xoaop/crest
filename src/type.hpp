@@ -124,7 +124,10 @@ struct Type {
         struct {
             Array<StructField> struct_fields;
             TypeHashKey hash_key;
-            isize explicit_align; // 0 = 自然对齐
+            isize explicit_align;  // 0 = 自然对齐
+            ScopeRef struct_scope; // 结构体作用域（含 :: 成员常量）
+            CIRResultInstanceRef
+                creation_instance; // 类型创建时的调用实例（泛型逐实例求值成员常量用）
         } struct_info;
 
         // 数组
@@ -143,8 +146,8 @@ struct Type {
         // 联合体
         struct {
             ScopeRef union_scope; // resolve 建的共享字段符号表（字段符号绑 InCIRInstruction）
-            CIRResultInstanceRef
-                creation_instance; // 类型创建时的调用实例（泛型逐实例解析字段类型；INVALID = 包级）
+            CIRResultInstanceRef creation_instance; // 类型创建时的调用实例（泛型逐实例解析字段类型；INVALID
+                                                    // = 根实例）
             TypeHashKey hash_key;
         } union_info;
 
@@ -157,7 +160,7 @@ struct Type {
         return is_equal_type(*this, other);
     }
 
-    xpString name();   // 符号名, 可能是结构体的名字, 包的名字, 基本类型的名字等
+    xpString name();   // 符号名, 可能是结构体的名字, 基本类型的名字等
     xpString t_name(); // 纯类型名, 可能是type(struct)
 };
 
@@ -312,10 +315,9 @@ TypeRef enum_type_impl(
 TypeRef union_type_impl(Ast *decl_ast, std::optional<GlobalStringIndex> ident, ScopeRef scope);
 TypeRef union_field_type(
     TypeRef union_type, GlobalStringIndex field_name
-); // 按创建实例解析字段类型
-bool type_contains_by_value(
-    TypeRef outer, TypeRef inner
-); // 判断 outer 是否按值包含 inner（指针处截断）
+);                                                         // 按创建实例解析字段类型
+bool type_contains_by_value(TypeRef outer, TypeRef inner); // 判断 outer 是否按值包含
+                                                           // inner（指针处截断）
 
 isize type_size_of(TypeRef type);
 isize type_align_of(TypeRef type);

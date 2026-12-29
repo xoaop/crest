@@ -1,7 +1,7 @@
 // @pass
 // @run
 
-import "foo"
+#import "foo"
 
 
 main :: () -> i32 {

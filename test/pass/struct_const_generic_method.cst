@@ -1,0 +1,28 @@
+// @pass
+// @run
+
+MakeCounter :: $(T: type) -> type {
+    return struct {
+        val: T;
+        STEP :: 1;
+        INIT :: 0;
+
+        init :: () -> T {
+            return INIT;
+        };
+    };
+}
+
+main :: () -> i32 {
+    C1 :: MakeCounter(i32);
+    C2 :: MakeCounter(i64);
+
+    if C1.STEP != 1 { return 1; }
+    if C1.INIT != 0 { return 2; }
+    if C1.init() != 0 { return 3; }
+
+    if C2.STEP != 1 { return 4; }
+    if C2.init() != 0 { return 5; }
+
+    return 0;
+}

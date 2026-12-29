@@ -80,7 +80,7 @@ template <typename T, isize chunk_size = 256> struct SlotMap {
 
     bool contains(SlotIndex key) const {
         return key.index >= 0 && isize(key.index) < this->slots.count
-               && this->slot_version(key.index) == key.version;
+            && this->slot_version(key.index) == key.version;
     }
 
     // 取元素，句柄失效返回 nullptr

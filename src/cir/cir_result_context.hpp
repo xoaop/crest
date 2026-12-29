@@ -15,8 +15,6 @@ struct CIRPackage;
 struct CIRResultContext {
     static CIRResultContext create(CIRPackageRef pkg);
 
-    CIRPackageRef pkg() const;
-    void set_pkg(CIRPackageRef new_pkg);
     void enter_call(FuncCallKey key, CIRResultInstanceRef parent);
     void enter_call_instance(CIRResultInstanceRef instance);
     void exit_call();
@@ -27,7 +25,7 @@ struct CIRResultContext {
 
     CIRInstResult& result_of(CIRInstructionRef ref) const;
     const CIRInstResult *result_ptr_of(CIRInstructionRef ref) const;
-    const CIRInstResult *result_ptr_in_curr_instance_and_pkg(CIRInstructionRef ref) const;
+    const CIRInstResult *result_ptr_in_curr_instance(CIRInstructionRef ref) const;
 
     CIRResultState result_state(CIRInstructionRef ref) const;
     void set_result_state(CIRInstructionRef ref, CIRResultState state);
@@ -40,7 +38,7 @@ struct CIRResultContext {
     void set_result_type_and_value(CIRInstructionRef ref, Value val);
 
     bool has_result_val(CIRInstructionRef ref) const;
-    bool has_result_val_in_curr_instance_and_pkg(CIRInstructionRef ref) const;
+    bool has_result_val_in_curr_instance(CIRInstructionRef ref) const;
     bool has_result_val(std::initializer_list<CIRInstructionRef> refs) const;
     bool has_result_val(const Array<CIRInstructionRef>& refs) const;
     bool has_result_type(CIRInstructionRef ref) const;
@@ -55,7 +53,7 @@ struct CIRResultContext {
     bool should_eval_for_lazy_eval(const Array<CIRInstructionRef>& refs) const;
 
 private:
-    CIRPackageRef pkg_ref = CIRPackageRef::INVALID_REF;
+    CIRPackageRef pkg_ref = nullptr;
     CIRResultInstanceRef instance_ref;
     std::optional<FuncCallKey> key_ref;
 };

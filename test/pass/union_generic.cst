@@ -1,7 +1,7 @@
 // @pass
 // @run
 
-import "std/c"
+#import "std/c/lib.cst"
 
 gen_union :: $(T: type) -> type {
     return union {

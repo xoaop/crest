@@ -1,7 +1,7 @@
 // @pass
 // @run
 
-import "foo"
+#import "foo"
 
 #if FLAG {
     x :: 42

@@ -204,3 +204,10 @@ string_from_i64 :: (allocator: Allocator, value: i64) -> String {
     }
     return s;
 }
+
+#under_is_file_scope
+
+#import "std/allocator.cst"
+#import "std/array.cst"
+#import "std/assert.cst"
+#import "std/mem.cst"

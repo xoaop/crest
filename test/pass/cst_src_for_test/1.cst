@@ -1,7 +1,8 @@
 // @pass
 // @run
 
-import "foo"
+#import "foo"
+#import "3.cst"
 
 
 func_in_main :: () -> i32 {

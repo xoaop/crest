@@ -80,7 +80,7 @@ b32 is_letter_or_digit(char c) {
 
 bool is_number(char c) {
     return c == '0' || c == '1' || c == '2' || c == '3' || c == '4' || c == '5' || c == '6'
-           || c == '7' || c == '8' || c == '9';
+        || c == '7' || c == '8' || c == '9';
 }
 
 const char *get_token_str(TokenType type) {
@@ -629,8 +629,8 @@ void tokenizer_scan_number(Tokenizer *t, Token *token, isize old_index) {
 
     // 用 kind 判断后缀类别,不依赖 postfix 数组下标
     TypeKind suffix_kind = (i < xp_array_len(postfix))
-                               ? string_to_type_kind(get_or_insert_global_string(postfix[i]))
-                               : Type_Undefined;
+        ? string_to_type_kind(get_or_insert_global_string(postfix[i]))
+        : Type_Undefined;
     bool is_float_suffix = (suffix_kind == Type_f32 || suffix_kind == Type_f64);
 
     // 浮点数不能用整型的后缀

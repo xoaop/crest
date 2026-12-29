@@ -1,0 +1,51 @@
+// @pass
+// @run
+
+MakeBuf :: $(N: i32) -> type {
+    return struct {
+        data: [TOTAL]i32;
+        TOTAL :: N * 2;
+    };
+}
+
+MakeBox :: $(T: type) -> type {
+    return struct {
+        v: T;
+        SZ :: sizeof(T);
+        get_sz :: () -> usize {
+            return SZ;
+        };
+    };
+}
+
+MakeOuter :: $(T: type) -> type {
+    return struct {
+        inner: Inner;
+        Inner :: struct {
+            val: T;
+            INNER_SZ :: sizeof(T);
+        };
+    };
+}
+
+main :: () -> i32 {
+    B1 :: MakeBuf(3);
+    if B1.TOTAL != 6 { return 1; }
+    if sizeof(B1) != 24 { return 2; }
+
+    B2 :: MakeBuf(5);
+    if B2.TOTAL != 10 { return 3; }
+    if sizeof(B2) != 40 { return 4; }
+
+    Box1 :: MakeBox(i32);
+    Box2 :: MakeBox(i64);
+    if Box1.get_sz() != 4 { return 5; }
+    if Box2.get_sz() != 8 { return 6; }
+
+    O1 :: MakeOuter(i32);
+    O2 :: MakeOuter(i64);
+    if O1.Inner.INNER_SZ != 4 { return 7; }
+    if O2.Inner.INNER_SZ != 8 { return 8; }
+
+    return 0;
+}

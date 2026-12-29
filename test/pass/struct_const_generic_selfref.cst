@@ -1,0 +1,21 @@
+// @pass
+// @run
+
+MakeList :: $(T: type) -> type {
+    return struct {
+        head: *Node;
+        Node :: struct {
+            next: *Node;
+            val: T;
+            SZ :: sizeof(T);
+        };
+    };
+}
+
+main :: () -> i32 {
+    L1 :: MakeList(i32);
+    L2 :: MakeList(i64);
+    if L1.Node.SZ != 4 { return 1; }
+    if L2.Node.SZ != 8 { return 2; }
+    return 0;
+}

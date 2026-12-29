@@ -1,0 +1,66 @@
+// @pass
+// @run
+
+MakeNS :: $(N: i32) -> type {
+    return struct {
+        V :: N * 10;
+        DOUBLE :: V * 2;
+    };
+}
+
+Outer :: struct {
+    Make :: $(T: type) -> type {
+        return struct {
+            val: T;
+            SZ :: sizeof(T);
+        };
+    };
+
+    Num :: union {
+        i: i32;
+        f: f32;
+    };
+
+    Inner :: struct {
+        x: i32;
+        y: i32;
+    };
+
+    LEN :: 3;
+}
+
+Alias :: Outer;
+
+get_x :: (p: *Outer.Inner) -> i32 {
+    return p.x + p.y;
+}
+
+main :: () -> i32 {
+    NS1 :: MakeNS(2);
+    NS2 :: MakeNS(7);
+    if NS1.V != 20 { return 1; }
+    if NS1.DOUBLE != 40 { return 2; }
+    if NS2.V != 70 { return 3; }
+    if NS2.DOUBLE != 140 { return 4; }
+
+    M1 :: Outer.Make(i32);
+    M2 :: Outer.Make(i64);
+    if M1.SZ != 4 { return 5; }
+    if M2.SZ != 8 { return 6; }
+
+    M1Alias :: M1;
+    if M1Alias.SZ != 4 { return 7; }
+    if Alias.LEN != 3 { return 8; }
+
+    arr: [Outer.LEN]i32 = {1i32, 2, 3};
+    if arr[0] + arr[1] + arr[2] != 6 { return 9; }
+
+    inn: Outer.Inner = Outer.Inner.{ 10, 20 };
+    if get_x(&inn) != 30 { return 10; }
+
+    n: Outer.Num;
+    n.i = 99;
+    if n.i != 99 { return 11; }
+
+    return 0;
+}

@@ -19,7 +19,12 @@ struct Ast;
     AST_INFO(BadStmt, "bad stmt", struct {})                                                       \
     AST_INFO(BadExpr, "bad expr", struct {})                                                       \
     AST_INFO(BadType, "bad type", struct {})                                                       \
-    AST_INFO(Import, "import", struct { GlobalStringIndex path; })                                 \
+    AST_INFO(                                                                                      \
+        Import, "import", struct {                                                                 \
+            GlobalStringIndex name;                                                                \
+            GlobalStringIndex path;                                                                \
+        }                                                                                          \
+    )                                                                                              \
     AST_INFO(EasyType, "easy type", struct { TypeKind kind; })                                     \
     AST_INFO(PointerType, "pointer type", struct { Ast *pointed_type_ast; })                       \
     AST_INFO(                                                                                      \
@@ -179,6 +184,7 @@ struct Ast;
     AST_INFO(                                                                                      \
         StructDeclValue, "struct decl value", struct {                                             \
             Array<Ast *> fields;                                                                   \
+            Array<Ast *> const_decls;                                                              \
             Ast *align_ast;                                                                        \
         }                                                                                          \
     )                                                                                              \
@@ -195,7 +201,7 @@ struct Ast;
             Ast *type_ast;                                                                         \
             Ast *value_ast;                                                                        \
             bool is_builtin;                                                                       \
-            bool resolved;                                                                         \
+            bool resolved; /* TODO: this is a cache, shouldn't be here */                          \
         }                                                                                          \
     )                                                                                              \
     AST_INFO(__END__OF__EXPR__, "__end__of__expr__", struct {})                                    \
@@ -222,9 +228,9 @@ struct Ast {
 
     Token token; // 记录该AST对应的第一个token
 
-    SymbolInfoRef ast_symbol =
-        SymbolInfoRef::INVALID_REF; // 该AST节点对应的符号表信息, 主要用于Ident,
-                                    // FieldAccess等需要符号表信息的AST节点
+    SymbolInfoRef ast_symbol = SymbolInfoRef::INVALID_REF; // 该AST节点对应的符号表信息,
+                                                           // 主要用于Ident,
+                                                           // FieldAccess等需要符号表信息的AST节点
 
     // 表达式属性
     bool is_null = false; // 该AST是否是一个null值(仅用于常量表达式)
@@ -232,6 +238,7 @@ struct Ast {
     Ast();
     Ast(const Ast& other);
     Ast& operator=(const Ast& other);
+    void set_ast_symbol(SymbolInfoRef symbol);
 
     union {
 #define AST_INFO(type_name, ...) XP_JOIN_2(Ast, type_name) type_name;

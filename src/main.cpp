@@ -376,18 +376,27 @@ int main(int argc_raw, char **argv_raw) {
     init_type_table(context());
     defer(free_type_table(context()));
 
-    context()->all_cir_packages = SlotMap<CIRPackage>::init(permanent_allocator());
     context()->all_symbols = SlotMap<SymbolInfo>::init(permanent_allocator());
 
+    context()->cir_package = make_cir_package(permanent_allocator());
+    context()->cir_package.top_blk = context()->cir_package.create_block(true, true, false, false);
+
     context()->all_scopes = make_array<Scope>(permanent_allocator());
+    // 索引 0 是占位（ScopeRef::INVALID_REF），真实 scope 从索引 1 起
+    context()->all_scopes.push_back(
+        make_scope(ScopeRef::INVALID_REF, ScopeType::Global, permanent_allocator())
+    );
+
     context()->static_values = ValueArray::init(permanent_allocator());
     context()->lcir_module = lcir::Module::init(permanent_allocator());
+    context()->import_struct_types = xp_hash_map_make<AstFile *, TypeRef>(permanent_allocator());
 
     const xpString main_path_str = xp_make_string(permanent_allocator(), main_path);
-    const std::filesystem::path main_dir = std::filesystem::path(as_u8(main_path_str)).parent_path();
-    context()->package_search_paths.push_back(xp_make_string(
-        permanent_allocator(), (const char *)main_dir.generic_u8string().c_str()
-    ));
+    const std::filesystem::path main_dir =
+        std::filesystem::path(as_u8(main_path_str)).parent_path();
+    context()->package_search_paths.push_back(
+        xp_make_string(permanent_allocator(), (const char *)main_dir.generic_u8string().c_str())
+    );
 
     if (!compile_program(main_path)) {
         context()->reporter.print_msg();
@@ -419,13 +428,13 @@ int main(int argc_raw, char **argv_raw) {
 
     mark_stage("generate LLVM IR");
 
-    // IR 生成阶段也会报告错误（跨包 extern_C 符号冲突），不能带着错误去链接
+    // IR 生成阶段也会报告错误（extern_C 符号冲突），不能带着错误去链接
     if (context()->reporter.error_count > 0) {
         context()->reporter.print_msg();
         return 1;
     }
 
-    // 链接/归档：把各包的 .o 变成可执行文件或库（-c 时只编译）
+    // 链接/归档：把 .o 变成可执行文件或库（-c 时只编译）
     if (!compile_only && obj_paths.count > 0) {
         const std::filesystem::path main_p(as_u8(main_path_str));
         std::string binary_stem =
