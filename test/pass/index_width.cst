@@ -1,0 +1,40 @@
+// @pass
+// @run
+
+check :: (i: u8, wide: usize) -> i32 {
+    a: [512]i32
+    s := []i32.{ &a[256], 256 }
+    // The wrong sign extension lands in the first half of a for i >= 128.
+    a[wide] = 7
+    a[256 + wide] = 42
+    if s[i] != 42 { return 1 }
+    if &s[i] != &a[256 + wide] { return 2 }
+    s[i] = 99
+    if a[wide] != 7 || a[256 + wide] != 99 { return 3 }
+    if &a[i] != &a[wide] { return 4 }
+    if a[i] != 7 { return 5 }
+    a[i] = 11
+    if a[wide] != 11 { return 6 }
+
+    p := &a[256]
+    if p + i != &a[256 + wide] { return 7 }
+    if i + p != &a[256 + wide] { return 8 }
+    if p - i != &a[256 - wide] { return 9 }
+    return 0
+}
+
+signed_offset :: (i: i8) -> i32 {
+    a: [512]i32
+    p := &a[256]
+    if p + i != &a[128] { return 10 }
+    if p - i != &a[384] { return 11 }
+    return 0
+}
+
+main :: () -> i32 {
+    if check(127, 127) != 0 { return 1 }
+    if check(128, 128) != 0 { return 2 }
+    if check(200, 200) != 0 { return 3 }
+    if check(255, 255) != 0 { return 4 }
+    return signed_offset(-128)
+}

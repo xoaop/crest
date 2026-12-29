@@ -347,7 +347,11 @@ void LLVMGenerator::gen_ir_inst(CIRInstructionRef ref, LLVMBasicBlockMapper& blk
         case CIROperator::Index: {
             auto& info = inst.info<CIROperator::Index>();
             LLVMValueRef array_val = get_llvm_val_of_inst(info.array_inst);
-            LLVMValueRef index_val = get_llvm_val_of_inst(info.index_inst);
+            LLVMValueRef index_val = gen_ir_index(
+                blk.last_frag_blk(),
+                curr_func_state.ctx.result_of(info.index_inst).actual_type(),
+                get_llvm_val_of_inst(info.index_inst)
+            );
             // LValue 操作数的 actual_type 是指针（*[]u8），类型分派用逻辑类型 type()
             TypeRef array_type = curr_func_state.ctx.result_of(info.array_inst).type();
 
@@ -417,7 +421,11 @@ void LLVMGenerator::gen_ir_inst(CIRInstructionRef ref, LLVMBasicBlockMapper& blk
         case CIROperator::IndexPtr: {
             auto& info = inst.info<CIROperator::IndexPtr>();
             LLVMValueRef array_val = get_llvm_val_of_inst(info.array_inst);
-            LLVMValueRef index_val = get_llvm_val_of_inst(info.index_inst);
+            LLVMValueRef index_val = gen_ir_index(
+                blk.last_frag_blk(),
+                curr_func_state.ctx.result_of(info.index_inst).actual_type(),
+                get_llvm_val_of_inst(info.index_inst)
+            );
             // LValue 操作数的 actual_type 是指针（*[]u8），类型分派用逻辑类型 type()
             TypeRef array_type = curr_func_state.ctx.result_of(info.array_inst).type();
 

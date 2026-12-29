@@ -47,7 +47,9 @@ void LLVMGenerator::gen_ir_binary_expr(CIRInstructionRef inst, LLVMBasicBlockMap
                     emit_binop(unit.builder, blk.last_frag_blk(), LLVMFAdd, left, right, "addtmp");
             } else if (is_pointer_type(left_type) || is_pointer_type(right_type)) {
                 LLVMValueRef pointer_val = is_pointer_type(left_type) ? left : right;
-                LLVMValueRef index_val = is_pointer_type(left_type) ? right : left;
+                LLVMValueRef index_val = is_pointer_type(left_type)
+                    ? gen_ir_index(blk.last_frag_blk(), right_type, right)
+                    : gen_ir_index(blk.last_frag_blk(), left_type, left);
                 TypeRef pointer_type = is_pointer_type(left_type) ? left_type : right_type;
 
                 LLVMValueRef indices[] = {index_val};
@@ -103,8 +105,9 @@ void LLVMGenerator::gen_ir_binary_expr(CIRInstructionRef inst, LLVMBasicBlockMap
                     );
                 }
             } else if (is_pointer_type(left_type)) {
+                LLVMValueRef index = gen_ir_index(blk.last_frag_blk(), right_type, right);
                 LLVMValueRef neg_index =
-                    emit_neg(unit.builder, blk.last_frag_blk(), right, "negtmp");
+                    emit_neg(unit.builder, blk.last_frag_blk(), index, "negtmp");
                 LLVMValueRef indices[] = {neg_index};
                 result = emit_gep(
                     unit.builder,

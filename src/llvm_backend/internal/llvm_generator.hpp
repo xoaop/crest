@@ -116,6 +116,7 @@ struct LLVMGenerator {
     LLVMValueRef gen_ir_cast(
         LLVMBasicBlockRef bb, TypeRef from_type, TypeRef to_type, LLVMValueRef value
     );
+    LLVMValueRef gen_ir_index(LLVMBasicBlockRef bb, TypeRef type, LLVMValueRef index);
     LLVMValueRef gen_array_value_to_slice_cast(
         LLVMBasicBlockRef bb, LLVMValueRef array_value_ptr, TypeRef array_value_type
     );

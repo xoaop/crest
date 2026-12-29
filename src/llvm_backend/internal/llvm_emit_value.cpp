@@ -137,6 +137,11 @@ LLVMValueRef LLVMGenerator::gen_ir_cast(
     return nullptr;
 }
 
+// GEP 会符号扩展窄下标。先按源类型的符号扩展到指针宽度，再进行偏移运算。
+LLVMValueRef LLVMGenerator::gen_ir_index(LLVMBasicBlockRef bb, TypeRef type, LLVMValueRef index) {
+    return gen_ir_cast(bb, type, easy_type(Type_isize), index);
+}
+
 LLVMValueRef LLVMGenerator::resize_int_value(LLVMValueRef value, LLVMTypeRef to_type) {
     LLVMValueRef val = value;
     LLVMTypeRef from_type = LLVMTypeOf(value);
