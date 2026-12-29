@@ -20,7 +20,7 @@
 #include "lcir.hpp"
 #include "llvm-c/Core.h"
 
-xpString LLVMGenerator::gen_ir_module(
+std::optional<xpString> LLVMGenerator::gen_ir_module(
     const lcir::Module& mod, LLVMIRGenerateConfig config, xpString source_path
 ) {
     // 消费传入的 lcir::Module 工作表（interp 已填）：
@@ -129,7 +129,6 @@ xpString LLVMGenerator::gen_ir_module(
     //
 
     // 输出 .ll 文件
-    char *error = nullptr;
     const std::filesystem::path pkg_path(as_u8(source_path));
     std::string file_name = (const char *)pkg_path.generic_u8string().c_str();
     // 源文件 path 带扩展名(.cst), 输出文件名不带后缀
@@ -145,14 +144,27 @@ xpString LLVMGenerator::gen_ir_module(
     const std::filesystem::path ll_file_path = output_path / (file_name + ".ll");
     const std::string ll_file_path_utf8 = (const char *)ll_file_path.generic_u8string().c_str();
 
-    if (LLVMPrintModuleToFile(unit.module, ll_file_path_utf8.c_str(), &error)) {
-        err("Error writing .ll file [{}]: {}", ll_file_path_utf8, error);
-        LLVMDisposeMessage(error);
+    auto& reporter = context()->reporter;
+    if (reporter.has_error()) {
+        return std::nullopt;
+    }
+    char *write_error = nullptr;
+    if (LLVMPrintModuleToFile(unit.module, ll_file_path_utf8.c_str(), &write_error)) {
+        reporter.report_error("Error writing .ll file [{}]: {}", ll_file_path_utf8, write_error);
+        LLVMDisposeMessage(write_error);
+        return std::nullopt;
     }
 
-    if (LLVMVerifyModule(unit.module, LLVMReturnStatusAction, &error)) {
-        context()->reporter.report_error("LLVM module verification failed: {}", error);
-        LLVMDisposeMessage(error);
+    char *verify_message = nullptr;
+    const bool invalid = LLVMVerifyModule(unit.module, LLVMReturnStatusAction, &verify_message);
+    if (invalid) {
+        reporter.report_error("LLVM module verification failed: {}", verify_message);
+    }
+    if (verify_message != nullptr) {
+        LLVMDisposeMessage(verify_message);
+    }
+    if (invalid) {
+        return std::nullopt;
     }
 
     // 优化
@@ -190,27 +202,47 @@ xpString LLVMGenerator::gen_ir_module(
             "LLVM pass pipeline '{}' failed: {}", passes, pass_error_msg
         );
         LLVMDisposeErrorMessage(pass_error_msg);
+        return std::nullopt;
     }
 
-    // 确保目标文件夹存在
-    std::filesystem::create_directories(output_path);
-
-    // 生成.o文件
+    // 独占临时目录，避免生成失败时截断已有对象文件，或与并发构建共用临时文件。
     const std::string obj_file_path_utf8 = (const char *)obj_file_path.generic_u8string().c_str();
+    std::error_code ec;
+    std::filesystem::path temp_dir;
+    for (unsigned i = 0;; ++i) {
+        temp_dir = obj_file_path;
+        temp_dir += ".tmp-" + std::to_string(i);
+        if (std::filesystem::create_directory(temp_dir, ec)) {
+            break;
+        }
+        if (ec) {
+            reporter.report_error("Cannot stage object [{}]: {}", obj_file_path_utf8, ec.message());
+            return std::nullopt;
+        }
+    }
+    const auto temp_obj = temp_dir / "output.o";
+    defer(std::filesystem::remove(temp_dir, ec));
+    defer(std::filesystem::remove(temp_obj, ec));
+    const std::string temp_path = (const char *)temp_obj.generic_u8string().c_str();
+    char *object_error = nullptr;
     if (LLVMTargetMachineEmitToFile(
             g_llvm_session.target_machine,
             unit.module,
-            obj_file_path_utf8.c_str(),
+            temp_path.c_str(),
             LLVMObjectFile,
-            &error
+            &object_error
         )) {
-        err("Error writing object file [{}]: {}", obj_file_path_utf8, error);
-        LLVMDisposeMessage(error);
+        reporter.report_error("Error writing object file [{}]: {}", obj_file_path_utf8, object_error);
+        LLVMDisposeMessage(object_error);
+        return std::nullopt;
     }
 
-    return xp_make_string(
-        permanent_allocator(), (const char *)obj_file_path.generic_u8string().c_str()
-    );
+    std::filesystem::rename(temp_obj, obj_file_path, ec);
+    if (ec) {
+        reporter.report_error("Error writing object file [{}]: {}", obj_file_path_utf8, ec.message());
+        return std::nullopt;
+    }
+    return xp_make_string(permanent_allocator(), obj_file_path_utf8.c_str());
 }
 
 void LLVMGenerator::gen_func_body_walk(CIRInstResultRef key, LLVMValueRef llvm_func) {

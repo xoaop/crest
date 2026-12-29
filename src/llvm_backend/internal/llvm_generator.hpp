@@ -109,7 +109,7 @@ struct LLVMGenerator {
     );
     void gen_ir_binary_expr(CIRInstructionRef inst, LLVMBasicBlockMapper& blk);
     void gen_ir_unary(CIRInstructionRef inst, LLVMBasicBlockMapper& blk);
-    xpString gen_ir_module(
+    std::optional<xpString> gen_ir_module(
         const lcir::Module& mod, LLVMIRGenerateConfig config, xpString source_path
     );
 

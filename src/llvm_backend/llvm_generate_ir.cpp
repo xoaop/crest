@@ -32,7 +32,9 @@ Array<xpString> gen_ir(lcir::Module& module, LLVMIRGenerateConfig config, xpStri
     gen.init(stage_allocator());
     defer(gen.deinit());
 
-    obj_paths.push_back(gen.gen_ir_module(module, config, source_path));
+    if (auto object = gen.gen_ir_module(module, config, source_path)) {
+        obj_paths.push_back(*object);
+    }
 
     return obj_paths;
 }
