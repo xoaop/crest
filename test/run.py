@@ -45,6 +45,8 @@ def clean_dir(path):
                 except PermissionError:
                     import time
                     time.sleep(0.1)
+            else:
+                raise PermissionError(f"could not remove stale test output: {filepath}")
     else:
         os.makedirs(path, exist_ok=True)
 
@@ -169,9 +171,14 @@ def library_run_env(lib_kind):
 
 def run_and_judge(exe_path, env=None):
     """Run the linked executable; returns (returncode, failure_message)."""
-    run_result = subprocess.run(
-        [exe_path], capture_output=True, text=True, env=env,
-    )
+    try:
+        run_result = subprocess.run(
+            [exe_path], capture_output=True, text=True, errors="replace", env=env, timeout=30,
+        )
+    except subprocess.TimeoutExpired:
+        return 1, "runtime timeout after 30 seconds"
+    except OSError as exc:
+        return 1, f"failed to start test executable: {exc}"
     if run_result.returncode == 0:
         return 0, None
 
@@ -185,6 +192,39 @@ def run_and_judge(exe_path, env=None):
     msg += f"\n  stdout: {run_result.stdout[:300]}"
     msg += f"\n  stderr: {run_result.stderr[:300]}"
     return run_result.returncode, msg
+
+
+def build_failure(rc, output, timed_out, is_fail, directives, src):
+    """Return a failure reason, or None if the compiler met the case's contract."""
+    verdict, reason = oracle.judge(rc, output, timed_out)
+    if verdict != oracle.OK:
+        return f"compiler {verdict.lower()}: {reason}"
+    if rc is None:
+        return "compiler did not start"
+    if rc != (1 if is_fail else 0):
+        return f"unexpected compiler exit code {rc}"
+    errors = error_count_of(output)
+    if is_fail:
+        if not errors:
+            return "expected a nonzero compiler error summary"
+        if "error" in directives and directives["error"] not in output:
+            return f"expected error '{directives['error']}' not found"
+        return None
+    if errors:
+        return f"compilation had {errors} error(s)"
+
+    if directives.get("static-lib"):
+        name = f"lib{src.stem}.a"
+    elif directives.get("shared-lib"):
+        name = f"lib{src.stem}" + (".dylib" if sys.platform == "darwin" else ".so")
+    elif directives.get("run"):
+        name = src.stem + ".o"
+    else:
+        name = src.stem + (".exe" if os.name == "nt" else "")
+    artifact = pathlib.Path(RUN_DIR) / name
+    if not artifact.is_file() or artifact.stat().st_size == 0:
+        return f"missing or empty build output: {name}"
+    return None
 
 
 def main():
@@ -234,6 +274,9 @@ def main():
                 build_extra.append("-static-lib")
             elif lib_kind == "shared-lib":
                 build_extra.append("-shared")
+            elif directives.get("run") and not is_fail:
+                # The runner links these objects below, including any C driver.
+                build_extra.append("-c")
 
             # Always output to test/build_test/ to avoid polluting project root
             clean_dir(RUN_DIR)
@@ -241,49 +284,21 @@ def main():
             rc, combined, timed_out = oracle.run_compiler(
                 CREST, oracle.build_args(src, RUN_DIR, build_extra), timeout=60)
 
-            verdict, reason = oracle.judge(rc, combined, timed_out)
-
-            if verdict != oracle.OK:
-                print(f"  [FAIL] {item}  (compiler {verdict.lower()})")
+            reason = build_failure(rc, combined, timed_out, is_fail, directives, src)
+            if reason:
+                print(f"  [FAIL] {item}  ({reason})")
                 failed += 1
                 failures.append((str(item),
-                    f"compiler {verdict.lower()}: {reason}\n"
+                    f"{reason}\n"
                     f"  output: {oracle.tail(combined, 400)}"))
                 clean_dir(RUN_DIR)
                 continue
 
-            n_errors = error_count_of(combined)
-
             if is_fail:
-                if n_errors is None:
-                    print(f"  [FAIL] {item}  (expected error, got none)")
-                    failed += 1
-                    failures.append((str(item),
-                        "expected a compilation error but the compiler "
-                        "printed no error summary"))
-                elif n_errors == 0:
-                    print(f"  [FAIL] {item}  (expected error, got none)")
-                    failed += 1
-                    failures.append((str(item),
-                        f"compiler reported 0 errors\n"
-                        f"  output: {oracle.tail(combined, 400)}"))
-                elif "error" in directives and directives["error"] not in combined:
-                    print(f"  [FAIL] {item}  (wrong error)")
-                    failed += 1
-                    failures.append((str(item),
-                        f"expected error '{directives['error']}' not found\n"
-                        f"  output: {oracle.tail(combined, 400)}"))
-                else:
-                    print(f"  [PASS] {item}  (error as expected)")
-                    passed += 1
+                print(f"  [PASS] {item}  (error as expected)")
+                passed += 1
             else:
-                if n_errors:
-                    print(f"  [FAIL] {item}")
-                    failed += 1
-                    failures.append((str(item),
-                        f"compilation had {n_errors} error(s):\n"
-                        f"{oracle.tail(combined, 300)}"))
-                elif lib_kind:
+                if lib_kind:
                     exe_path, err_msg = link_consumer(item, directives, lib_kind)
                     if err_msg:
                         print(f"  [FAIL] {item}  ({lib_kind})")
