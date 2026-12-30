@@ -1,0 +1,25 @@
+// @pass
+// @run
+
+Packet :: struct {
+    tag: u8;
+    bytes: [65536]u8;
+    count: i32;
+}
+
+Buffer :: union {
+    bytes: [65536]u8;
+    word: u64;
+}
+
+main :: () -> i32 {
+    p: Packet
+    if p.tag != 0 || p.bytes[65535] != 0 || p.count != 0 { return 1 }
+
+    b: Buffer
+    if b.word != 0 || b.bytes[65535] != 0 { return 2 }
+
+    p.bytes[65535] = 42
+    if p.bytes[65535] != 42 || b.bytes[65535] != 0 { return 3 }
+    return 0
+}

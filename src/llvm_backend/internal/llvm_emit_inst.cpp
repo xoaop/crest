@@ -867,11 +867,11 @@ void LLVMGenerator::gen_ir_variable_decl(
         static_cast<unsigned>(type_align_of(var_type))
     );
     if (!inst.info<CIROperator::VariableDecl>().no_zero_init) {
-        if (is_array_type(var_type)) {
-            // 避免 LLVM 在指令选择时将大数组的聚合 store 展开成大量逐元素操作。
+        LLVMValueRef zero = LLVMConstNull(get_llvm_type_from_type(var_type));
+        // 大数组即使嵌在 struct 或 union 里，整值 store 也可能被逐元素展开。
+        if (LLVMIsAConstantAggregateZero(zero)) {
             emit_zero_alloca(unit.builder, blk.last_frag_blk(), alloca);
         } else {
-            LLVMValueRef zero = LLVMConstNull(get_llvm_type_from_type(var_type));
             gen_ir_store_value(blk.last_frag_blk(), alloca, var_type, zero);
         }
     }
