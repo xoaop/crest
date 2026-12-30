@@ -866,16 +866,14 @@ void LLVMGenerator::gen_ir_variable_decl(
         get_llvm_memory_type_from_type(get_llvm_type_from_type(var_type)),
         static_cast<unsigned>(type_align_of(var_type))
     );
-    // 2. 如果有初始值，生成初始值 IR 并存储
-
-    if (inst.info<CIROperator::VariableDecl>().no_zero_init) {
-        // 无初始化, 不做处理
-
-        // 无事发生
-    } else {
-        // 零初始化
-        LLVMValueRef zero = LLVMConstNull(get_llvm_type_from_type(var_type));
-        gen_ir_store_value(blk.last_frag_blk(), alloca, var_type, zero);
+    if (!inst.info<CIROperator::VariableDecl>().no_zero_init) {
+        if (is_array_type(var_type)) {
+            // 避免 LLVM 在指令选择时将大数组的聚合 store 展开成大量逐元素操作。
+            emit_zero_alloca(unit.builder, blk.last_frag_blk(), alloca);
+        } else {
+            LLVMValueRef zero = LLVMConstNull(get_llvm_type_from_type(var_type));
+            gen_ir_store_value(blk.last_frag_blk(), alloca, var_type, zero);
+        }
     }
 
     auto arg_slot_count = curr_func_state.func_info.arg_decl_insts.count;

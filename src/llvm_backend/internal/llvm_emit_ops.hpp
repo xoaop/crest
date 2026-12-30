@@ -10,6 +10,7 @@ LLVMValueRef emit_load(
     const char *name = ""
 );
 LLVMValueRef emit_store(LLVMBuilderRef b, LLVMBasicBlockRef bb, LLVMValueRef val, LLVMValueRef ptr);
+void emit_zero_alloca(LLVMBuilderRef b, LLVMBasicBlockRef bb, LLVMValueRef slot);
 LLVMValueRef emit_gep(
     LLVMBuilderRef b,
     LLVMBasicBlockRef bb,

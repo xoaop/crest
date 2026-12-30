@@ -25,6 +25,14 @@ LLVMValueRef emit_store(
     return LLVMBuildStore(b, val, ptr);
 }
 
+void emit_zero_alloca(LLVMBuilderRef b, LLVMBasicBlockRef bb, LLVMValueRef slot) {
+    position(b, bb);
+    const auto bytes = LLVMABISizeOfType(g_llvm_session.target_data, LLVMGetAllocatedType(slot));
+    auto zero = LLVMConstInt(LLVMInt8TypeInContext(g_llvm_session.ctx), 0, false);
+    auto size = LLVMConstInt(LLVMInt64TypeInContext(g_llvm_session.ctx), bytes, false);
+    LLVMBuildMemSet(b, slot, zero, size, LLVMGetAlignment(slot));
+}
+
 LLVMValueRef emit_gep(
     LLVMBuilderRef b,
     LLVMBasicBlockRef bb,

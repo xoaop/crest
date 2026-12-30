@@ -1,0 +1,19 @@
+// @pass
+// @run
+
+check :: (mid: u16, last: usize) -> i32 {
+    bytes: [65536]u8
+    if &bytes[mid] != &bytes[32768] { return 1 }
+    if bytes[0] != 0 || bytes[mid] != 0 || bytes[last] != 0 { return 2 }
+    bytes[mid] = 42
+    if bytes[32768] != 42 { return 3 }
+
+    // i32 数组要按字节数清零，按元素个数只会清掉前四分之一。
+    words: [16384]i32
+    if words[0] != 0 || words[8192] != 0 || words[16383] != 0 { return 4 }
+    return 0
+}
+
+main :: () -> i32 {
+    return check(32768, 65535)
+}
