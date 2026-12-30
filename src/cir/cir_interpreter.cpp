@@ -1424,13 +1424,12 @@ AnalyzeResult Interpreter::analyze_StructInit(
 
     // 字段类型检查
     FOR(info.field_init_insts) {
-        TypeRef field_type = result_context().result_type_opt(it).value();
+        const auto& result = result_context().result_of(it);
+        TypeRef field_type = result.implicit_type.value_or(result.type());
         const isize field_index = field_indices[it_index];
         TypeRef expected = st->struct_info.struct_fields[field_index].type;
-        std::optional<TypeRef> implicit_type = result_context().result_of(it).implicit_type;
 
-        bool ok = field_type == expected
-            || (implicit_type.has_value() && implicit_type.value() == expected);
+        bool ok = field_type == expected;
         if (!ok && is_untyped_type(field_type) && is_certain_type(expected)) {
             ok = (field_type == easy_type(Type_untyped_int) && is_integer_type(expected))
                 || (field_type == easy_type(Type_untyped_float) && is_float_type(expected));
@@ -2389,16 +2388,15 @@ AnalyzeResult Interpreter::analyze_Break(
 
     AnalyzeResult r; // 累积 target_block 的写入（类型 + 值）
     if (info.break_value_inst != INVALID_INST) {
+        if (!result_context().has_result_type(info.break_value_inst)) {
+            return {};
+        }
+        const auto& result = result_context().result_of(info.break_value_inst);
+        const auto new_type = result.implicit_type.value_or(result.type());
         if (result_context().result_state(target_block) >= CIRResultState::OnlyType) {
             // 已有类型：检查是否匹配
 
             TypeRef existing_type = result_context().result_type_opt(target_block).value();
-            const auto new_type =
-                result_context().result_type_opt(info.break_value_inst).value_or(INVALID_TYPE);
-            if (!new_type) {
-                return {};
-            }
-
             if (existing_type != new_type) {
                 return make_result(
                     pc_ref,
@@ -2411,16 +2409,7 @@ AnalyzeResult Interpreter::analyze_Break(
                 );
             }
         } else {
-            // 无类型：设置类型
-
-            if (result_context().has_result_type(info.break_value_inst)) {
-                r.writes.push_back(
-                    {target_block,
-                     ResultDesc::make_type_only(
-                         result_context().result_type_opt(info.break_value_inst).value()
-                     )}
-                );
-            }
+            r.writes.push_back({target_block, ResultDesc::make_type_only(new_type)});
         }
 
         // @bug: 目前在编译期执行时, 还不存在无target的break, 只有loop block的break才无target,
@@ -2555,41 +2544,30 @@ AnalyzeResult Interpreter::analyze_Store(
         target_type = ptr_type->pointed_type;
     }
 
+    if (!result_context().has_result_type(value_inst)) {
+        return {};
+    }
+    const auto& result = result_context().result_of(value_inst);
+    const auto value_type = result.implicit_type.value_or(result.type());
+    if (is_function_type(value_type)) {
+        return make_result(
+            pc_ref, inst_error(pc_ref, "不能将函数值赋值给变量，请使用 '&' 显式取地址")
+        );
+    }
     if (target_type == undefined_type()) {
-        const auto inferred = result_context().result_type_opt(value_inst).value_or(INVALID_TYPE);
-        if (!inferred) {
-            return {};
-        }
-        if (is_function_type(inferred)) {
-            return make_result(
-                pc_ref, inst_error(pc_ref, "不能将函数值赋值给变量，请使用 '&' 显式取地址")
-            );
-        }
         // 类型推断：写 var_inst
-        return make_result(var_inst, ResultDesc::make_type_only(inferred));
-    } else {
-        const auto value_type = result_context().result_type_opt(value_inst).value_or(INVALID_TYPE);
-        if (!value_type) {
-            return {};
-        }
-        if (is_function_type(value_type)) {
-            return make_result(
-                pc_ref, inst_error(pc_ref, "不能将函数值赋值给变量，请使用 '&' 显式取地址")
-            );
-        }
-        std::optional<TypeRef> implicit_type = result_context().result_of(value_inst).implicit_type;
-        if (value_type != target_type
-            && ((!implicit_type.has_value()) || implicit_type.value() != target_type)) {
-            return make_result(
+        return make_result(var_inst, ResultDesc::make_type_only(value_type));
+    }
+    if (value_type != target_type) {
+        return make_result(
+            pc_ref,
+            inst_error(
                 pc_ref,
-                inst_error(
-                    pc_ref,
-                    "尝试存储类型为 '{}' 的值，但期望类型为 '{}'",
-                    value_type->t_name(),
-                    target_type->t_name()
-                )
-            );
-        }
+                "尝试存储类型为 '{}' 的值，但期望类型为 '{}'",
+                value_type->t_name(),
+                target_type->t_name()
+            )
+        );
     }
 
     if (curr_eval_mode() == EvalMode::FullEval && result_context().in_call()) {

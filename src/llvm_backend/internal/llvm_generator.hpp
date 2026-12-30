@@ -141,7 +141,7 @@ struct LLVMGenerator {
     );
     LLVMValueRef gen_llvm_string_global(const char *chars, isize len);
 
-    LLVMValueRef get_llvm_val_of_inst(CIRInstructionRef ref);
+    LLVMValueRef get_llvm_val_of_inst(CIRInstructionRef ref, LLVMBasicBlockRef bb);
     void save_llvm_val_of_inst(CIRInstructionRef ref, LLVMValueRef llvm_val);
 
     LLVMValueRef compare_two_values(

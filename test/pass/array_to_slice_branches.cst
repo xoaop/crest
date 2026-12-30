@@ -1,0 +1,22 @@
+// @pass
+// @run
+
+#under_is_file_scope
+a: [2]i32;
+b: [3]i32;
+
+view :: (flag: bool) -> []i32 {
+    if flag { return a; }
+    return b;
+}
+
+main :: () -> i32 {
+    x := view(true);
+    y := view(false);
+    if x.count != 2 { return 1; }
+    if y.count != 3 { return 2; }
+    x[1] = 20;
+    y[2] = 22;
+    if a[1] + b[2] != 42 { return 3; }
+    return 0;
+}

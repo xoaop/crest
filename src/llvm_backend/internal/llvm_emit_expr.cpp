@@ -32,8 +32,8 @@ void LLVMGenerator::gen_ir_binary_expr(CIRInstructionRef inst, LLVMBasicBlockMap
     CIRInstructionRef left_inst = binary_info.left_inst;
     CIRInstructionRef right_inst = binary_info.right_inst;
 
-    LLVMValueRef left = get_llvm_val_of_inst(left_inst);
-    LLVMValueRef right = get_llvm_val_of_inst(right_inst);
+    LLVMValueRef left = get_llvm_val_of_inst(left_inst, blk.last_frag_blk());
+    LLVMValueRef right = get_llvm_val_of_inst(right_inst, blk.last_frag_blk());
 
     TypeRef left_type = curr_func_state.ctx.result_of(left_inst).actual_type();
     TypeRef right_type = curr_func_state.ctx.result_of(right_inst).actual_type();
@@ -271,7 +271,7 @@ void LLVMGenerator::gen_ir_unary(CIRInstructionRef inst, LLVMBasicBlockMapper& b
     auto unary_info = context()->cir_package.inst(inst).info<CIROperator::Unary>();
 
     auto op = unary_info.op;
-    LLVMValueRef operand = get_llvm_val_of_inst(unary_info.operand_inst);
+    LLVMValueRef operand = get_llvm_val_of_inst(unary_info.operand_inst, blk.last_frag_blk());
     TypeRef operand_type = curr_func_state.ctx.result_of(unary_info.operand_inst).actual_type();
 
     LLVMValueRef result;

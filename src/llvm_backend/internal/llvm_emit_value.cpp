@@ -331,7 +331,7 @@ LLVMValueRef LLVMGenerator::get_ptr_of_llvm_value(
     return nullptr;
 }
 
-LLVMValueRef LLVMGenerator::get_llvm_val_of_inst(CIRInstructionRef ref) {
+LLVMValueRef LLVMGenerator::get_llvm_val_of_inst(CIRInstructionRef ref, LLVMBasicBlockRef bb) {
     DEBUG_TRACE(
         "get_llvm_val_of_inst ENTER: ref={} pkg={} call_inst={} gen_ref={}",
         ref,
@@ -340,47 +340,43 @@ LLVMValueRef LLVMGenerator::get_llvm_val_of_inst(CIRInstructionRef ref) {
         debug_curr_gen_ref
     );
 
-    auto result = curr_func_state.ctx.result_of(ref);
-
-    // 函数值按函数自己的 func_key 寻址（引用点各异、函数唯一）；phase1 已声明，必命中
+    const auto result = curr_func_state.ctx.result_of(ref);
+    CIRInstResultRef key = CIRInstResultRef::init(ref, curr_func_state.ctx.call_instance());
+    LLVMValueRef val = nullptr;
     if (result.state == CIRResultState::WholeValue && is_function_type(result.actual_val().type)) {
+        // 函数按自己的 func_key 寻址，其余值按引用点寻址。
         LLVMValueRef *existing =
             xp_hash_map_get(inst_llvm_vals, result.actual_val().func_val().func_key);
         ASSERT(existing != nullptr);
-        return *existing;
-    }
-
-    // 其余按引用点的 key 寻址（每条指令的 LLVM 值各存各的）
-    CIRInstResultRef key = CIRInstResultRef::init(ref, curr_func_state.ctx.call_instance());
-    if (LLVMValueRef *val = xp_hash_map_get(inst_llvm_vals, key)) {
-        return *val;
-    }
-
-    // 常量：现造 LLVM 常量并缓存到引用点 key
-    if (result.state == CIRResultState::WholeValue) {
-        Value v = result.actual_val();
-        LLVMValueRef llvm_val = gen_llvm_val_by_value(v);
-        save_llvm_val_of_inst(ref, llvm_val);
-        return llvm_val;
-    }
-
-    // 引用点 key 未命中 → 尝试 null call_instance
-    if (curr_func_state.ctx.call_instance() != CIRResultInstanceRef::INVALID_REF) {
+        val = *existing;
+    } else if (LLVMValueRef *cached = xp_hash_map_get(inst_llvm_vals, key)) {
+        val = *cached;
+    } else if (result.state == CIRResultState::WholeValue) {
+        val = gen_llvm_val_by_value(result.actual_val());
+        save_llvm_val_of_inst(ref, val);
+    } else if (curr_func_state.ctx.call_instance() != CIRResultInstanceRef::INVALID_REF) {
         CIRInstResultRef null_key = CIRInstResultRef::init(ref);
         if (LLVMValueRef *null_cached = xp_hash_map_get(inst_llvm_vals, null_key)) {
-            return *null_cached;
+            val = *null_cached;
         }
     }
 
-    DEBUG_TRACE(
-        "get_llvm_val_of_inst UNREACHABLE: ref={} state={} call_instance={} curr_gen_ref={}",
-        ref,
-        (int)result.state,
-        curr_func_state.ctx.call_instance().index,
-        debug_curr_gen_ref
-    );
-    UNREACHABLE();
-    return nullptr;
+    if (val == nullptr) {
+        DEBUG_TRACE(
+            "get_llvm_val_of_inst UNREACHABLE: ref={} state={} call_instance={} curr_gen_ref={}",
+            ref,
+            (int)result.state,
+            curr_func_state.ctx.call_instance().index,
+            debug_curr_gen_ref
+        );
+        UNREACHABLE();
+    }
+
+    // 缓存只存原值，隐式转换在使用该值的基本块内生成。
+    if (result.implicit_type.has_value()) {
+        val = gen_ir_cast(bb, result.actual_type(), result.implicit_type.value(), val);
+    }
+    return val;
 }
 
 void LLVMGenerator::save_llvm_val_of_inst(CIRInstructionRef ref, LLVMValueRef llvm_val) {

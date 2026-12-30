@@ -1,0 +1,16 @@
+// @pass
+// @run
+
+view :: (p: *[2]i32) -> []i32 {
+    return ^p;
+}
+
+main :: () -> i32 {
+    a: [2]i32 = { 20i32, 22 };
+    s := view(&a);
+    if s.count != 2 { return 1; }
+    if s[1] != 22 { return 2; }
+    s[0] = 42;
+    if a[0] != 42 { return 3; }
+    return 0;
+}
