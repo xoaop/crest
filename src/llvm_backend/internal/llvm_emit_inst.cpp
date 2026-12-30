@@ -868,8 +868,8 @@ void LLVMGenerator::gen_ir_variable_decl(
     );
     if (!inst.info<CIROperator::VariableDecl>().no_zero_init) {
         LLVMValueRef zero = LLVMConstNull(get_llvm_type_from_type(var_type));
-        // 大数组即使嵌在 struct 或 union 里，整值 store 也可能被逐元素展开。
         if (LLVMIsAConstantAggregateZero(zero)) {
+            // 用 memset 整块清零，避免 LLVM 逐元素生成 store 指令。
             emit_zero_alloca(unit.builder, blk.last_frag_blk(), alloca);
         } else {
             gen_ir_store_value(blk.last_frag_blk(), alloca, var_type, zero);
