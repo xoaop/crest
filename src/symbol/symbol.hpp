@@ -43,7 +43,7 @@ public:
     SymbolInfo(const SymbolInfo& other);
     SymbolInfo& operator=(const SymbolInfo& other);
 
-    CIRInstResultRef val_as_inst_key() const;
+    CIRInstResultRef val() const;
     CIRInstResult result(CIRResultInstanceRef instance = CIRResultInstanceRef::INVALID_REF) const;
     void val(CIRInstResultRef new_key);
 

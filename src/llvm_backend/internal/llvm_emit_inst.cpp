@@ -727,7 +727,7 @@ void LLVMGenerator::gen_ir_inst(CIRInstructionRef ref, LLVMBasicBlockMapper& blk
             LLVMValueRef alloca = look_up_local_vals(&syms, sym);
             if (alloca == nullptr && sym != SymbolInfoRef::INVALID_REF) {
                 // 全局变量：声明指令的 LLVM 值就是全局指针
-                LLVMValueRef *global_val = xp_hash_map_get(inst_llvm_vals, sym->val_as_inst_key());
+                LLVMValueRef *global_val = xp_hash_map_get(inst_llvm_vals, sym->val());
                 if (global_val != nullptr) {
                     alloca = *global_val;
                 }

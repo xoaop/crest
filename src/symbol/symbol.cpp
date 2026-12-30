@@ -40,7 +40,7 @@ CIRInstResult SymbolInfo::result(CIRResultInstanceRef instance) const {
     return CIRInstResult{};
 }
 
-CIRInstResultRef SymbolInfo::val_as_inst_key() const {
+CIRInstResultRef SymbolInfo::val() const {
     ASSERT(has_val());
     return inst_key;
 }

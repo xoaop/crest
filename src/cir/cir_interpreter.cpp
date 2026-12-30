@@ -208,7 +208,7 @@ bool Interpreter::analyze_symbol(SymbolInfoRef sym, CIRResultInstanceRef owner) 
         return true;
     }
 
-    const auto sym_inst = sym->val_as_inst_key().inst_ref;
+    const auto sym_inst = sym->val().inst_ref;
     // 顶层声明属于根实例。成员属于创建它的实例。查缓存和补算必须用同一个上下文。
     if (sym->scope->scope_type <= ScopeType::File) {
         owner = CIRResultInstanceRef::INVALID_REF;
@@ -3179,7 +3179,7 @@ AnalyzeResult Interpreter::analyze_GetOrInitStruct(
     // 未完成类型发布到符号指向的 ConstDecl 在当前结果上下文的槽（InProgress），
     // 自引用字段 *S 经符号读到它，不误判循环依赖；ConstDecl 求值完成后覆盖为 WholeValue
     if (info.symbol != SymbolInfoRef::INVALID_REF && info.symbol->has_val()) {
-        const auto const_inst = info.symbol->val_as_inst_key().inst_ref;
+        const auto const_inst = info.symbol->val().inst_ref;
         if (pkg->inst(const_inst).op == CIROperator::ConstDecl) {
             auto& slot = result_context().result_of(const_inst);
             if (slot.state == CIRResultState::NothingYet
@@ -3942,7 +3942,7 @@ AnalyzeResult Interpreter::analyze_IdentRef(
 
     // 全局变量只在运行期代码里可寻址
     if (sym->is_var_decl() && curr_eval_mode() == EvalMode::FullEval) {
-        CIRInstResultRef var_key = sym->val_as_inst_key();
+        CIRInstResultRef var_key = sym->val();
         if (var_key.inst_ref.pkg->inst(var_key.inst_ref).op == CIROperator::GlobalVariableDecl) {
             return make_result(
                 pc_ref,
@@ -3953,7 +3953,7 @@ AnalyzeResult Interpreter::analyze_IdentRef(
 
     // 注：val 绑定指令不是本 op 的 refs（符号经 symbol 字段），dispatch 短路不覆盖，这里显式传播
     if (sym->has_val()) {
-        if (propagate_error({sym->val_as_inst_key().inst_ref})) {
+        if (propagate_error({sym->val().inst_ref})) {
             return {};
         }
     }
@@ -3970,7 +3970,7 @@ AnalyzeResult Interpreter::analyze_IdentRef(
         );
     } else if (result_context().in_call() && r.state == CIRResultState::WholeValue) {
         if (sym->is_var_decl()) {
-            CIRInstResultRef var_key = sym->val_as_inst_key();
+            CIRInstResultRef var_key = sym->val();
             const CIRVariableDeclInfo& vd =
                 var_key.inst_ref.pkg->inst(var_key.inst_ref).info<CIROperator::VariableDecl>();
 
@@ -3993,10 +3993,10 @@ AnalyzeResult Interpreter::analyze_IdentRef(
         }
     } else if (
         sym->is_const_decl_and_func()
-        && result_context().has_result_val(sym->val_as_inst_key().inst_ref)
+        && result_context().has_result_val(sym->val().inst_ref)
     ) {
         Value const_val =
-            result_context().result_value_opt(sym->val_as_inst_key().inst_ref).value();
+            result_context().result_value_opt(sym->val().inst_ref).value();
         return make_result(
             pc_ref, ResultDesc::make_value(const_val.type, const_val, CIRValueKind::LValue)
         );
