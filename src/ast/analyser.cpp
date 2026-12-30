@@ -616,27 +616,30 @@ void resolve_symbol_decl(SymbolInfoRef symbol) {
     }
 
     SymbolInfo& info = *symbol;
-    if (info.ast == nullptr) {
+    Ast *ast = info.ast;
+    AstFile *file = info.file;
+
+    if (ast == nullptr) {
         return;
     }
 
     const bool is_top_level = symbol->scope->scope_type <= ScopeType::File;
     const bool is_struct_const =
-        symbol->scope->scope_type == ScopeType::StructBlock && info.ast->type == AstType_ConstDecl;
+        symbol->scope->scope_type == ScopeType::StructBlock && ast->type == AstType_ConstDecl;
     if (!is_top_level && !is_struct_const) {
         return;
     }
 
-    if (info.ast->type == AstType_Import) {
-        resolve_import_decl(info.ast, make_analyser(info.file));
-    } else if (info.ast->type == AstType_ConstDecl) {
-        Analyser analyser = make_analyser(info.file);
+    if (ast->type == AstType_Import) {
+        resolve_import_decl(ast, make_analyser(file));
+    } else if (ast->type == AstType_ConstDecl) {
+        Analyser analyser = make_analyser(file);
         if (!is_top_level) {
             analyser.current_scope = symbol->scope;
         }
-        resolve_const_decl(info.ast, analyser);
-    } else if (info.ast->type == AstType_VariableDecl) {
-        resolve_top_level_var_decl(info.ast, make_analyser(info.file));
+        resolve_const_decl(ast, analyser);
+    } else if (ast->type == AstType_VariableDecl) {
+        resolve_top_level_var_decl(ast, make_analyser(file));
     }
 }
 

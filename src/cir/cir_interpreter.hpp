@@ -215,11 +215,12 @@ struct Interpreter {
     );
 
 public:
+    // TODO: REMOVE?
     // 当前全局唯一的 CIR 容器
     const CIRPackageRef pkg;
 
 private:
-    bool analyze_symbol(SymbolInfoRef sym, CIRResultInstanceRef owner);
+    static bool analyze_symbol(Interpreter& interp, SymbolInfoRef sym, CIRResultInstanceRef owner);
 
     CIRResultContext current_ctx;
     Array<BlockFrame> frames;

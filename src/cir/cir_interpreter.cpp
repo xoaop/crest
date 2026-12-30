@@ -195,8 +195,10 @@ bool Interpreter::analyze_instruction(
     }
 }
 
-bool Interpreter::analyze_symbol(SymbolInfoRef sym, CIRResultInstanceRef owner) {
+bool Interpreter::analyze_symbol(Interpreter& interp, SymbolInfoRef sym, CIRResultInstanceRef owner) {
     if (sym->state == SymbolState::Unsolved) {
+
+        // TODO: AI SLOP
         // 声明还没解析：按需让 analyser 解析
         resolve_symbol_decl(sym);
         CIRBuilder::build_inst_for_symbol_decl(sym);
@@ -208,12 +210,16 @@ bool Interpreter::analyze_symbol(SymbolInfoRef sym, CIRResultInstanceRef owner) 
         return true;
     }
 
+    //
+    // 查询是否存在结果
+    //
+
     const auto sym_inst = sym->val().inst_ref;
     // 顶层声明属于根实例。成员属于创建它的实例。查缓存和补算必须用同一个上下文。
     if (sym->scope->scope_type <= ScopeType::File) {
         owner = CIRResultInstanceRef::INVALID_REF;
     }
-    const auto target = CIRResultContext::create(pkg, owner);
+    const auto target = CIRResultContext::create(interp.pkg, owner);
     if (target.result_state(sym_inst) != CIRResultState::NothingYet) {
         return true;
     }
@@ -223,10 +229,15 @@ bool Interpreter::analyze_symbol(SymbolInfoRef sym, CIRResultInstanceRef owner) 
         return false;
     }
 
-    const auto saved = current_ctx;
-    current_ctx = target;
-    defer(current_ctx = saved);
-    analyze_instruction_at(sym_inst);
+    //
+    // 求值
+    //
+
+    const auto saved = interp.current_ctx;
+    interp.current_ctx = target;
+    defer(interp.current_ctx = saved);
+
+    interp.analyze_instruction_at(sym_inst);
     return true;
 }
 
@@ -1718,7 +1729,7 @@ AnalyzeResult Interpreter::analyze_FieldAccess(
         CIRResultInstanceRef creation_inst = struct_type->struct_info.creation_instance;
         CIRInstResult r = member_sym->result(creation_inst);
         if (r.state == CIRResultState::NothingYet) {
-            if (!analyze_symbol(member_sym, creation_inst)) {
+            if (!analyze_symbol(*this, member_sym, creation_inst)) {
                 return make_result(
                     pc_ref,
                     inst_error(
@@ -3934,7 +3945,7 @@ AnalyzeResult Interpreter::analyze_IdentRef(
         );
     }
 
-    if (!analyze_symbol(sym, result_context().call_instance())) {
+    if (!analyze_symbol(*this, sym, result_context().call_instance())) {
         return make_result(
             pc_ref, inst_error(pc_ref, "求值 '{}' 时检测到循环依赖", get_global_string(sym->name))
         );
@@ -4038,7 +4049,7 @@ AnalyzeResult Interpreter::analyze_IdentVal(
     }
 
     // 以支持顶层constDecl的顺序无关声明
-    if (!analyze_symbol(sym, result_context().call_instance())) {
+    if (!analyze_symbol(*this, sym, result_context().call_instance())) {
         return make_result(
             pc_ref, inst_error(pc_ref, "求值 '{}' 时检测到循环依赖", get_global_string(sym->name))
         );
