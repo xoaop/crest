@@ -329,6 +329,8 @@ std::optional<FuncCallKey> Interpreter::curr_cache_key() const {
 }
 
 const CIRResultContext& Interpreter::result_context() const {
+    // 按需读取成员时，当前解释器和创建该类型的实例可能不同。
+    // 读取值用这里的上下文，分配局部变量槽仍用当前调用帧。
     if (frames.count > 0 && frames.back().ctx_override.has_value()) {
         return frames.back().ctx_override.value();
     }
@@ -691,7 +693,7 @@ AnalyzeResult Interpreter::analyze_LoadLValToRVal(
             return {};
         }
 
-        if (has_instance() && result_context().should_eval_for_lazy_eval({ptr_inst})) {
+        if (result_context().in_call() && result_context().should_eval_for_lazy_eval({ptr_inst})) {
             Pointer ptr = result_context().result_value_opt(ptr_inst).value().pointer_val();
             if (ptr.is_null()) {
                 return make_result(pc_ref, inst_error(pc_ref, "解引用空指针"));
@@ -731,7 +733,7 @@ AnalyzeResult Interpreter::analyze_Deref(
     res.set_actual_type(actual_pointed);
     res.value_kind = result_context().result_of(ptr_inst).value_kind; // 继承属性
 
-    if (curr_eval_mode() == EvalMode::FullEval && has_instance()
+    if (curr_eval_mode() == EvalMode::FullEval && result_context().in_call()
         && result_context().has_result_val(ptr_inst)) {
         Pointer ptr = result_context().result_value_opt(ptr_inst).value().pointer_val();
         if (ptr.is_null()) {
@@ -1777,7 +1779,9 @@ AnalyzeResult Interpreter::analyze_FieldAccess(
             );
         } else if (r.state == CIRResultState::Error) {
             return make_result(pc_ref, ResultDesc::make_error());
-        } else if (r.state == CIRResultState::WholeValue) {
+        } else if (r.state == CIRResultState::WholeValue
+                   || (r.state == CIRResultState::InProgress && is_type_type(r.type()))) {
+            // 具名导入和普通标识符一样，可以读取已发布的类型身份。
             return make_result(pc_ref, ResultDesc::make_value(r.actual_val()));
         } else {
             return make_result(pc_ref, ResultDesc::make_type_only(r.type()));
@@ -2025,7 +2029,7 @@ AnalyzeResult Interpreter::analyze_FieldPtr(
             );
         }
 
-        if (curr_eval_mode() == EvalMode::FullEval && has_instance()) {
+        if (curr_eval_mode() == EvalMode::FullEval && result_context().in_call()) {
             return make_result(
                 pc_ref, inst_error(pc_ref, "联合体字段指针访问的编译期求值尚未实现")
             );
@@ -2054,7 +2058,7 @@ AnalyzeResult Interpreter::analyze_FieldPtr(
         if (it.name == info.field_name) {
             TypeRef field_type = it.type;
 
-            if (curr_eval_mode() == EvalMode::FullEval && has_instance()
+            if (curr_eval_mode() == EvalMode::FullEval && result_context().in_call()
                 && result_context().has_result_val(parent_inst)) {
                 Pointer ptr = result_context().result_value_opt(parent_inst).value().pointer_val();
                 if (is_pointer_type(parent_type)) {
@@ -2112,7 +2116,7 @@ AnalyzeResult Interpreter::analyze_IndexPtr(
         return make_result(pc_ref, inst_error(pc_ref, "不能对非左值数组表达式取索引指针"));
     }
 
-    if (curr_eval_mode() == EvalMode::FullEval && has_instance()
+    if (curr_eval_mode() == EvalMode::FullEval && result_context().in_call()
         && result_context().has_result_val(info.index_inst)
         && result_context().has_result_val(array_inst)) {
         Value index_val = result_context().result_value_opt(info.index_inst).value();
@@ -2202,7 +2206,7 @@ AnalyzeResult Interpreter::analyze_AddrOf(
     }
 
     TypeRef ptr_type = pointer_type(lval_type);
-    if (curr_eval_mode() == EvalMode::FullEval && has_instance()
+    if (curr_eval_mode() == EvalMode::FullEval && result_context().in_call()
         && result_context().has_result_val(lval_inst)) {
         if (result_context().is_lvalue(lval_inst)) {
             Value addr = result_context().result_value_opt(lval_inst).value();
@@ -2740,13 +2744,17 @@ AnalyzeResult Interpreter::analyze_ConstDecl(
 
     CIRInstructionRef value_inst = info.value_inst;
 
-    sym.state = SymbolState::Solving; // 副作用：符号状态 → Solving（求解防重入）
-
-    // 前置：正常顺序下值块已由前面的 BlockRef 指令分析（immediate_eval=true →
-    // FullEval），这里只读。 但前向引用/乱序进入（如函数体在声明前引用此
-    // const）时值块尚未分析，需按需进入。
+    // 前向引用时才需要补算。标记放在当前实例的结果上，泛型实例之间互不影响。
     if (!result_context().has_result_val(value_inst)) {
+        auto& result = result_context().result_of(pc_ref);
+        if (result.evaluating) {
+            return make_result(
+                pc_ref, inst_error(pc_ref, "常量 '{}' 循环依赖", get_global_string(info.ident))
+            );
+        }
+        result.evaluating = true;
         analyze_instruction_at(value_inst);
+        result_context().result_of(pc_ref).evaluating = false;
     }
     // 注：value_inst 错误不能交给 dispatch 短路（前向引用时短路检查时尚未分析），这里显式检查
     if (result_context().has_error(info.value_inst)) {
@@ -3079,23 +3087,6 @@ AnalyzeResult Interpreter::analyze_FinishStruct(
         auto align_result = apply_align();
         if (align_result.has_error()) {
             return align_result;
-        }
-
-        // 逐条求值 struct 的 :: 常量（可能依赖当前调用帧的参数槽 var_ptrs，趁帧存活先算）
-        const auto& decl_info = pkg->inst(struct_decl_inst).info<CIROperator::GetOrInitStruct>();
-        Ast *decl_ast = decl_info.decl_ast;
-        if (decl_ast != nullptr && decl_ast->type == AstType_StructDeclValue) {
-            for (Ast *const_decl : decl_ast->StructDeclValue.const_decls) {
-                SymbolInfoRef sym = const_decl->ast_symbol;
-                if (sym == SymbolInfoRef::INVALID_REF || !const_decl->ConstDecl.resolved) {
-                    continue;
-                }
-                if (!sym->has_val()) {
-                    continue;
-                }
-                const auto sym_inst = sym->val_as_inst_key().inst_ref;
-                analyze_instruction_at(sym_inst, std::nullopt, EvalMode::FullEval);
-            }
         }
 
         return make_result(
@@ -3675,10 +3666,7 @@ AnalyzeResult Interpreter::analyze_InstantiateFunc(
     AnalyzeResult r;
     auto type_args = make_array<TypeRef>(permanent_allocator());
     auto key_refs = make_array<CIRInstResultRef>(permanent_allocator());
-    CIRResultInstanceRef parent_instance;
-    if (auto *inst_ptr = curr_instance()) {
-        parent_instance = inst_ptr->ctx.call_instance();
-    }
+    const auto parent_instance = result_context().call_instance();
 
     // $T 由声明位实参决定：untyped 实参在此补默认类型（复用 DetermineType 的类型确定化）
     for (auto&& it : generic_func.generic_param_type_var_param_indices) {
@@ -3874,10 +3862,7 @@ AnalyzeResult Interpreter::analyze_Call(
             .func_decl_pc = func_decl_pc,
             .comptime_arg_refs = make_array<CIRInstResultRef>(permanent_allocator())
         };
-        CIRResultInstanceRef parent_instance;
-        if (auto *inst_ptr = curr_instance()) {
-            parent_instance = inst_ptr->ctx.call_instance();
-        }
+        const auto parent_instance = result_context().call_instance();
         for (auto&& it : call_info.arg_insts) {
             cache_key.comptime_arg_refs.push_back(CIRInstResultRef::init(it, parent_instance));
         }
@@ -4035,7 +4020,7 @@ AnalyzeResult Interpreter::analyze_IdentRef(
                 pc_ref, "标识符 '{}' 无可用结果（符号未求值或出错）", get_global_string(sym->name)
             )
         );
-    } else if (has_instance() && (r.state == CIRResultState::WholeValue)) {
+    } else if (result_context().in_call() && r.state == CIRResultState::WholeValue) {
         if (sym->is_var_decl()) {
             CIRInstResultRef var_key = sym->val_as_inst_key();
             const CIRVariableDeclInfo& vd =

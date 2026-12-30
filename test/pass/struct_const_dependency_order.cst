@@ -1,0 +1,18 @@
+// @pass
+// @run
+
+// X 依赖 Y，Y 只依赖 BASE。先声明 T 不应引入值依赖环。
+T :: struct {
+    Y :: S.BASE + 1;
+}
+
+S :: struct {
+    X :: T.Y + 1;
+    BASE :: 40;
+}
+
+main :: () -> i32 {
+    if S.X != 42 { return 1; }
+    if T.Y != 41 { return 2; }
+    return 0;
+}

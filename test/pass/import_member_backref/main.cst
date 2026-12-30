@@ -1,0 +1,11 @@
+// @pass
+// @run
+
+B :: #import "b.cst"
+A :: #import "a.cst"
+
+main :: () -> i32 {
+    if B.T.Y != 41 { return 1; }
+    if A.S.X != 42 { return 2; }
+    return 0;
+}

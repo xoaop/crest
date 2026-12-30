@@ -1,0 +1,13 @@
+// @pass
+// @run
+
+// 各实例共用 X 的声明，但 Box(2).X 递减到 Box(0).X 就能得到值。
+Box :: $(N: i32) -> type {
+    return struct {
+        X :: if N == 0 then 1 else Box(N - 1).X + 1;
+    };
+}
+
+main :: () -> i32 {
+    return Box(2).X - 3;
+}

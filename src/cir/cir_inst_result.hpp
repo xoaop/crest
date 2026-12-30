@@ -21,6 +21,7 @@ enum class CIRValueKind : u8 {
 struct CIRInstResult {
     CIRResultState state = CIRResultState::NothingYet;
     CIRValueKind value_kind = CIRValueKind::RValue;
+    bool evaluating = false;
 
     std::optional<TypeRef> implicit_type = std::nullopt;
 

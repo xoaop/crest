@@ -1,0 +1,13 @@
+// @fail
+// @error "循环依赖"
+
+// Box(1).X 通过 Box(0).X 再次请求自己。
+Box :: $(N: i32) -> type {
+    return struct {
+        X :: if N == 1 then Box(0).X else Box(1).X;
+    };
+}
+
+main :: () -> i32 {
+    return Box(1).X;
+}

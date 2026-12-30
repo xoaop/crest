@@ -1,0 +1,14 @@
+// @pass
+// @run
+
+// 只读取 OK，不求值互相依赖的 A 和 B。
+
+Bad :: struct {
+    OK :: 42;
+    A :: Bad.B;
+    B :: Bad.A;
+}
+
+main :: () -> i32 {
+    return Bad.OK - 42;
+}

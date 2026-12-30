@@ -1,0 +1,22 @@
+// @pass
+// @run
+
+// 先请求 T.Y，取 S.BASE 时只需要 Box 的 BASE，X 还要等 T.Y。
+VALUE :: T.Y
+T :: struct { Y :: S.BASE + 1; }
+S :: Box(40)
+Other :: Box(12)
+
+Box :: $(N: i32) -> type {
+    return struct {
+        X :: T.Y + 1;
+        BASE :: N;
+    };
+}
+
+main :: () -> i32 {
+    if VALUE != 41 { return 1; }
+    if S.X != 42 { return 2; }
+    if Other.BASE != 12 { return 3; }
+    return 0;
+}

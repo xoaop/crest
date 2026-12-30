@@ -1851,8 +1851,13 @@ CIRInstructionRef CIRBuilder::build_inst_for_expr(
             End_Block(ctx);
             New_BlockRef(ctx, expr, struct_decl_blk);
 
-            for (Ast *const_decl : expr->StructDeclValue.const_decls) {
-                build_inst_for_const_decl(ctx, const_decl);
+            // 成员由符号按需触发。若把值块放进当前块，取结构体类型也会执行所有成员。
+            if (expr->StructDeclValue.const_decls.count > 0) {
+                Begin_Block(ctx, true, true);
+                for (Ast *const_decl : expr->StructDeclValue.const_decls) {
+                    build_inst_for_const_decl(ctx, const_decl);
+                }
+                End_Block(ctx);
             }
 
             result = finish;

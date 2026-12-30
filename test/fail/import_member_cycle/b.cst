@@ -1,0 +1,6 @@
+T :: struct {
+    Y :: A.S.X + 1;
+}
+
+#under_is_file_scope
+A :: #import "a.cst"
