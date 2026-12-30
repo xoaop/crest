@@ -1,0 +1,24 @@
+// @pass
+// @run
+
+Make :: $(T: type) -> type {
+    return struct {
+        Kind :: enum u8 {
+            First :: cast(u8) sizeof(T);
+            Next;
+        };
+        value: T;
+    };
+}
+
+Small :: Make(i32)
+
+main :: () -> i32 {
+    Large :: Make(i64);
+    if Small.Kind.First == Small.Kind.Next { return 1; }
+    if cast(u8) Large.Kind.First != 8 { return 2; }
+    if cast(u8) Small.Kind.Next != 5 { return 3; }
+    if cast(u8) Large.Kind.Next != 9 { return 4; }
+    if cast(u8) Small.Kind.First != 4 { return 5; }
+    return 0;
+}

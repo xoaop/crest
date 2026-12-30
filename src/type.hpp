@@ -140,6 +140,7 @@ struct Type {
         struct {
             TypeRef element_type; // 枚举成员的类型
             ScopeRef enum_scope;  // 枚举的作用域, 包含枚举成员的符号表信息
+            CIRResultInstanceRef creation_instance; // 判别值所在的调用实例
             TypeHashKey hash_key;
         } enum_info;
 

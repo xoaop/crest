@@ -1932,12 +1932,18 @@ AnalyzeResult Interpreter::analyze_FieldAccess(
                 inst_error(pc_ref, "枚举变体 '{}' 不存在", get_global_string(info.field_name))
             );
         }
-        auto r = field_sym->result(result_context().call_instance());
-        if (r.state == CIRResultState::WholeValue) {
-            // 枚举成员的值本身是 tag（u8），但结果类型强制为枚举类型本身
-            return make_result(pc_ref, ResultDesc::make_value(enum_type, r.actual_val()));
+        // 同一泛型声明共享字段符号，各次实例化的判别值保存在创建枚举的实例中。
+        auto r = field_sym->result(enum_type->enum_info.creation_instance);
+        if (r.state == CIRResultState::Error) {
+            return make_result(pc_ref, ResultDesc::make_error());
         }
-        return make_result(pc_ref, ResultDesc::make_type_only(enum_type));
+        if (r.state != CIRResultState::WholeValue) {
+            return make_result(
+                pc_ref,
+                inst_error(pc_ref, "枚举变体 '{}' 的判别值不可用", get_global_string(info.field_name))
+            );
+        }
+        return make_result(pc_ref, ResultDesc::make_value(enum_type, r.actual_val()));
 
     } else if (
         is_array_type(parent_type) && info.field_name == context()->known_global_strings.count
@@ -2925,6 +2931,7 @@ AnalyzeResult Interpreter::analyze_EnumDeclInit(
     }
 
     TypeRef enum_type = enum_type_impl(info.decl_ast, enum_name, elem_type, info.scope);
+    enum_type->enum_info.creation_instance = result_context().call_instance();
 
     TypeRef meta = type_type();
     Value v = make_value(meta);

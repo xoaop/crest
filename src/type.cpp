@@ -599,6 +599,7 @@ TypeRef enum_type_impl(
         ident.has_value() ? TypeHashKey{decl_ast, ident.value()} : TypeHashKey{decl_ast};
     t.enum_info.element_type = elem_type;
     t.enum_info.enum_scope = scope;
+    t.enum_info.creation_instance = CIRResultInstanceRef::INVALID_REF;
 
     return add_type_unique(t);
 }
