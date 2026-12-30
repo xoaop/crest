@@ -263,10 +263,7 @@ void LLVMGenerator::gen_func_body_walk(CIRInstResultRef key, LLVMValueRef llvm_f
         c_abi = make_c_abi_plan(sig, current_abi(context()->target.os));
     }
 
-    CIRResultContext func_ctx = CIRResultContext::create(&context()->cir_package);
-    if (key.result_instance != CIRResultInstanceRef::INVALID_REF) {
-        func_ctx.enter_call_instance(key.result_instance);
-    }
+    auto func_ctx = CIRResultContext::create(key.inst_ref.pkg, key.result_instance);
 
     set_curr_func_state({llvm_func, entry, c_abi, fd, func_ctx});
 

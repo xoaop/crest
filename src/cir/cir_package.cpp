@@ -81,7 +81,11 @@ CIRResultInstanceRef CIRPackage::get_or_init_result_instance(
     if (existing != nullptr) {
         return *existing;
     }
-    result_instances.push_back(CIRResultInstance::init(permanent_allocator(), parent));
+    auto instance = CIRResultInstance::init(permanent_allocator(), parent);
+    instance.is_generic_instance = key.is_generic_instance;
+    const auto& func = inst(key.func_decl_pc).info<CIROperator::FunctionDecl>();
+    instance.var_ptrs = make_array_count<Pointer>(permanent_allocator(), func.slot_count);
+    result_instances.push_back(instance);
 
     CIRResultInstanceRef r;
     r.index = (isize)result_instances.count - 1;

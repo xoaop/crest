@@ -1,0 +1,27 @@
+// @pass
+// @run
+
+bump :: $(n: i32) -> i32 {
+    v: i32 = n;
+    v = v + 1;
+    return v;
+}
+
+Box :: $(N: i32) -> type {
+    return struct {
+        BASE :: N;
+        // 取完 Other.BASE 和调用 bump 后，N 仍然属于当前 Box。
+        SUM :: bump(Other.BASE) + N;
+    };
+}
+
+Other :: Box(10)
+A :: Box(20)
+B :: Box(30)
+
+main :: () -> i32 {
+    if A.SUM != 31 { return 1; }
+    if B.SUM != 41 { return 2; }
+    if Other.BASE != 10 { return 3; }
+    return 0;
+}

@@ -3,25 +3,11 @@
 #include "cir_package.hpp"
 #include "print.hpp"
 
-CIRResultContext CIRResultContext::create(CIRPackageRef pkg) {
+CIRResultContext CIRResultContext::create(CIRPackageRef pkg, CIRResultInstanceRef instance) {
     CIRResultContext ctx;
     ctx.pkg_ref = pkg;
+    ctx.instance_ref = instance;
     return ctx;
-}
-
-void CIRResultContext::enter_call(FuncCallKey key, CIRResultInstanceRef parent) {
-    key_ref = key;
-    instance_ref = pkg_ref->get_or_init_result_instance(key, parent);
-}
-
-void CIRResultContext::enter_call_instance(CIRResultInstanceRef instance) {
-    key_ref = std::nullopt;
-    instance_ref = instance;
-}
-
-void CIRResultContext::exit_call() {
-    key_ref = std::nullopt;
-    instance_ref = {};
 }
 
 bool CIRResultContext::in_call() const {
@@ -30,11 +16,6 @@ bool CIRResultContext::in_call() const {
 
 CIRResultInstanceRef CIRResultContext::call_instance() const {
     return instance_ref;
-}
-
-const FuncCallKey& CIRResultContext::call_key() const {
-    ASSERT(in_call());
-    return key_ref.value();
 }
 
 CIRInstResult& CIRResultContext::result_of(CIRInstructionRef ref) const {

@@ -150,27 +150,12 @@ struct BlockFrame {
     CIRInstructionRef pc;
     isize end;
     EvalMode mode;
-    std::optional<CIRResultContext> ctx_override; // 上下文切换（按需符号分析）
     bool mark_done;    // 跑完时给块补 void 标记；按需求值单条指令的帧为 false
     bool done = false; // 块执行结束（Break 置位）
 };
 
-// 求值实例 — 每个 interp 一个，随 interp 生灭
-struct EvalInstance {
-    static EvalInstance make(CIRPackageRef callee_pkg, isize var_count, xpAllocator allocator);
-
-    static void free(EvalInstance *inst);
-
-    CIRResultContext ctx;
-    Array<Pointer> var_ptrs;
-};
-
-//
-//
-//
-
 struct Interpreter {
-    Interpreter(xpAllocator allocator, EvalInstance inst);
+    explicit Interpreter(xpAllocator allocator, CIRResultInstanceRef instance = {});
     ~Interpreter();
 
     Interpreter(const Interpreter&) = delete;
@@ -183,11 +168,7 @@ struct Interpreter {
     bool analyze_instruction(
         std::optional<CIROperator> expected_op = std::nullopt, AnalyzeParams params = {}
     );
-    void analyze_instruction_at(
-        CIRInstructionRef at_ref,
-        std::optional<CIRResultContext> ctx_override = std::nullopt,
-        std::optional<EvalMode> mode = std::nullopt
-    ); // 压单指令帧并当场跑完；传了 ctx_override 就用它，没传就继承当前帧
+    void analyze_instruction_at(CIRInstructionRef at_ref);
 
     void analyze_block(
         CIRBlockRef blk, std::optional<EvalMode> force_eval_mode = std::nullopt
@@ -208,13 +189,9 @@ struct Interpreter {
 
     EvalMode curr_eval_mode() const;
 
-    bool has_instance() const;
-
-    std::optional<FuncCallKey> curr_cache_key() const;
-
-    const CIRResultContext& result_context() const;
-
-    EvalInstance *curr_instance(); // 当前调用帧；在根（没进调用）时 nullptr
+    const CIRResultContext& result_context() const {
+        return current_ctx;
+    }
 
     void apply_result(CIRInstructionRef target, const ResultDesc& result);
 
@@ -241,8 +218,9 @@ public:
     // 当前全局唯一的 CIR 容器
     const CIRPackageRef pkg;
 
-    // 本 interp 的求值实例
-    EvalInstance eval_instance;
+private:
+    bool analyze_symbol(SymbolInfoRef sym, CIRResultInstanceRef owner);
 
+    CIRResultContext current_ctx;
     Array<BlockFrame> frames;
 };

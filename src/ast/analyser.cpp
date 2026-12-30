@@ -463,7 +463,7 @@ CoroutineTask<void> resolve_comptime_if(
     CIRBlockRef blk = CIRBuilder::build_block_inst_for_expr(ctx, ci.condition, true, true);
 
     // 解释器自己的执行链：分配器不借用 CIRBuildContext（那是建 CIR 用的）
-    Interpreter interp(ctx.allocator, EvalInstance::make(ctx.pkg, 0, ctx.allocator));
+    Interpreter interp(ctx.allocator);
 
     CIRInstructionRef blk_ref(blk, ctx.pkg);
     interp.analyze_block(blk);

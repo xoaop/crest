@@ -1,6 +1,5 @@
 #include "cir_interpreter.hpp"
 #include "common.hpp"
-#include "compile.hpp"
 
 #include <memory>
 
@@ -28,15 +27,13 @@
 //
 //
 
-Interpreter::Interpreter(xpAllocator allocator, EvalInstance inst)
-    : pkg(&context()->cir_package),
-      eval_instance(std::move(inst)) {
+Interpreter::Interpreter(xpAllocator allocator, CIRResultInstanceRef instance)
+    : pkg(&context()->cir_package), current_ctx(CIRResultContext::create(pkg, instance)) {
     frames = make_array<BlockFrame>(allocator);
 }
 
 Interpreter::~Interpreter() {
     array_free(&frames);
-    EvalInstance::free(&eval_instance);
 }
 
 //
@@ -44,7 +41,7 @@ Interpreter::~Interpreter() {
 //
 void analyze_program(xpAllocator allocator) {
     // 根 interp 跑全局顶层块
-    Interpreter root(allocator, EvalInstance::make(&context()->cir_package, 0, allocator));
+    Interpreter root(allocator);
     root.analyze_block(context()->cir_package.top_blk);
     root.collect_lcir_globals();
 }
@@ -198,17 +195,47 @@ bool Interpreter::analyze_instruction(
     }
 }
 
-void Interpreter::analyze_instruction_at(
-    CIRInstructionRef at_ref, std::optional<CIRResultContext> ctx_override, std::optional<EvalMode> mode
-) {
+bool Interpreter::analyze_symbol(SymbolInfoRef sym, CIRResultInstanceRef owner) {
+    if (sym->state == SymbolState::Unsolved) {
+        // 声明还没解析：按需让 analyser 解析
+        resolve_symbol_decl(sym);
+        CIRBuilder::build_inst_for_symbol_decl(sym);
+    }
+
+    // 符号尚未绑定指令（其 CIR 未建/未分析）：无 CIR 可跑，放行走调用点的
+    // "无可用结果"检查报错
+    if (!sym->has_val()) {
+        return true;
+    }
+
+    const auto sym_inst = sym->val_as_inst_key().inst_ref;
+    // 顶层声明属于根实例。成员属于创建它的实例。查缓存和补算必须用同一个上下文。
+    if (sym->scope->scope_type <= ScopeType::File) {
+        owner = CIRResultInstanceRef::INVALID_REF;
+    }
+    const auto target = CIRResultContext::create(pkg, owner);
+    if (target.result_state(sym_inst) != CIRResultState::NothingYet) {
+        return true;
+    }
+
+    if (sym->state == SymbolState::Solving) {
+        // 循环依赖，让上层报错
+        return false;
+    }
+
+    const auto saved = current_ctx;
+    current_ctx = target;
+    defer(current_ctx = saved);
+    analyze_instruction_at(sym_inst);
+    return true;
+}
+
+void Interpreter::analyze_instruction_at(CIRInstructionRef at_ref) {
     BlockFrame frame = {
         .blk = at_ref.block_ref,
         .pc = at_ref,
         .end = at_ref.inst_index + 1,
-        .mode = mode.value_or(curr_eval_mode()),
-        .ctx_override = ctx_override ? ctx_override
-                                     : (frames.count > 0 ? frames.back().ctx_override
-                                                       : std::nullopt),
+        .mode = curr_eval_mode(),
         .mark_done = false,
     };
     const isize depth = frames.count;
@@ -235,7 +262,6 @@ void Interpreter::analyze_block(CIRBlockRef blk, std::optional<EvalMode> force_e
         .pc = CIRInstructionRef{blk, 0, pkg},
         .end = block_info.insts.count(),
         .mode = mode,
-        .ctx_override = frames.count > 0 ? frames.back().ctx_override : std::nullopt,
         .mark_done = true,
     };
 
@@ -317,30 +343,6 @@ bool Interpreter::propagate_error(Array<CIRInstructionRef>& refs) {
     return false;
 }
 
-bool Interpreter::has_instance() const {
-    return eval_instance.ctx.in_call();
-}
-
-std::optional<FuncCallKey> Interpreter::curr_cache_key() const {
-    if (eval_instance.ctx.in_call()) {
-        return eval_instance.ctx.call_key();
-    }
-    return std::nullopt;
-}
-
-const CIRResultContext& Interpreter::result_context() const {
-    // 按需读取成员时，当前解释器和创建该类型的实例可能不同。
-    // 读取值用这里的上下文，分配局部变量槽仍用当前调用帧。
-    if (frames.count > 0 && frames.back().ctx_override.has_value()) {
-        return frames.back().ctx_override.value();
-    }
-    return eval_instance.ctx;
-}
-
-EvalInstance *Interpreter::curr_instance() {
-    return has_instance() ? &eval_instance : nullptr;
-}
-
 void Interpreter::Set_ResultError(CIRInstructionRef ref) {
     DEBUG_TRACE("Set_ResultError: ref: {}", ref);
 
@@ -376,30 +378,6 @@ EvalMode Interpreter::curr_eval_mode() const {
 
     // 空栈 = 顶层上下文，默认类型推导
     return EvalMode::TypeOnly;
-}
-
-//
-// LValue 处理
-//
-
-//
-//
-//
-
-EvalInstance EvalInstance::make(CIRPackageRef callee_pkg, isize var_count, xpAllocator allocator) {
-    EvalInstance inst{};
-    inst.ctx = CIRResultContext::create(callee_pkg);
-    inst.var_ptrs = make_array_count<Pointer>(allocator, var_count);
-    for (auto&& it : inst.var_ptrs) {
-        it = Pointer::make_null();
-    }
-
-    return inst;
-}
-
-void EvalInstance::free(EvalInstance *inst) {
-    // var_ptrs 当前都由 arena 分配，arena 的 free 是空操作；保留统一入口
-    array_free(&inst->var_ptrs);
 }
 
 // 数据流声明：委托给各 payload 的 refs()/targets()（字段枚举归结构体自己）
@@ -454,8 +432,8 @@ void Interpreter::capture_lcir_function(CIRInstResultRef fk) {
     // TypeOnly 分析的是运行期函数体（含编译期函数返回的闭包体），其中引用的
     // 函数必须登记，否则 phase1 不会在调用方模块声明它，phase2 生成调用时崩溃。
     // 真 $T 实例 is_generic_instance=true 无论哪种模式都收。
-    if (has_instance() && curr_eval_mode() == EvalMode::FullEval
-        && !curr_cache_key()->is_generic_instance) {
+    if (result_context().in_call() && curr_eval_mode() == EvalMode::FullEval
+        && !result_context().call_instance()->is_generic_instance) {
         return;
     }
 
@@ -465,10 +443,7 @@ void Interpreter::capture_lcir_function(CIRInstResultRef fk) {
     }
     const auto& fdecl = finst.info<CIROperator::FunctionDecl>();
 
-    auto ctx = CIRResultContext::create(fk.inst_ref.pkg);
-    if (fk.result_instance != CIRResultInstanceRef::INVALID_REF) {
-        ctx.enter_call_instance(fk.result_instance);
-    }
+    auto ctx = CIRResultContext::create(fk.inst_ref.pkg, fk.result_instance);
     if (is_pure_comptime_func(fdecl, ctx)) {
         return;
     }
@@ -1743,21 +1718,7 @@ AnalyzeResult Interpreter::analyze_FieldAccess(
         CIRResultInstanceRef creation_inst = struct_type->struct_info.creation_instance;
         CIRInstResult r = member_sym->result(creation_inst);
         if (r.state == CIRResultState::NothingYet) {
-            // 压一个目标上下文帧，让 analyze_symbol 的按需解析/补建/求值落在创建实例里
-            CIRResultContext member_ctx = CIRResultContext::create(pkg);
-            member_ctx.enter_call_instance(creation_inst);
-            BlockFrame ctx_frame = {
-                .blk = pc_ref.block_ref,
-                .pc = pc_ref,
-                .end = 0,
-                .mode = curr_eval_mode(),
-                .ctx_override = member_ctx,
-                .mark_done = false,
-            };
-            frames.push_back(ctx_frame);
-            const bool ok = analyze_symbol(*this, member_sym);
-            frames.pop_back();
-            if (!ok) {
+            if (!analyze_symbol(member_sym, creation_inst)) {
                 return make_result(
                     pc_ref,
                     inst_error(
@@ -2541,14 +2502,13 @@ AnalyzeResult Interpreter::analyze_TypeAscribe(
         }
     }
 
-    if (curr_eval_mode() == EvalMode::FullEval && has_instance() && vd.slot >= 0) {
-        auto ptr = curr_instance()->var_ptrs[vd.slot];
+    if (curr_eval_mode() == EvalMode::FullEval && result_context().in_call() && vd.slot >= 0) {
+        auto& ptr = result_context().call_instance()->var_ptrs[vd.slot];
         if (ptr.is_null()) { // 参数已由 caller 分配
             // 副作用：FullEval 分配变量槽 + 写入 instance 变量槽
             const auto slot = context()->static_values.alloc_value(declared_type);
             *slot = Value::zero(declared_type, permanent_allocator());
             ptr = Pointer::make_slot(slot);
-            curr_instance()->var_ptrs[vd.slot] = ptr;
         }
         Value addr = make_value(pointer_type(declared_type));
         addr.pointer_val(ptr);
@@ -2621,7 +2581,7 @@ AnalyzeResult Interpreter::analyze_Store(
         }
     }
 
-    if (curr_eval_mode() == EvalMode::FullEval && has_instance()) {
+    if (curr_eval_mode() == EvalMode::FullEval && result_context().in_call()) {
         // 泛型运行时调用：comptime 结果是 type value 或无值，实际运行时值由 LLVM 单态化提供
         if (result_context().has_result_val(value_inst)) {
             Value val = result_context().result_value_opt(value_inst).value();
@@ -3686,11 +3646,6 @@ AnalyzeResult Interpreter::analyze_InstantiateFunc(
         key_refs.push_back(CIRInstResultRef::init(decl_arg_inst, parent_instance));
     }
 
-    Interpreter callee_interp(
-        xp_heap_allocator(),
-        EvalInstance::make(fv.func_key.inst_ref.pkg, generic_func.slot_count, permanent_allocator())
-    );
-
     // $T 实例化: 用类型实参开一个独立 CIRResultInstance, 把类型变量的值填进去,
     // 然后重跑签名块 + FunctionDecl —— 签名怎么算、body 怎么分析全部复用现成路径。
     // 流程与 analyze_Call 的编译期调用段同构, 差别只在: 类型变量不占槽(不走变量槽),
@@ -3719,8 +3674,7 @@ AnalyzeResult Interpreter::analyze_InstantiateFunc(
         }
     }
 
-    // 帧是本 interp 自己的（构造时已入链）；把它的 ctx 绑到本次实例
-    callee_interp.eval_instance.ctx.enter_call(cache_key, lexical_parent);
+    Interpreter callee_interp(xp_heap_allocator(), callee_result_instance);
 
     // 填类型变量：不占内存也不被 Load，IdentVal(T) 经 sym->result(call_instance())
     // 查本实例的槽
@@ -3809,10 +3763,7 @@ AnalyzeResult Interpreter::analyze_Call(
         auto fv = called_val.func_val();
         auto func_info = fv.func_key.inst().info<CIROperator::FunctionDecl>();
 
-        auto ctx = CIRResultContext::create(fv.func_key.inst_ref.pkg);
-        if (fv.func_key.result_instance != CIRResultInstanceRef::INVALID_REF) {
-            ctx.enter_call_instance(fv.func_key.result_instance);
-        }
+        auto ctx = CIRResultContext::create(fv.func_key.inst_ref.pkg, fv.func_key.result_instance);
         if (is_pure_comptime_func(func_info, ctx)) {
             force_eval = true;
         }
@@ -3912,10 +3863,7 @@ AnalyzeResult Interpreter::analyze_Call(
         defer(--call_depth);
 
         // 建 callee、填参、跑完 body，再收尾
-        auto eval_inst = EvalInstance::make(callee_pkg_ref, func.slot_count, permanent_allocator());
-        eval_inst.ctx.enter_call(cache_key, lexical_parent);
-
-        Interpreter callee_interp(xp_heap_allocator(), std::move(eval_inst));
+        Interpreter callee_interp(xp_heap_allocator(), callee_result_instance);
 
         FOR_0_TO(func.arg_decl_insts.count) {
             // 实参在调用侧取好，槽在 callee 侧分配
@@ -3926,7 +3874,7 @@ AnalyzeResult Interpreter::analyze_Call(
             *slot = Value::zero(arg_type, permanent_allocator());
             Pointer::make_slot(slot).store(arg_val, permanent_allocator());
 
-            callee_interp.eval_instance.var_ptrs[it] = Pointer::make_slot(slot);
+            callee_result_instance->var_ptrs[it] = Pointer::make_slot(slot);
         }
 
         callee_interp.analyze_block(func.body_inst.block_ref, curr_eval_mode());
@@ -3986,7 +3934,7 @@ AnalyzeResult Interpreter::analyze_IdentRef(
         );
     }
 
-    if (!analyze_symbol(*this, sym)) {
+    if (!analyze_symbol(sym, result_context().call_instance())) {
         return make_result(
             pc_ref, inst_error(pc_ref, "求值 '{}' 时检测到循环依赖", get_global_string(sym->name))
         );
@@ -4090,7 +4038,7 @@ AnalyzeResult Interpreter::analyze_IdentVal(
     }
 
     // 以支持顶层constDecl的顺序无关声明
-    if (!analyze_symbol(*this, sym)) {
+    if (!analyze_symbol(sym, result_context().call_instance())) {
         return make_result(
             pc_ref, inst_error(pc_ref, "求值 '{}' 时检测到循环依赖", get_global_string(sym->name))
         );

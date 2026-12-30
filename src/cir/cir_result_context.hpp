@@ -13,15 +13,10 @@
 struct CIRPackage;
 
 struct CIRResultContext {
-    static CIRResultContext create(CIRPackageRef pkg);
+    static CIRResultContext create(CIRPackageRef pkg, CIRResultInstanceRef instance = {});
 
-    void enter_call(FuncCallKey key, CIRResultInstanceRef parent);
-    void enter_call_instance(CIRResultInstanceRef instance);
-    void exit_call();
     bool in_call() const;
     CIRResultInstanceRef call_instance() const;
-
-    const FuncCallKey& call_key() const;
 
     CIRInstResult& result_of(CIRInstructionRef ref) const;
     const CIRInstResult *result_ptr_of(CIRInstructionRef ref) const;
@@ -55,5 +50,4 @@ struct CIRResultContext {
 private:
     CIRPackageRef pkg_ref = nullptr;
     CIRResultInstanceRef instance_ref;
-    std::optional<FuncCallKey> key_ref;
 };
