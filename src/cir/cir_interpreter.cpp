@@ -2229,10 +2229,10 @@ AnalyzeResult Interpreter::analyze_Binary(
     } else if (is_untyped_type(left_type) && is_number_type(right_type)) {
         contagion_type = right_type;
         contagion_target = left_inst;
-    } else if (is_pointer_type(left_type) && is_untyped_type(right_type)) {
+    } else if (is_pointer_type(left_type) && right_type == easy_type(Type_untyped_int)) {
         contagion_type = easy_type(Type_i64);
         contagion_target = right_inst;
-    } else if (is_untyped_type(left_type) && is_pointer_type(right_type)) {
+    } else if (left_type == easy_type(Type_untyped_int) && is_pointer_type(right_type)) {
         contagion_type = easy_type(Type_i64);
         contagion_target = left_inst;
     }

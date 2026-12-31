@@ -1,21 +1,14 @@
-
+// @fail
+// @error "symbol 'parent_struct' repeated definition"
 
 parent_struct :: struct {
     a: bool;
     b: i8;
 }
 
-import "parent_struct" // import符号冲突, 导入了一个和struct同名的包
-
-
-import "pkg" 
-//import "pkg" // 重复import同一个包
-
-
-
-
-
-//import "nonexist_pkg" // 导入不存在的包
+// 同一个文件可以有多个导入名，但导入名不能与已有的结构体重名。
+pkg :: #import "pkg/pkg.cst"
+parent_struct :: #import "pkg/pkg.cst"
 
 a_struct :: struct {
     a: i32;
@@ -64,6 +57,9 @@ indirect_inf_struct_type2 :: struct {
 
 
 main :: () -> i32 {
+    bad_struct := error_struct_type.{ };
+    bad_call := unknown_func();
+
     // a : unknown_type; // 使用了未知类型
     // b : a.unknown_pkg.abcd.unknown_type; // 使用了未知包的类型
     // c : pkg.unknown_type; // 使用了已知包的未知类型
