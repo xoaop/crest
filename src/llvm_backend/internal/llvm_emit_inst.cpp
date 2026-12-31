@@ -62,7 +62,6 @@ void LLVMGenerator::gen_ir_inst(CIRInstructionRef ref, LLVMBasicBlockMapper& blk
         } break;
 
         // 编译期指令，不生成IR
-        case CIROperator::ConstDecl:
         case CIROperator::GetOrInitUnion:
         case CIROperator::FinishUnion:
         case CIROperator::PointerType:

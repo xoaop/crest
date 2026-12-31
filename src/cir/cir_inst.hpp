@@ -67,7 +67,6 @@ static void collect_refs_impl(F& f, Array<CIRInstructionRef>& r, xpAllocator a) 
 // operators
 //
 #define CIR_OPERATORS                                                                              \
-    X(ConstDecl)                                                                                   \
     X(FunctionDecl)                                                                                \
     X(GetOrInitUnion)                                                                              \
     X(FinishUnion)                                                                                 \
@@ -130,14 +129,6 @@ extern template const char *to_string<CIROperator>(CIROperator);
 
 // 字段标记：dump 遇到带这个注解的字段，就把它指向的块就地展开（见 dump_cir_block）
 enum class CIRFieldTag { ChildBlock };
-
-struct CIRConstDeclInfo {
-    GlobalStringIndex ident;
-    SymbolInfoRef symbol;
-    CIRInstructionRef value_inst; // 常量值的指令引用
-
-    CIR_REFS(&CIRConstDeclInfo::value_inst)
-};
 
 struct CIRVariableDeclInfo {
     GlobalStringIndex name;
@@ -360,7 +351,7 @@ struct CIRAnonStructTypeInfo {
 
 struct CIRGetOrInitStructInfo {
     Ast *decl_ast;
-    SymbolInfoRef symbol; // 可选的 ConstDecl 绑定符号，未完成类型创建后立即注册（自引用字段）
+    SymbolInfoRef symbol; // 可选，供自引用字段读取未完成的类型
     ScopeRef scope;       // resolve 建的 struct scope（含 :: 成员常量）
     // 非空 = builder 已建好的全局唯一类型（如 import struct），解释器直接转发；
     // 空 = 普通 struct，解释器按 decl_ast/symbol 现场造壳（逐实例）
@@ -389,7 +380,7 @@ struct CIRFinishStructInfo {
 struct CIREnumDeclInitInfo {
     CIRInstructionRef tag_type_inst;
     Ast *decl_ast;
-    SymbolInfoRef symbol; // 可选，ConstDecl绑定的符号，壳子创建后立即注册
+    SymbolInfoRef symbol; // 可选，用于确定枚举名称
     ScopeRef scope;
     Array<EnumFieldInit> fields;
 
@@ -398,7 +389,7 @@ struct CIREnumDeclInitInfo {
 
 struct CIRGetOrInitUnionInfo {
     Ast *decl_ast;
-    SymbolInfoRef symbol; // 可选的 ConstDecl 绑定符号，未完成类型创建后立即注册（自引用字段）
+    SymbolInfoRef symbol; // 可选，供自引用字段读取未完成的类型
     ScopeRef scope;       // resolve 建的 union scope（模板，analysis 派生每实例独立 scope）
 };
 
@@ -474,7 +465,7 @@ struct CIRConstantValueInfo {
 // BlockRef 指令（父→子 Block 引用）
 struct CIRBlockRefInfo {
     [[= CIRFieldTag::ChildBlock]] CIRBlockRef block_ref;
-    CIRBlockRef in_which_block;
+    bool require_const = false; // 使用方要求块产出合法的编译期常量
 };
 
 struct CIRIdentRefInfo {

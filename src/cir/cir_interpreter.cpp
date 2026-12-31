@@ -220,8 +220,14 @@ bool Interpreter::analyze_symbol(Interpreter& interp, SymbolInfoRef sym, CIRResu
         owner = CIRResultInstanceRef::INVALID_REF;
     }
     const auto target = CIRResultContext::create(interp.pkg, owner);
-    if (target.result_state(sym_inst) != CIRResultState::NothingYet) {
-        return true;
+    if (const auto *result = target.result_ptr_of(sym_inst)) {
+        // 自引用可以读取已确定的类型或签名。尚无结果的重入才是循环依赖。
+        if (result->state != CIRResultState::NothingYet) {
+            return true;
+        }
+        if (result->evaluating) {
+            return false;
+        }
     }
 
     if (sym->state == SymbolState::Solving) {
@@ -1759,8 +1765,7 @@ AnalyzeResult Interpreter::analyze_FieldAccess(
             );
         } else if (r.state == CIRResultState::Error) {
             return make_result(pc_ref, ResultDesc::make_error());
-        } else if (r.state == CIRResultState::WholeValue
-                   || (r.state == CIRResultState::InProgress && is_type_type(r.type()))) {
+        } else if (r.state == CIRResultState::WholeValue || r.state == CIRResultState::InProgress) {
             // 具名导入和普通标识符一样，可以读取已发布的类型身份。
             return make_result(pc_ref, ResultDesc::make_value(r.actual_val()));
         } else {
@@ -2725,72 +2730,6 @@ AnalyzeResult Interpreter::analyze_DetermineType(
     return r;
 }
 
-// handler: ConstDecl（写自身结果；符号缓存副作用保留）
-AnalyzeResult Interpreter::analyze_ConstDecl(
-    const CIRConstDeclInfo& info, CIRInstructionRef pc_ref, const AnalyzeParams& params
-) {
-    if (result_context().has_result_val_in_curr_instance(pc_ref)) {
-        return {};
-    }
-
-    SymbolInfo& sym = *info.symbol;
-
-    CIRInstructionRef value_inst = info.value_inst;
-
-    // 前向引用时才需要补算。标记放在当前实例的结果上，泛型实例之间互不影响。
-    if (!result_context().has_result_val(value_inst)) {
-        auto& result = result_context().result_of(pc_ref);
-        if (result.evaluating) {
-            return make_result(
-                pc_ref, inst_error(pc_ref, "常量 '{}' 循环依赖", get_global_string(info.ident))
-            );
-        }
-        result.evaluating = true;
-        analyze_instruction_at(value_inst);
-        result_context().result_of(pc_ref).evaluating = false;
-    }
-    // 注：value_inst 错误不能交给 dispatch 短路（前向引用时短路检查时尚未分析），这里显式检查
-    if (result_context().has_error(info.value_inst)) {
-        sym.state = SymbolState::Error;
-        return make_result(pc_ref, ResultDesc::make_error());
-    }
-
-    if (!result_context().has_result_val(info.value_inst)) {
-        if (result_context().has_result_type(info.value_inst)) {
-            const TypeRef value_type = result_context().result_type_opt(info.value_inst).value();
-            if (auto e = check_const_type(temp_allocator(), value_type)) {
-                sym.state = SymbolState::Error;
-                return make_result(pc_ref, inst_error(pc_ref, "{}", e.value()));
-            }
-            // 值块只有类型没有值：类型别名（'type'）与枚举成员（值由枚举符号表承载）合法；
-            // 其余是引用了运行时变量等非编译期表达式，无法成为常量，别吞成类型-only
-            if (value_type != type_type() && !is_enum_type(value_type)) {
-                sym.state = SymbolState::Error;
-                return make_result(
-                    pc_ref,
-                    inst_error(pc_ref, "常量 '{}' 没有编译期值", get_global_string(sym.name))
-                );
-            }
-            // 副作用：符号绑定到本指令结果 + Solved（仅类型，无值）
-            sym.val(CIRInstResultRef::init(pc_ref));
-            sym.state = SymbolState::Solved;
-            return make_result(pc_ref, ResultDesc::make_type_only(value_type));
-        }
-        return {};
-    }
-
-    Value result = result_context().result_value_opt(info.value_inst).value();
-    if (auto e = check_const_type(temp_allocator(), result.type)) {
-        sym.state = SymbolState::Error;
-        return make_result(pc_ref, inst_error(pc_ref, "{}", e.value()));
-    }
-    result = clone_value(result, permanent_allocator());
-    sym.val(CIRInstResultRef::init(pc_ref));
-    sym.state = SymbolState::Solved;
-
-    return make_result(pc_ref, ResultDesc::make_value(result.type, result));
-}
-
 // handler: VariableDecl（写自身类型 = undefined + LValue；符号注册副作用保留）
 AnalyzeResult Interpreter::analyze_VariableDecl(
     const CIRVariableDeclInfo& info, CIRInstructionRef pc_ref, const AnalyzeParams& params
@@ -2938,14 +2877,6 @@ AnalyzeResult Interpreter::analyze_EnumDeclInit(
     Value v = make_value(meta);
     v.type_val(enum_type);
 
-    {
-        // 副作用：枚举符号绑定本指令结果 + Solved
-        if (info.symbol != SymbolInfoRef::INVALID_REF) {
-            info.symbol->val(CIRInstResultRef::init(pc_ref));
-            info.symbol->state = SymbolState::Solved;
-        }
-    }
-
     // 注册枚举字段到 enum_scope
     ScopeRef enum_scope = enum_type->enum_info.enum_scope;
     for (auto&& it : info.fields) {
@@ -3092,7 +3023,7 @@ AnalyzeResult Interpreter::analyze_FinishStruct(
     return make_result({{pc_ref, ResultDesc::make_type_only(type_type())}});
 }
 
-// handler: GetOrInitUnion（写自身 type/value；未完成 union 类型 + 早绑符号）
+// handler: GetOrInitUnion（自引用字段可以先读取未完成的类型）
 AnalyzeResult Interpreter::analyze_GetOrInitUnion(
     const CIRGetOrInitUnionInfo& info, CIRInstructionRef pc_ref, const AnalyzeParams& params
 ) {
@@ -3107,16 +3038,11 @@ AnalyzeResult Interpreter::analyze_GetOrInitUnion(
     // 保存创建时的调用实例：泛型逐实例解析字段类型用（null = 根实例）
     st->union_info.creation_instance = result_context().call_instance();
 
-    // 副作用：未完成类型创建后立即绑定符号（自引用字段 *U
-    // 不再误判循环依赖，镜像函数签名确定即绑定）
-    if (info.symbol != SymbolInfoRef::INVALID_REF && info.symbol->state != SymbolState::Solved) {
-        info.symbol->val(CIRInstResultRef::init(pc_ref, result_context().call_instance()));
-        info.symbol->state = SymbolState::Solved;
-    }
-
-    TypeRef tt = type_type();
-    Value v = make_value(tt);
+    Value v = make_value(type_type());
     v.type_val(st);
+    if (info.symbol != SymbolInfoRef::INVALID_REF) {
+        result_context().result_of(info.symbol->val().inst_ref).set_val_in_progress(v);
+    }
 
     if (!result_context().has_result_type(pc_ref)) {
         return make_result(
@@ -3209,17 +3135,9 @@ AnalyzeResult Interpreter::analyze_GetOrInitStruct(
 ) {
     auto res = eval_GetOrInitStruct(pc_ref);
 
-    // 未完成类型发布到符号指向的 ConstDecl 在当前结果上下文的槽（InProgress），
-    // 自引用字段 *S 经符号读到它，不误判循环依赖；ConstDecl 求值完成后覆盖为 WholeValue
-    if (info.symbol != SymbolInfoRef::INVALID_REF && info.symbol->has_val()) {
-        const auto const_inst = info.symbol->val().inst_ref;
-        if (pkg->inst(const_inst).op == CIROperator::ConstDecl) {
-            auto& slot = result_context().result_of(const_inst);
-            if (slot.state == CIRResultState::NothingYet
-                || slot.state == CIRResultState::OnlyType) {
-                slot.set_val_in_progress(res);
-            }
-        }
+    // 自引用字段可以先读到类型，完整结果由 BlockRef 回填。
+    if (info.symbol != SymbolInfoRef::INVALID_REF) {
+        result_context().result_of(info.symbol->val().inst_ref).set_val_in_progress(res);
     }
 
     if (!result_context().has_result_type(pc_ref)) {
@@ -3236,9 +3154,15 @@ AnalyzeResult Interpreter::analyze_GetOrInitStruct(
 AnalyzeResult Interpreter::analyze_BlockRef(
     const CIRBlockRefInfo& info, CIRInstructionRef pc_ref, const AnalyzeParams& params
 ) {
-    CIRBlockRef blk = info.block_ref;
-    // BlockRef 的结果 = 它指向的块自己的结果（块内 Break 打裸块句柄 {blk,-1}）；回填给消费方
-    auto blk_key = CIRInstructionRef(blk, pkg);
+    const auto& ctx = result_context();
+    const auto blk = info.block_ref;
+    if (info.require_const) {
+        // 前向引用可能已经算过这一实例的常量。
+        if (ctx.has_result_val_in_curr_instance(pc_ref)) {
+            return {};
+        }
+        ctx.result_of(pc_ref).evaluating = true;
+    }
 
     if (pkg->block(blk).is_loop) {
         analyze_loop(blk);
@@ -3246,25 +3170,35 @@ AnalyzeResult Interpreter::analyze_BlockRef(
         analyze_block(blk, params.block_eval_mode);
     }
 
-    if (result_context().has_error(blk_key)) {
+    if (info.require_const) {
+        ctx.result_of(pc_ref).evaluating = false;
+    }
+
+    // Break 写入块结果，使用方通过 BlockRef 读取。
+    const auto *result = ctx.result_ptr_of(CIRInstructionRef(blk, pkg));
+    if (!result || result->state == CIRResultState::NothingYet) {
+        return {};
+    }
+    if (result->state == CIRResultState::Error) {
         return make_result(pc_ref, ResultDesc::make_error());
     }
 
-    auto val_opt = result_context().result_value_opt(blk_key);
-    if (val_opt.has_value()) {
-        return make_result(
-            pc_ref,
-            ResultDesc::make_value(
-                result_context().result_type_opt(blk_key).value(), val_opt.value()
-            )
-        );
+    const auto type = result->type();
+    const bool has_value = result->state == CIRResultState::WholeValue;
+    if (info.require_const) {
+        if (auto error = check_const_type(temp_allocator(), type)) {
+            return make_result(pc_ref, inst_error(pc_ref, "{}", error.value()));
+        }
+        if (!has_value && !is_type_type(type) && !is_enum_type(type)) {
+            return make_result(pc_ref, inst_error(pc_ref, "常量没有编译期值"));
+        }
     }
-    if (result_context().has_result_type(blk_key)) {
-        return make_result(
-            pc_ref, ResultDesc::make_type_only(result_context().result_type_opt(blk_key).value())
-        );
-    }
-    return {};
+
+    return make_result(
+        pc_ref,
+        has_value ? ResultDesc::make_value(type, result->actual_val())
+                  : ResultDesc::make_type_only(type)
+    );
 }
 
 // handler: CondBr（进入分支 Block 分析）
@@ -3476,12 +3410,6 @@ AnalyzeResult Interpreter::analyze_FunctionDecl(
         AnalyzeResult r;
         r.writes.push_back({pc_ref, ResultDesc::make_value(v)});
 
-        // 符号照常绑定并 Solved: 否则 IdentVal(add) 命中 Solving 会误报循环依赖
-        if (info.symbol != SymbolInfoRef::INVALID_REF) {
-            info.symbol->val(CIRInstResultRef::init(pc_ref));
-            info.symbol->state = SymbolState::Solved;
-        }
-
         return r;
     }
 
@@ -3577,10 +3505,8 @@ AnalyzeResult Interpreter::analyze_FunctionDecl(
         } else {
             pkg->result_of(pc_ref).set_val(v);
         }
-        if (info.symbol != SymbolInfoRef::INVALID_REF) {
-            // 副作用：函数符号签名确定即绑定 FunctionDecl 并置 Solved（递归引用不误判循环依赖）
-            info.symbol->val(CIRInstResultRef::init(pc_ref));
-            info.symbol->state = SymbolState::Solved;
+        if (!func.has_generic_param_type && info.symbol != SymbolInfoRef::INVALID_REF) {
+            result_context().result_of(info.symbol->val().inst_ref).set_val_in_progress(v);
         }
     }
 

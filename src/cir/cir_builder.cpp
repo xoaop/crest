@@ -128,24 +128,13 @@ CIRInstructionRef CIRBuilder::build_inst_for_const_decl(CIRBuildContext& ctx, As
         return INVALID_INST;
     }
 
-    // 前置：先建值块（发射 BlockRef 指令），再建 ConstDecl。
-    // 迭代先分析值块，ConstDecl 只读结果——无感知。
     auto value_ast = const_decl_ast->ConstDecl.value_ast;
-    CIRInstructionRef value_inst = build_block_ref_inst_for_expr(ctx, value_ast, true, true);
+    auto value_inst = build_block_ref_inst_for_expr(ctx, value_ast, true, true);
+    Instruction(ctx, value_inst).info<CIROperator::BlockRef>().require_const = true;
 
-    auto const_decl = Make_Instruction<CIROperator::ConstDecl>(
-        ctx,
-        const_decl_ast,
-        {
-            .ident = const_decl_ast->ConstDecl.name,
-            .symbol = const_decl_ast->ast_symbol,
-            .value_inst = value_inst,
-        }
-    );
-
-    sym.val(CIRInstResultRef::init(const_decl));
-
-    return const_decl;
+    sym.val(CIRInstResultRef::init(value_inst));
+    sym.state = SymbolState::Solved;
+    return value_inst;
 }
 
 CIRInstructionRef CIRBuilder::build_inst_for_const_decl(Ast *const_decl_ast) {
@@ -220,19 +209,9 @@ CIRInstructionRef CIRBuilder::build_inst_for_import_decl(CIRBuildContext& ctx, A
     End_Block(ctx);
     CIRInstructionRef value_inst = New_BlockRef(ctx, import_ast, value_blk);
 
-    auto const_decl = Make_Instruction<CIROperator::ConstDecl>(
-        ctx,
-        import_ast,
-        {
-            .ident = import_ast->Import.name,
-            .symbol = import_ast->ast_symbol,
-            .value_inst = value_inst,
-        }
-    );
-
-    sym.val(CIRInstResultRef::init(const_decl));
-
-    return const_decl;
+    sym.val(CIRInstResultRef::init(value_inst));
+    sym.state = SymbolState::Solved;
+    return value_inst;
 }
 
 CIRInstructionRef CIRBuilder::build_inst_for_import_decl(Ast *import_ast) {
@@ -1889,15 +1868,14 @@ CIRInstructionRef CIRBuilder::build_inst_for_expr(
             for (Ast *field : expr->EnumDecl.fields) {
                 EnumFieldInit ef;
                 if (field->type == AstType_ConstDecl) {
-                    auto const_decl_inst = build_inst_for_const_decl(ctx, field);
                     ef.name = field->ConstDecl.name;
-                    ef.value_inst = const_decl_inst;
+                    ef.value_inst = build_inst_for_const_decl(ctx, field);
 
                     Make_Instruction<CIROperator::DetermineType>(
                         ctx,
                         field,
                         {
-                            .determining_inst = const_decl_inst,
+                            .determining_inst = ef.value_inst,
                             .type_inst = tag_type_inst,
                         }
                     );
@@ -2132,9 +2110,7 @@ CIRInstruction& CIRBuilder::Instruction(CIRBuildContext& ctx, CIRInstructionRef 
 }
 
 CIRInstructionRef CIRBuilder::New_BlockRef(CIRBuildContext& ctx, Ast *ast, CIRBlockRef blk) {
-    return Make_Instruction<CIROperator::BlockRef>(
-        ctx, ast, {.block_ref = blk, .in_which_block = ctx.block_stack.back()}
-    );
+    return Make_Instruction<CIROperator::BlockRef>(ctx, ast, {.block_ref = blk});
 }
 
 CIRBlockRef CIRBuilder::Begin_Block(
