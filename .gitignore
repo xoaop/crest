@@ -54,6 +54,9 @@ test/build_perf/
 test/build_fuzz/
 test/__pycache__/
 
+# 本地示例
+/example/
+
 # SDL3 示例/构建产物
 build_sdl/
 build_sdl_test/
