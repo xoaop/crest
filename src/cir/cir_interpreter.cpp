@@ -830,11 +830,7 @@ AnalyzeResult Interpreter::analyze_Cast(
     }
     TypeRef target_type = result_context().result_value_opt(target_type_inst).value().type_val();
 
-    // slice 的 .ptr 需要稳定地址，数组转 slice 要求操作数是 lvalue
-    const bool array_to_slice_without_lvalue = is_array_type(expr_type)
-        && is_slice_struct_type(target_type) && !result_context().is_lvalue(expr_inst);
-
-    if (!check_explicit_type_cast(expr_type, target_type) || array_to_slice_without_lvalue) {
+    if (!check_explicit_type_cast(expr_type, target_type)) {
         // 数字转 bool 会被 check_explicit_type_cast 一并拒绝，这里给出更具体的说明
         if (target_type->kind == Type_bool) {
             return make_result(
@@ -850,6 +846,19 @@ AnalyzeResult Interpreter::analyze_Cast(
                 target_type->name()
             )
         );
+    }
+
+    // 显式转换也在数组操作数上标记目标切片类型，和赋值、传参共用取地址规则。
+    if (is_array_type(expr_type) && is_slice_struct_type(target_type)) {
+        AnalyzeResult r;
+        if (!determine_type_of(expr_inst, target_type, pc_ref, r.writes)) {
+            return r;
+        }
+        if (result_context().has_result_val(expr_inst)) {
+            return make_result(pc_ref, inst_error(pc_ref, "编译期数组转切片尚未实现"));
+        }
+        r.writes.push_back({pc_ref, ResultDesc::make_type_only(target_type)});
+        return r;
     }
 
     TypeRef result_type = target_type;
@@ -2589,6 +2598,33 @@ AnalyzeResult Interpreter::analyze_Store(
     return {};
 }
 
+// 数组表达式已经按值读取，只有能直接取得原地址的读取操作才能转切片。
+static bool has_array_address(const CIRResultContext& ctx, CIRInstructionRef ref) {
+    if (ref.is_block()) {
+        return false;
+    }
+    const auto& source = inst(ref);
+    switch (source.op) {
+        case CIROperator::LoadLValToRVal:
+        case CIROperator::Deref:
+            return true;
+        case CIROperator::FieldAccess: {
+            // obj.A 也可能解析为成员常量，实例中没有对应的字段。
+            if (ctx.has_result_val(ref)) {
+                return false;
+            }
+            auto parent = source.info<CIROperator::FieldAccess>().parent_inst;
+            return ctx.is_lvalue(parent) || is_pointer_type(ctx.result_of(parent).type());
+        }
+        case CIROperator::Index: {
+            auto container = source.info<CIROperator::Index>().array_inst;
+            return ctx.is_lvalue(container) || is_slice_struct_type(ctx.result_of(container).type());
+        }
+        default:
+            return false;
+    }
+}
+
 TypeRef Interpreter::determine_type_of(
     CIRInstructionRef determined_inst,
     std::optional<TypeRef> expected_type,
@@ -2616,6 +2652,14 @@ TypeRef Interpreter::determine_type_of(
             err
         )) {
         out_writes.push_back({error_inst, inst_error(error_inst, "{}", err)});
+        return nullptr;
+    }
+
+    if (implicit_to.has_value() && !has_array_address(result_context(), determined_inst)) {
+        const auto source = determined_inst.is_block() ? error_inst : determined_inst;
+        out_writes.push_back(
+            {error_inst, inst_error(source, "不能将无法取地址的数组表达式转换为切片")}
+        );
         return nullptr;
     }
 

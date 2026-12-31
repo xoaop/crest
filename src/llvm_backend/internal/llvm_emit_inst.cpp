@@ -40,6 +40,14 @@ void LLVMGenerator::gen_ir_inst(CIRInstructionRef ref, LLVMBasicBlockMapper& blk
 
     LLVMPositionBuilderAtEnd(unit.builder, blk.last_frag_blk());
 
+    // 数组转切片时只保留地址，取值处用它和数组长度构造切片。
+    auto load_or_address = [&](LLVMValueRef ptr, TypeRef type, const char *name) {
+        if (is_array_type(type) && curr_func_state.ctx.result_of(ref).implicit_type.has_value()) {
+            return ptr;
+        }
+        return gen_ir_load_value(blk.last_frag_blk(), ptr, type, name);
+    };
+
     switch (inst.op) {
         // 函数发射改由 gen_ir_package 两趟消费 lcir 工作表；体遍历里撞到嵌套 FunctionDecl 不再处理
         case CIROperator::FunctionDecl: {
@@ -205,8 +213,7 @@ void LLVMGenerator::gen_ir_inst(CIRInstructionRef ref, LLVMBasicBlockMapper& blk
                     ),
                     "unionfieldptrtmp"
                 );
-                LLVMValueRef field_val =
-                    gen_ir_load_value(blk.last_frag_blk(), typed_ptr, field_type, "unionfieldtmp");
+                LLVMValueRef field_val = load_or_address(typed_ptr, field_type, "unionfieldtmp");
                 save_llvm_val_of_inst(ref, field_val);
                 break;
             }
@@ -252,8 +259,7 @@ void LLVMGenerator::gen_ir_inst(CIRInstructionRef ref, LLVMBasicBlockMapper& blk
                     llvm_struct_field_index(get_llvm_type_from_type(struct_type), field_idx),
                     "fieldptrtmp"
                 );
-                field_val =
-                    gen_ir_load_value(blk.last_frag_blk(), field_ptr, field_type, "fieldtmp");
+                field_val = load_or_address(field_ptr, field_type, "fieldtmp");
             } else {
                 field_val = emit_extract_value(
                     unit.builder,
@@ -408,8 +414,7 @@ void LLVMGenerator::gen_ir_inst(CIRInstructionRef ref, LLVMBasicBlockMapper& blk
             }
 
             TypeRef val_type = curr_func_state.ctx.result_of(ref).actual_type();
-            LLVMValueRef loaded =
-                gen_ir_load_value(blk.last_frag_blk(), elem_ptr, val_type, "loadindextmp");
+            LLVMValueRef loaded = load_or_address(elem_ptr, val_type, "loadindextmp");
             save_llvm_val_of_inst(ref, loaded);
         } break;
 
@@ -497,11 +502,9 @@ void LLVMGenerator::gen_ir_inst(CIRInstructionRef ref, LLVMBasicBlockMapper& blk
             auto& info = inst.info<CIROperator::Cast>();
 
             LLVMValueRef expr_val = get_llvm_val_of_inst(info.expr_inst, blk.last_frag_blk());
-            TypeRef from_type = curr_func_state.ctx.result_of(info.expr_inst).actual_type();
-
-            // TODO: 可以直接获取result.actual_type()也行, 不用现在那么麻烦
-            TypeRef to_type =
-                curr_func_state.ctx.result_of(info.target_type_inst).actual_val().type_val();
+            const auto& expr = curr_func_state.ctx.result_of(info.expr_inst);
+            TypeRef from_type = expr.implicit_type.value_or(expr.actual_type());
+            TypeRef to_type = curr_func_state.ctx.result_of(ref).actual_type();
 
             LLVMValueRef result = gen_ir_cast(blk.last_frag_blk(), from_type, to_type, expr_val);
             save_llvm_val_of_inst(ref, result);
@@ -669,7 +672,7 @@ void LLVMGenerator::gen_ir_inst(CIRInstructionRef ref, LLVMBasicBlockMapper& blk
 
             const auto& load_result = curr_func_state.ctx.result_of(ref);
             const TypeRef val_type = load_result.actual_type();
-            LLVMValueRef loaded = gen_ir_load_value(blk.last_frag_blk(), ptr, val_type, "loadtmp");
+            LLVMValueRef loaded = load_or_address(ptr, val_type, "loadtmp");
             save_llvm_val_of_inst(ref, loaded);
         } break;
 
@@ -686,9 +689,7 @@ void LLVMGenerator::gen_ir_inst(CIRInstructionRef ref, LLVMBasicBlockMapper& blk
                 break;
             }
 
-            // 从 alloca 加载完整的指针值（*T），作为 Store 的目标地址
-            LLVMValueRef addr =
-                gen_ir_load_value(blk.last_frag_blk(), ptr, pointed_type, "derefptr");
+            LLVMValueRef addr = load_or_address(ptr, pointed_type, "derefptr");
             save_llvm_val_of_inst(ref, addr);
         } break;
 

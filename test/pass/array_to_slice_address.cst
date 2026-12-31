@@ -1,0 +1,39 @@
+// @pass
+// @run
+
+Box :: struct { data: [2]i32; }
+
+row :: (calls: *i32) -> i32 {
+    ^calls = ^calls + 1;
+    return 1;
+}
+
+choose :: (flag: bool, a: *[2]i32, b: *[3]i32) -> []i32 {
+    return if flag then cast([]i32)^a else cast([]i32)^b;
+}
+
+main :: () -> i32 {
+    a: [2]i32;
+    s := cast([]i32)a;
+    s[1] = 42;
+    if s.count != 2 || a[1] != 42 { return 1; }
+
+    box: Box;
+    s = box.data;
+    s[0] = 7;
+    if box.data[0] != 7 { return 2; }
+
+    grid: [2][3]i32;
+    calls := 0;
+    t := cast([]i32)grid[row(&calls)];
+    t[2] = 9;
+    if calls != 1 || grid[1][2] != 9 { return 3; }
+
+    x := choose(true, &a, &grid[1]);
+    y := choose(false, &a, &grid[1]);
+    if x.count != 2 || y.count != 3 { return 4; }
+    x[0] = 20;
+    y[0] = 22;
+    if a[0] + grid[1][0] != 42 { return 5; }
+    return 0;
+}

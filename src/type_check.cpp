@@ -248,13 +248,7 @@ bool check_explicit_type_cast(TypeRef casted_expr_type, TypeRef target_type) {
         return true;
 
     } else if (is_array_type(casted_expr_type) && is_slice_struct_type(target_type)) {
-        //
-        // 数组可以转化为slice结构体类型
-        //
-
-        // 前提: 元素类型相同。slice的.ptr需要稳定地址，由调用点检查操作数是否为lvalue
-        return target_type->struct_info.struct_fields[0].type->pointed_type
-            == casted_expr_type->array_info.element_type;
+        return check_implicit_type_cast(casted_expr_type, target_type);
     } else if (is_enum_type(casted_expr_type)) {
         // 枚举类型可以转化为其底层整数类型
         if (casted_expr_type->enum_info.element_type == target_type) {

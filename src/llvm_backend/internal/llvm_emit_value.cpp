@@ -36,12 +36,6 @@ LLVMValueRef LLVMGenerator::gen_ir_cast(
         return emit_const_icmp(unit.builder, pred, l, r, name);
     };
 
-    if (is_array_type(from_type) && is_slice_struct_type(to_type)) {
-        return gen_array_value_to_slice_cast(
-            bb, get_ptr_of_llvm_value(bb, value, false, from_type), from_type
-        );
-    }
-
     // 相等, 直接返回
     if (from_type == to_type) {
         return value;
@@ -209,10 +203,9 @@ LLVMValueRef LLVMGenerator::gen_array_value_to_slice_cast(
         "insertsliceptrtmp"
     );
 
-    // 设置count
-    // TODO i64 换成 isize
+    // count 是元素个数，类型为 isize。
     LLVMValueRef count_value = LLVMConstInt(
-        LLVMInt64TypeInContext(g_llvm_session.ctx), array_value_type->array_info.count, 0
+        get_llvm_type_from_type(easy_type(Type_isize)), array_value_type->array_info.count, 0
     );
 
     slice_struct_value = emit_insert_value(
@@ -372,9 +365,12 @@ LLVMValueRef LLVMGenerator::get_llvm_val_of_inst(CIRInstructionRef ref, LLVMBasi
         UNREACHABLE();
     }
 
-    // 缓存只存原值，隐式转换在使用该值的基本块内生成。
+    // 数组转切片时缓存的是原地址，切片在使用处构造。
     if (result.implicit_type.has_value()) {
-        val = gen_ir_cast(bb, result.actual_type(), result.implicit_type.value(), val);
+        if (is_array_type(result.actual_type()) && is_slice_struct_type(*result.implicit_type)) {
+            return gen_array_value_to_slice_cast(bb, val, result.actual_type());
+        }
+        return gen_ir_cast(bb, result.actual_type(), *result.implicit_type, val);
     }
     return val;
 }

@@ -1,0 +1,7 @@
+// @fail
+// @error "不能将无法取地址的数组表达式转换为切片"
+
+main :: () -> i32 {
+    s: []i32 = { 20i32, 22 };
+    return cast(i32)s.count;
+}
