@@ -1,9 +1,6 @@
 
 
-/*
- * 一些约定:  AstType_Ident 和 AstType_FieldAccess
- * 的ast_symbol会在resolve阶段被绑定到对应的SymbolInfo, 其他类型的ast的ast_symbol保持为NULL
- */
+// 标识符引用与声明各自记录绑定的符号。
 
 #include "analyser.hpp"
 
@@ -35,7 +32,7 @@ Analyser make_analyser(AstFile *curr_ast_file);
 Analyser new_scope(
     Analyser old_state,
     ScopeType type,
-    Ast *related_ast,
+    const Ast *related_ast,
     std::optional<ScopeRef> parent_scope = std::nullopt
 );
 
@@ -45,49 +42,52 @@ Analyser new_scope(
 
 void collect_top_level_symbols_in_program();
 void collect_top_level_symbols_in_file(AstFile *ast_file);
-void collect_var_decl_symbol(Ast *var_decl_ast, Analyser analyser, bool under_file_scope);
+void collect_var_decl_symbol(
+    AstVariableDecl *var_decl_ast, Analyser analyser, bool under_file_scope
+);
 static std::optional<SymbolInfoRef> add_decl_symbol(
-    Ast *decl_ast, GlobalStringIndex name, ScopeRef target_scope, AstFile *file, bool no_shadow
+    AstDecl *decl_ast, GlobalStringIndex name, ScopeRef target_scope, AstFile *file, bool no_shadow
 );
 static std::optional<SymbolInfoRef> collect_const_decl_symbol(
-    Ast *const_decl_ast, ScopeRef target_scope, AstFile *file
+    AstConstDecl *const_decl_ast, ScopeRef target_scope, AstFile *file
 );
 static bool shadow_blocked(ScopeRef target_scope, SourceLocation loc, GlobalStringIndex name);
 
 void resolve_top_levels();
 void resolve_ast_file(AstFile *ast_file, Analyser analyser);
 void resolve_top_level_comptime_if();
-static bool comptime_if_condition_ready(Ast *expr, Analyser analyser, bool report_error);
-void resolve_comptime_if_bodies(Ast *ast, Analyser analyser);
-void resolve_top_stmt(Ast *ast, Analyser analyser);
-void resolve_fn_param_list(Array<Ast *>, Analyser);
-void resolve_function_decl(Ast *ast, Analyser analyser);
-void resolve_import_decl(Ast *import_ast, Analyser analyser);
-void resolve_struct_decl(Ast *decl, Analyser analyser);
-void resolve_enum_decl(Ast *decl, Analyser analyser);
-void resolve_union_decl(Ast *decl, Analyser analyser);
+static bool comptime_if_condition_ready(AstExpr *expr, Analyser analyser, bool report_error);
+void resolve_comptime_if_bodies(AstComptimeIfStmt *ast, Analyser analyser);
+void resolve_top_stmt(AstStmt *ast, Analyser analyser);
+void resolve_fn_param_list(Array<AstParamDecl *>, Analyser);
+void resolve_function_decl(AstFunctionExpr *ast, Analyser analyser);
+void resolve_import_decl(AstImportDecl *import_ast, Analyser analyser);
+void resolve_struct_decl(AstStructExpr *decl, Analyser analyser);
+void resolve_enum_decl(AstEnumExpr *decl, Analyser analyser);
+void resolve_union_decl(AstUnionExpr *decl, Analyser analyser);
 
-void resolve_var_decl(Ast *var_decl_ast, Analyser analyser);
-void resolve_local_stmt(Ast *stmt_ast, Analyser analyser);
-void resolve_defer_stmt(Ast *stmt_ast, Analyser analyser);
-void resolve_expr(Ast *expr_ast, Analyser analyser);
-void resolve_expr2(Ast *expr_ast, Analyser analyser);
-void resolve_block(Ast *ast, Analyser analyser, bool need_new_scope);
+void resolve_var_decl(AstVariableDecl *var_decl_ast, Analyser analyser);
+void resolve_local_stmt(AstStmt *stmt_ast, Analyser analyser);
+void resolve_defer_stmt(AstDeferStmt *stmt_ast, Analyser analyser);
+void resolve_expr(AstExpr *expr_ast, Analyser analyser);
+void resolve_expr2(AstExpr *expr_ast, Analyser analyser);
+void resolve_block(AstBlockStmt *ast, Analyser analyser, bool need_new_scope);
 
-void resolve_const_decl(Ast *ast, Analyser analyser);
-void resolve_const_decl_body(Ast *const_decl_ast, Analyser analyser, SymbolInfoRef symbol_ref);
-void resolve_const_decl_local(
-    Ast *const_decl_ast, Analyser analyser, TypeRef target_type = nullptr
+void resolve_const_decl(AstConstDecl *ast, Analyser analyser);
+void resolve_const_decl_body(
+    AstConstDecl *const_decl_ast, Analyser analyser, SymbolInfoRef symbol_ref
 );
-static bool is_named_decl_value(Ast *a);
-void resolve_top_level_var_decl(Ast *ast, Analyser analyser);
-void resolve_ident(Ast *ident_ast, Analyser analyser);
-void resolve_field_access(Ast *field_access_ast, Analyser analyser);
-bool may_fall_through(Ast *ast);
+void resolve_const_decl_local(
+    AstConstDecl *const_decl_ast, Analyser analyser, TypeRef target_type = nullptr
+);
+void resolve_top_level_var_decl(AstVariableDecl *ast, Analyser analyser);
+void resolve_ident(AstIdentExpr *ident_ast, Analyser analyser);
+void resolve_field_access(AstFieldAccessExpr *field_access_ast, Analyser analyser);
+bool may_fall_through(AstStmt *ast);
 
 CoroutineTask<void> resolve_comptime_if(
     CoroutineManager& manager,
-    Ast *ast,
+    AstComptimeIfStmt *ast,
     Analyser analyser,
     Array<CoroutineTask<void>> *tasks,
     bool *report_errors
@@ -201,10 +201,10 @@ void collect_top_level_symbols_in_file(AstFile *ast_file) {
     bool under_file_scope = false;
 
     for (auto&& it : ast_file->top_levels) {
-        Ast *top_level = it;
+        AstStmt *top_level = it;
 
         // #under_is_file_scope 每个文件只能有一条；它下面的顶层声明落文件作用域
-        if (top_level->type == AstType_UnderIsFileScope) {
+        if (top_level->kind == AstStmtKind::UnderIsFileScope) {
             if (under_file_scope) {
                 context()->reporter.report_error(
                     top_level->src_loc, "directive '#under_is_file_scope' repeated"
@@ -214,14 +214,19 @@ void collect_top_level_symbols_in_file(AstFile *ast_file) {
             continue;
         }
 
-        if (top_level->type == AstType_Import) {
-            if (top_level->Import.name != GLOBAL_STRING_NONE) {
+        if (top_level->kind != AstStmtKind::Decl) {
+            continue;
+        }
+        AstDecl *decl = static_cast<AstDeclStmt *>(top_level)->decl;
+        if (decl->kind == AstDeclKind::Import) {
+            auto *import_ast = static_cast<AstImportDecl *>(decl);
+            if (import_ast->name != GLOBAL_STRING_NONE) {
                 ScopeRef target_scope =
                     under_file_scope ? ast_file->file_scope : ast_file->public_file_scope;
-                add_decl_symbol(top_level, top_level->Import.name, target_scope, ast_file, false);
+                add_decl_symbol(import_ast, import_ast->name, target_scope, ast_file, false);
             } else {
                 for (AstFile *imported_file : context()->ast_files) {
-                    if (imported_file->source_code.file_path != top_level->Import.path) {
+                    if (imported_file->source_code.file_path != import_ast->path) {
                         continue;
                     }
                     if (imported_file->public_file_scope != ScopeRef::INVALID_REF) {
@@ -235,15 +240,19 @@ void collect_top_level_symbols_in_file(AstFile *ast_file) {
             continue;
         }
 
-        switch (top_level->type) {
-            case AstType_ConstDecl: {
+        switch (decl->kind) {
+            case AstDeclKind::Const: {
                 ScopeRef target_scope =
                     under_file_scope ? ast_file->file_scope : ast_file->public_file_scope;
-                collect_const_decl_symbol(top_level, target_scope, ast_file);
+                collect_const_decl_symbol(
+                    static_cast<AstConstDecl *>(decl), target_scope, ast_file
+                );
             } break;
 
-            case AstType_VariableDecl: {
-                collect_var_decl_symbol(top_level, make_analyser(ast_file), under_file_scope);
+            case AstDeclKind::Variable: {
+                collect_var_decl_symbol(
+                    static_cast<AstVariableDecl *>(decl), make_analyser(ast_file), under_file_scope
+                );
             } break;
 
             default:
@@ -252,20 +261,20 @@ void collect_top_level_symbols_in_file(AstFile *ast_file) {
     }
 }
 
-void collect_var_decl_symbol(Ast *var_decl_ast, Analyser analyser, bool under_file_scope) {
-    ASSERT(var_decl_ast->type == AstType_VariableDecl);
-
+void collect_var_decl_symbol(
+    AstVariableDecl *var_decl_ast, Analyser analyser, bool under_file_scope
+) {
     // 顶层变量只允许文件作用域（文件外不可见，跨文件访问须显式提供函数）
     if (!under_file_scope) {
         context()->reporter.report_error(var_decl_ast->src_loc, "全局变量必须声明在文件作用域内");
         return;
     }
 
-    auto& names = var_decl_ast->VariableDecl.var_names;
+    auto& names = var_decl_ast->bindings;
     ASSERT(names.count > 0);
 
     FOR(names) {
-        GlobalStringIndex name = it;
+        GlobalStringIndex name = it.name;
 
         SymbolInfoRef info = find_symbol_ref_curr(analyser.current_scope, name);
         if (info != SymbolInfoRef::INVALID_REF) {
@@ -281,16 +290,12 @@ void collect_var_decl_symbol(Ast *var_decl_ast, Analyser analyser, bool under_fi
 
         auto new_symbol = make_symbol(name, analyser.curr_ast_file, var_decl_ast);
         const auto symbol_ref = add_symbol_to_scope(&*analyser.current_scope, name, new_symbol);
-
-        // TODO: 事实上没用, 因为多变量, 这是兼容
-        if (it_index == 0) {
-            var_decl_ast->set_ast_symbol(symbol_ref);
-        }
+        names[it_index].symbol = symbol_ref;
     }
 }
 
 static std::optional<SymbolInfoRef> add_decl_symbol(
-    Ast *decl_ast, GlobalStringIndex name, ScopeRef target_scope, AstFile *file, bool no_shadow
+    AstDecl *decl_ast, GlobalStringIndex name, ScopeRef target_scope, AstFile *file, bool no_shadow
 ) {
     SymbolInfoRef existing = find_symbol_ref_curr(target_scope, name);
     if (existing != SymbolInfoRef::INVALID_REF) {
@@ -308,20 +313,20 @@ static std::optional<SymbolInfoRef> add_decl_symbol(
     new_symbol.no_shadow = no_shadow;
 
     SymbolInfoRef ref = add_symbol_to_scope(&*target_scope, name, new_symbol);
-    decl_ast->set_ast_symbol(ref);
+    if (decl_ast->kind == AstDeclKind::Const) {
+        static_cast<AstConstDecl *>(decl_ast)->symbol = ref;
+    } else {
+        ASSERT(decl_ast->kind == AstDeclKind::Import);
+        static_cast<AstImportDecl *>(decl_ast)->symbol = ref;
+    }
     return ref;
 }
 
 static std::optional<SymbolInfoRef> collect_const_decl_symbol(
-    Ast *const_decl_ast, ScopeRef target_scope, AstFile *file
+    AstConstDecl *const_decl_ast, ScopeRef target_scope, AstFile *file
 ) {
-    ASSERT(const_decl_ast->type == AstType_ConstDecl);
     return add_decl_symbol(
-        const_decl_ast,
-        const_decl_ast->ConstDecl.name,
-        target_scope,
-        file,
-        const_decl_ast->ConstDecl.is_builtin
+        const_decl_ast, const_decl_ast->name, target_scope, file, const_decl_ast->is_builtin
     );
 }
 
@@ -350,15 +355,15 @@ void resolve_top_level_comptime_if() {
         Analyser analyser = make_analyser(ast_file);
 
         for (auto *ast : ast_file->top_levels) {
-            if (ast->type == AstType_UnderIsFileScope) {
+            if (ast->kind == AstStmtKind::UnderIsFileScope) {
                 analyser.under_file_scope = true;
                 continue;
             }
 
-            if (ast->type == AstType_ComptimeIf) {
-                tasks.push_back(
-                    resolve_comptime_if(manager, ast, analyser, &tasks, &report_errors)
-                );
+            if (ast->kind == AstStmtKind::ComptimeIf) {
+                tasks.push_back(resolve_comptime_if(
+                    manager, static_cast<AstComptimeIfStmt *>(ast), analyser, &tasks, &report_errors
+                ));
             }
         }
     }
@@ -426,13 +431,13 @@ void resolve_top_level_comptime_if() {
         Analyser analyser = make_analyser(ast_file);
 
         for (auto *ast : ast_file->top_levels) {
-            if (ast->type == AstType_UnderIsFileScope) {
+            if (ast->kind == AstStmtKind::UnderIsFileScope) {
                 analyser.under_file_scope = true;
                 continue;
             }
 
-            if (ast->type == AstType_ComptimeIf) {
-                resolve_comptime_if_bodies(ast, analyser);
+            if (ast->kind == AstStmtKind::ComptimeIf) {
+                resolve_comptime_if_bodies(static_cast<AstComptimeIfStmt *>(ast), analyser);
             }
         }
     }
@@ -440,19 +445,19 @@ void resolve_top_level_comptime_if() {
 
 CoroutineTask<void> resolve_comptime_if(
     CoroutineManager& manager,
-    Ast *ast,
+    AstComptimeIfStmt *ast,
     Analyser analyser,
     Array<CoroutineTask<void>> *tasks,
     bool *report_errors
 ) {
-    while (!comptime_if_condition_ready(ast->ComptimeIf.condition, analyser, *report_errors)) {
+    while (!comptime_if_condition_ready(ast->condition, analyser, *report_errors)) {
         if (*report_errors) {
             co_return;
         }
         co_await std::suspend_always{};
     }
 
-    auto& ci = ast->ComptimeIf;
+    auto& ci = *ast;
     resolve_expr(ci.condition, analyser);
 
     CIRBuildContext ctx = CIRBuildContext::init(
@@ -481,25 +486,35 @@ CoroutineTask<void> resolve_comptime_if(
 
     ci.cond_value = cond.bool_val();
 
-    Ast *live = ci.cond_value ? ci.true_branch : ci.false_branch;
+    AstBlockStmt *live = ci.cond_value ? ci.then_block : ci.else_block;
 
     if (live != nullptr) {
-        for (Ast *s : live->Block.statements) {
-            if (s->type == AstType_ConstDecl) {
+        for (AstStmt *s : live->statements) {
+            if (s->kind != AstStmtKind::Decl) {
+                continue;
+            }
+            AstDecl *decl = static_cast<AstDeclStmt *>(s)->decl;
+            if (decl->kind == AstDeclKind::Const) {
                 ScopeRef target_scope = analyser.under_file_scope
                     ? analyser.current_scope
                     : analyser.curr_ast_file->public_file_scope;
-                collect_const_decl_symbol(s, target_scope, analyser.curr_ast_file);
-            } else if (s->type == AstType_VariableDecl) {
-                collect_var_decl_symbol(s, analyser, analyser.under_file_scope);
+                collect_const_decl_symbol(
+                    static_cast<AstConstDecl *>(decl), target_scope, analyser.curr_ast_file
+                );
+            } else if (decl->kind == AstDeclKind::Variable) {
+                collect_var_decl_symbol(
+                    static_cast<AstVariableDecl *>(decl), analyser, analyser.under_file_scope
+                );
             }
         }
 
         // 只做符号收集：活分支的函数体统一等到所有 #if 的符号都登记完再解析，
         // 否则跨文件引用会受协程调度顺序影响（先解析的文件看不到后注册的 #if 符号）。
-        for (Ast *s : live->Block.statements) {
-            if (s->type == AstType_ComptimeIf) {
-                tasks->push_back(resolve_comptime_if(manager, s, analyser, tasks, report_errors));
+        for (AstStmt *s : live->statements) {
+            if (s->kind == AstStmtKind::ComptimeIf) {
+                tasks->push_back(resolve_comptime_if(
+                    manager, static_cast<AstComptimeIfStmt *>(s), analyser, tasks, report_errors
+                ));
             }
         }
     }
@@ -508,53 +523,56 @@ CoroutineTask<void> resolve_comptime_if(
 }
 
 // 第二阶段：所有 #if 的活分支符号都已登记，再解析活分支里的函数体/嵌套 #if。
-void resolve_comptime_if_bodies(Ast *ast, Analyser analyser) {
-    auto& ci = ast->ComptimeIf;
-    Ast *live = ci.cond_value ? ci.true_branch : ci.false_branch;
+void resolve_comptime_if_bodies(AstComptimeIfStmt *ast, Analyser analyser) {
+    auto& ci = *ast;
+    AstBlockStmt *live = ci.cond_value ? ci.then_block : ci.else_block;
     if (live == nullptr) {
         return;
     }
 
-    for (Ast *s : live->Block.statements) {
-        if (s->type == AstType_ComptimeIf) {
-            resolve_comptime_if_bodies(s, analyser);
+    for (AstStmt *s : live->statements) {
+        if (s->kind == AstStmtKind::ComptimeIf) {
+            resolve_comptime_if_bodies(static_cast<AstComptimeIfStmt *>(s), analyser);
         } else {
             resolve_top_stmt(s, analyser);
         }
     }
 }
 
-static bool comptime_if_condition_ready(Ast *expr, Analyser analyser, bool report_error) {
-    bool ready = true;
+struct ComptimeIfVisitor : AstVisitor {
+    Analyser analyser;
+    bool report_error;
+    bool ready;
 
-    // 函数字面量的参数与函数体不参与就绪判断
-    auto check_node = [&](Ast *node) -> AstVisit {
-        if (node->type == AstType_FunctionDeclValue) {
-            return AstVisit::SkipChildren;
-        }
+    bool visit(AstFunctionExpr *) override {
+        // 保留原有行为：遇到函数字面量就结束这次检查，ready 不变。
+        return false;
+    }
 
-        if (node->type != AstType_Ident) {
-            return AstVisit::Continue;
-        }
-
-        const auto name = node->Ident.name;
+    bool visit(AstIdentExpr *node) override {
+        const auto name = node->name;
         const auto symbol = find_symbol_ref_until_global(analyser.current_scope, name);
-        if (symbol == SymbolInfoRef::INVALID_REF) {
-            if (report_error) {
-                context()->reporter.report_error(
-                    node->src_loc, "undefined symbol '{}'", get_global_string(name)
-                );
-            }
-            ready = false;
-            return AstVisit::Stop;
+        if (symbol != SymbolInfoRef::INVALID_REF) {
+            return true;
         }
 
-        // 符号一旦出现即可：解析与求值交给解释器的按需路径（analyze_symbol）
-        return AstVisit::Continue;
-    };
+        if (report_error) {
+            context()->reporter.report_error(
+                node->src_loc, "undefined symbol '{}'", get_global_string(name)
+            );
+        }
+        ready = false;
+        return false;
+    }
+};
 
-    visit_ast(expr, check_node);
-    return ready;
+static bool comptime_if_condition_ready(AstExpr *expr, Analyser analyser, bool report_error) {
+    ComptimeIfVisitor check_node;
+    check_node.analyser = analyser;
+    check_node.report_error = report_error;
+    check_node.ready = true;
+    check_node.visit_ast(expr);
+    return check_node.ready;
 }
 
 //
@@ -565,12 +583,12 @@ void resolve_ast_file(AstFile *ast_file, Analyser analyser) {
     analyser.curr_ast_file = ast_file;
 
     for (auto&& it : ast_file->top_levels) {
-        Ast *top_level = it;
+        AstStmt *top_level = it;
 
-        if (top_level->type == AstType_UnderIsFileScope) {
+        if (top_level->kind == AstStmtKind::UnderIsFileScope) {
             analyser.under_file_scope = true;
             continue;
-        } else if (top_level->type == AstType_ComptimeIf) {
+        } else if (top_level->kind == AstStmtKind::ComptimeIf) {
             continue;
         }
 
@@ -578,29 +596,34 @@ void resolve_ast_file(AstFile *ast_file, Analyser analyser) {
     }
 }
 
-void resolve_top_stmt(Ast *ast, Analyser analyser) {
-    switch (ast->type) {
-        case AstType_ConstDecl: {
-            resolve_const_decl(ast, analyser);
-        } break;
+void resolve_top_stmt(AstStmt *ast, Analyser analyser) {
+    if (ast->kind == AstStmtKind::UnderIsFileScope) {
+        return;
+    }
+    if (ast->kind != AstStmtKind::Decl) {
+        context()->reporter.report_error(ast->src_loc, "invalid top level declaration");
+        return;
+    }
 
-        case AstType_UnderIsFileScope: {
-            // 指令标记，无内容
-        } break;
+    AstDecl *decl = static_cast<AstDeclStmt *>(ast)->decl;
+    switch (decl->kind) {
+        case AstDeclKind::Const:
+            resolve_const_decl(static_cast<AstConstDecl *>(decl), analyser);
+            break;
 
-        case AstType_Import: {
-            if (ast->Import.name != GLOBAL_STRING_NONE) {
-                resolve_import_decl(ast, analyser);
+        case AstDeclKind::Import: {
+            auto *import_ast = static_cast<AstImportDecl *>(decl);
+            if (import_ast->name != GLOBAL_STRING_NONE) {
+                resolve_import_decl(import_ast, analyser);
             }
         } break;
 
-        case AstType_BadDecl: {
-            // 解析阶段已报错，不再重复报非法顶层声明
-        } break;
+        case AstDeclKind::Bad:
+            break;
 
-        case AstType_VariableDecl: {
-            resolve_top_level_var_decl(ast, analyser);
-        } break;
+        case AstDeclKind::Variable:
+            resolve_top_level_var_decl(static_cast<AstVariableDecl *>(decl), analyser);
+            break;
 
         default: {
             context()->reporter.report_error(ast->src_loc, "invalid top level declaration");
@@ -616,7 +639,7 @@ void resolve_symbol_decl(SymbolInfoRef symbol) {
     }
 
     SymbolInfo& info = *symbol;
-    Ast *ast = info.ast;
+    AstDecl *ast = info.ast;
     AstFile *file = info.file;
 
     if (ast == nullptr) {
@@ -625,62 +648,60 @@ void resolve_symbol_decl(SymbolInfoRef symbol) {
 
     const bool is_top_level = symbol->scope->scope_type <= ScopeType::File;
     const bool is_struct_const =
-        symbol->scope->scope_type == ScopeType::StructBlock && ast->type == AstType_ConstDecl;
+        symbol->scope->scope_type == ScopeType::StructBlock && ast->kind == AstDeclKind::Const;
     if (!is_top_level && !is_struct_const) {
         return;
     }
 
-    if (ast->type == AstType_Import) {
-        resolve_import_decl(ast, make_analyser(file));
-    } else if (ast->type == AstType_ConstDecl) {
+    if (ast->kind == AstDeclKind::Import) {
+        resolve_import_decl(static_cast<AstImportDecl *>(ast), make_analyser(file));
+    } else if (ast->kind == AstDeclKind::Const) {
         Analyser analyser = make_analyser(file);
         if (!is_top_level) {
             analyser.current_scope = symbol->scope;
         }
-        resolve_const_decl(ast, analyser);
-    } else if (ast->type == AstType_VariableDecl) {
-        resolve_top_level_var_decl(ast, make_analyser(file));
+        resolve_const_decl(static_cast<AstConstDecl *>(ast), analyser);
+    } else if (ast->kind == AstDeclKind::Variable) {
+        resolve_top_level_var_decl(static_cast<AstVariableDecl *>(ast), make_analyser(file));
     }
 }
 
-void resolve_top_level_var_decl(Ast *ast, Analyser analyser) {
-    ASSERT(ast->type == AstType_VariableDecl);
-
-    if (ast->VariableDecl.resolved) {
+void resolve_top_level_var_decl(AstVariableDecl *ast, Analyser analyser) {
+    if (ast->resolved) {
         return;
     }
 
     // 符号在 collect 阶段建好；没建上说明 collect 已经报过错
-    if (ast->ast_symbol == SymbolInfoRef::INVALID_REF) {
+    if (ast->bindings[0].symbol == SymbolInfoRef::INVALID_REF) {
         return;
     }
 
     // 全局变量无初始值即零初始化；'---' 表示不初始化，对全局变量无意义
-    if (ast->VariableDecl.no_zero_init) {
+    if (ast->no_zero_init) {
         context()->reporter.report_error(
             ast->src_loc, "全局变量不能使用 '---'（无初始值即零初始化）"
         );
         return;
     }
 
-    resolve_expr(ast->VariableDecl.type_ast, analyser);
-    resolve_expr(ast->VariableDecl.expr, analyser);
-    ast->VariableDecl.resolved = true;
+    resolve_expr(ast->type_ast, analyser);
+    resolve_expr(ast->expr, analyser);
+    ast->resolved = true;
 }
 
-void resolve_const_decl(Ast *ast, Analyser analyser) {
-    if (ast->ConstDecl.resolved) {
+void resolve_const_decl(AstConstDecl *ast, Analyser analyser) {
+    if (ast->resolved) {
         return;
     }
 
-    // 符号在 collect 阶段建好，ref 已经记在 ast_symbol 上，不按名字重找（同名遮蔽会找错那条）。
+    // 收集时已绑定符号，按名字重查可能找到同名的其他声明。
     // 没建上说明 collect 已经报过错（重复定义 / 不可遮蔽），这里不再解析
-    if (ast->ast_symbol == SymbolInfoRef::INVALID_REF) {
+    if (ast->symbol == SymbolInfoRef::INVALID_REF) {
         return;
     }
 
     // #builtin：无值标记，仅 builtin 源文件顶层合法
-    if (ast->ConstDecl.is_builtin) {
+    if (ast->is_builtin) {
         bool at_top_level = analyser.current_scope->scope_type <= ScopeType::File;
         if (!at_top_level || !analyser.curr_ast_file->is_builtin) {
             context()->reporter.report_error(
@@ -690,8 +711,8 @@ void resolve_const_decl(Ast *ast, Analyser analyser) {
         return;
     }
 
-    resolve_const_decl_body(ast, analyser, ast->ast_symbol);
-    ast->ConstDecl.resolved = true;
+    resolve_const_decl_body(ast, analyser, ast->symbol);
+    ast->resolved = true;
 }
 
 /*
@@ -703,10 +724,12 @@ void resolve_const_decl(Ast *ast, Analyser analyser) {
     }
 
 */
-void resolve_const_decl_local(Ast *const_decl_ast, Analyser analyser, TypeRef target_type) {
-    GlobalStringIndex const_ident = const_decl_ast->ConstDecl.name;
+void resolve_const_decl_local(
+    AstConstDecl *const_decl_ast, Analyser analyser, TypeRef target_type
+) {
+    GlobalStringIndex const_ident = const_decl_ast->name;
 
-    if (const_decl_ast->ConstDecl.is_builtin) {
+    if (const_decl_ast->is_builtin) {
         context()->reporter.report_error(
             const_decl_ast->src_loc, "内建（#builtin）只能在 builtin 源文件顶层声明"
         );
@@ -735,47 +758,40 @@ void resolve_const_decl_local(Ast *const_decl_ast, Analyser analyser, TypeRef ta
 }
 
 // TODO: I don't exactly know the place of sematic of this func
-void resolve_const_decl_body(Ast *const_decl_ast, Analyser analyser, SymbolInfoRef symbol_ref) {
+void resolve_const_decl_body(
+    AstConstDecl *const_decl_ast, Analyser analyser, SymbolInfoRef symbol_ref
+) {
     ASSERT(symbol_ref != SymbolInfoRef::INVALID_REF);
 
     // #builtin 无值标记，只能在 builtin 源文件顶层声明；到这里说明是局部/非法位置
-    if (const_decl_ast->ConstDecl.is_builtin) {
+    if (const_decl_ast->is_builtin) {
         context()->reporter.report_error(
             const_decl_ast->src_loc, "内建（#builtin）只能在 builtin 源文件顶层声明"
         );
         return;
     }
 
-    Ast *val_ast = const_decl_ast->ConstDecl.value_ast;
+    AstExpr *val_ast = const_decl_ast->value_ast;
     resolve_expr(val_ast, analyser);
 
-    if (val_ast->type == AstType_IfExpr) {
-        // 仅当臂是匿名声明字面量(函数/结构体/枚举/联合)时才用 const 名命名它；
-        // 臂是标识符/调用等引用则不能覆盖其 ast_symbol
-        auto& if_expr = val_ast->IfExpr;
-        if (is_named_decl_value(if_expr.then_expr)) {
-            if_expr.then_expr->set_ast_symbol(symbol_ref);
+    if (val_ast->kind == AstExprKind::If) {
+        // 只给分支里的函数、结构体、枚举和联合体命名，保留标识符原来的绑定。
+        auto& if_expr = *static_cast<AstIfExpr *>(val_ast);
+        if (is_named_expr(if_expr.then_expr)) {
+            static_cast<AstNamedExpr *>(if_expr.then_expr)->symbol = symbol_ref;
         }
-        if (is_named_decl_value(if_expr.else_expr)) {
-            if_expr.else_expr->set_ast_symbol(symbol_ref);
+        if (is_named_expr(if_expr.else_expr)) {
+            static_cast<AstNamedExpr *>(if_expr.else_expr)->symbol = symbol_ref;
         }
-    } else if (is_named_decl_value(val_ast)) {
+    } else if (is_named_expr(val_ast)) {
         // 直接 Vec::struct{} / bar::func：值节点用 const 名命名
-        val_ast->set_ast_symbol(symbol_ref);
+        static_cast<AstNamedExpr *>(val_ast)->symbol = symbol_ref;
     }
 
-    const_decl_ast->set_ast_symbol(symbol_ref);
+    const_decl_ast->symbol = symbol_ref;
 }
 
-// 绑到 const 上时会用 const 名命名自身的匿名声明字面量（供 CIR/后端符号命名）
-static bool is_named_decl_value(Ast *a) {
-    return a->type == AstType_FunctionDeclValue || a->type == AstType_StructDeclValue
-        || a->type == AstType_EnumDecl || a->type == AstType_UnionDecl;
-}
-
-void resolve_function_decl(Ast *decl, Analyser analyser) {
-    ASSERT(decl->type == AstType_FunctionDeclValue);
-
+void resolve_function_decl(AstFunctionExpr *decl, Analyser analyser) {
     // // NOTE: 这是为了保证函数内定义的函数的父作用域不是函数, 而是外部,
     // 毕竟函数不能访问别的函数的变量等
     ScopeRef parent_scope = analyser.current_scope;
@@ -784,27 +800,24 @@ void resolve_function_decl(Ast *decl, Analyser analyser) {
     new_sc.in_defer = false; // 函数体是新的控制流边界
     new_sc.defer_loop_depth = 0;
 
-    resolve_fn_param_list(decl->FunctionDeclValue.params, new_sc);
+    resolve_fn_param_list(decl->params, new_sc);
 
-    if (decl->FunctionDeclValue.return_type_ast != nullptr) {
-        resolve_expr(decl->FunctionDeclValue.return_type_ast, new_sc);
+    if (decl->return_type_ast != nullptr) {
+        resolve_expr(decl->return_type_ast, new_sc);
     }
 
-    if (decl->FunctionDeclValue.block != NULL) {
-        resolve_block(decl->FunctionDeclValue.block, new_sc, true);
+    if (decl->block != NULL) {
+        resolve_block(decl->block, new_sc, true);
 
-        if (may_fall_through(decl->FunctionDeclValue.block)) {
+        if (may_fall_through(decl->block)) {
             context()->reporter.report_error(
-                decl->FunctionDeclValue.block->src_loc,
-                "function body may fall through without returning"
+                decl->block->src_loc, "function body may fall through without returning"
             );
         }
     }
 }
 
-void resolve_import_decl(Ast *import_ast, Analyser analyser) {
-    ASSERT(import_ast->type == AstType_Import);
-
+void resolve_import_decl(AstImportDecl *import_ast, Analyser analyser) {
     if (try_enter_scope(&*analyser.current_scope, import_ast) != ScopeRef::INVALID_REF) {
         return;
     }
@@ -812,7 +825,7 @@ void resolve_import_decl(Ast *import_ast, Analyser analyser) {
     Analyser struct_analyser = new_scope(analyser, ScopeType::StructBlock, import_ast);
 
     for (AstFile *imported_file : context()->ast_files) {
-        if (imported_file->source_code.file_path != import_ast->Import.path) {
+        if (imported_file->source_code.file_path != import_ast->path) {
             continue;
         }
         if (imported_file->public_file_scope != ScopeRef::INVALID_REF) {
@@ -822,27 +835,25 @@ void resolve_import_decl(Ast *import_ast, Analyser analyser) {
     }
 }
 
-void resolve_struct_decl(Ast *decl, Analyser analyser) {
-    Ast *value_ast = decl;
-    ASSERT(value_ast->type == AstType_StructDeclValue);
-
-    if (value_ast->StructDeclValue.align_ast != nullptr) {
-        resolve_expr(value_ast->StructDeclValue.align_ast, analyser);
+void resolve_struct_decl(AstStructExpr *decl, Analyser analyser) {
+    AstStructExpr *value_ast = decl;
+    if (value_ast->align_ast != nullptr) {
+        resolve_expr(value_ast->align_ast, analyser);
     }
 
     Analyser struct_analyser = new_scope(analyser, ScopeType::StructBlock, value_ast);
 
     // 第一遍：先收集 struct 内所有 :: 常量声明符号，以支持前向引用与顺序无关
-    for (Ast *const_decl : value_ast->StructDeclValue.const_decls) {
+    for (AstConstDecl *const_decl : value_ast->const_decls) {
         collect_const_decl_symbol(
             const_decl, struct_analyser.current_scope, analyser.curr_ast_file
         );
     }
 
     // 第二遍：解析字段
-    auto& struct_fields = value_ast->StructDeclValue.fields;
-    for (Ast *field : struct_fields) {
-        GlobalStringIndex field_name = field->StructField.name;
+    auto& struct_fields = value_ast->fields;
+    for (AstFieldDecl *field : struct_fields) {
+        GlobalStringIndex field_name = field->name;
         SymbolInfoRef existing = find_symbol_ref_curr(struct_analyser.current_scope, field_name);
         if (existing != SymbolInfoRef::INVALID_REF) {
             if (existing->is_const_decl()) {
@@ -858,7 +869,7 @@ void resolve_struct_decl(Ast *decl, Analyser analyser) {
             }
         }
 
-        resolve_expr(field->StructField.type_ast, struct_analyser);
+        resolve_expr(field->type_ast, struct_analyser);
 
         if (existing == SymbolInfoRef::INVALID_REF) {
             SymbolInfo field_symbol = make_symbol(field_name, analyser.curr_ast_file, field);
@@ -867,52 +878,44 @@ void resolve_struct_decl(Ast *decl, Analyser analyser) {
     }
 
     // 第三遍：解析 struct 内的 :: 常量声明
-    for (Ast *const_decl : value_ast->StructDeclValue.const_decls) {
+    for (AstConstDecl *const_decl : value_ast->const_decls) {
         resolve_const_decl(const_decl, struct_analyser);
     }
 }
 
-void resolve_union_decl(Ast *decl, Analyser analyser) {
-    ASSERT(decl->type == AstType_UnionDecl);
-
+void resolve_union_decl(AstUnionExpr *decl, Analyser analyser) {
     Analyser union_analyser = new_scope(analyser, ScopeType::UnionBlock, decl);
 
-    for (Ast *field : decl->UnionDecl.fields) {
-        SymbolInfoRef existing =
-            find_symbol_ref_curr(union_analyser.current_scope, field->StructField.name);
+    for (AstFieldDecl *field : decl->fields) {
+        SymbolInfoRef existing = find_symbol_ref_curr(union_analyser.current_scope, field->name);
         if (existing != SymbolInfoRef::INVALID_REF) {
             context()->reporter.report_error(
-                field->src_loc,
-                "duplicate union field '{}'",
-                get_global_string(field->StructField.name)
+                field->src_loc, "duplicate union field '{}'", get_global_string(field->name)
             );
         }
 
-        resolve_expr(field->StructField.type_ast, union_analyser);
+        resolve_expr(field->type_ast, union_analyser);
 
-        SymbolInfo field_symbol =
-            make_symbol(field->StructField.name, analyser.curr_ast_file, field);
-        add_symbol_to_scope(&*union_analyser.current_scope, field->StructField.name, field_symbol);
+        SymbolInfo field_symbol = make_symbol(field->name, analyser.curr_ast_file, field);
+        add_symbol_to_scope(&*union_analyser.current_scope, field->name, field_symbol);
     }
 }
 
-void resolve_enum_decl(Ast *decl, Analyser analyser) {
-    Ast *value_ast = decl;
-    ASSERT(value_ast->type == AstType_EnumDecl);
-
-    if (value_ast->EnumDecl.type_ast != nullptr) {
-        resolve_expr(value_ast->EnumDecl.type_ast, analyser);
+void resolve_enum_decl(AstEnumExpr *decl, Analyser analyser) {
+    AstEnumExpr *value_ast = decl;
+    if (value_ast->type_ast != nullptr) {
+        resolve_expr(value_ast->type_ast, analyser);
     }
 
     Analyser enum_analyser = new_scope(analyser, ScopeType::EnumBlock, value_ast);
 
-    for (auto&& it : value_ast->EnumDecl.fields) {
+    for (auto&& it : value_ast->fields) {
         auto field = it;
 
-        if (field->type == AstType_ConstDecl) {
-            resolve_const_decl_local(field, enum_analyser);
+        if (field->kind == AstDeclKind::Const) {
+            resolve_const_decl_local(static_cast<AstConstDecl *>(field), enum_analyser);
         } else {
-            GlobalStringIndex field_name = field->Ident.name;
+            GlobalStringIndex field_name = static_cast<AstEnumFieldDecl *>(field)->name;
 
             SymbolInfoRef existing = find_symbol_ref_curr(enum_analyser.current_scope, field_name);
             if (existing != SymbolInfoRef::INVALID_REF) {
@@ -927,51 +930,43 @@ void resolve_enum_decl(Ast *decl, Analyser analyser) {
     }
 }
 
-void resolve_fn_param_list(Array<Ast *> params, Analyser analyser) {
+void resolve_fn_param_list(Array<AstParamDecl *> params, Analyser analyser) {
     FOR(params) {
-        Ast *param = it;
+        AstParamDecl *param = it;
 
-        ASSERT(param->type == AstType_ParamDecl);
-
-        const auto existing = find_symbol_ref_curr(analyser.current_scope, param->ParamDecl.name);
+        const auto existing = find_symbol_ref_curr(analyser.current_scope, param->name);
         if (existing != SymbolInfoRef::INVALID_REF) {
             context()->reporter.report_error(
-                param->src_loc,
-                "duplicate parameter name '{}'",
-                get_global_string(param->ParamDecl.name)
+                param->src_loc, "duplicate parameter name '{}'", get_global_string(param->name)
             );
         }
 
-        if (param->ParamDecl.is_var_arg && it_index != params.count - 1) {
+        if (param->is_var_arg && it_index != params.count - 1) {
             context()->reporter.report_error(
                 param->src_loc, "variadic parameter must be the last parameter"
             );
         }
 
-        SymbolInfoRef shadowed =
-            find_symbol_ref_until_global(analyser.current_scope, param->ParamDecl.name);
+        SymbolInfoRef shadowed = find_symbol_ref_until_global(analyser.current_scope, param->name);
         if (shadowed != SymbolInfoRef::INVALID_REF && shadowed->no_shadow) {
             context()->reporter.report_error(
-                param->src_loc,
-                "symbol '{}' cannot be shadowed",
-                get_global_string(param->ParamDecl.name)
+                param->src_loc, "symbol '{}' cannot be shadowed", get_global_string(param->name)
             );
             return;
         }
 
-        const auto param_symbol = make_symbol(param->ParamDecl.name, analyser.curr_ast_file, param);
-        param->set_ast_symbol(
-            add_symbol_to_scope(&*analyser.current_scope, param->ParamDecl.name, param_symbol)
-        );
+        const auto param_symbol = make_symbol(param->name, analyser.curr_ast_file, param);
+        param->symbol = add_symbol_to_scope(&*analyser.current_scope, param->name, param_symbol);
 
-        if (param->ParamDecl.is_var_arg) {
+        if (param->is_var_arg) {
             return;
         }
 
-        const auto type_ast = param->ParamDecl.type_ast;
-        switch (type_ast->type) {
-            case AstType_TypeVariableDeclInParam: {
-                const auto& type_var_name = type_ast->TypeVariableDeclInParam.name;
+        const auto type_ast = param->type_ast;
+        switch (type_ast->kind) {
+            case AstExprKind::TypeParam: {
+                auto *decl = static_cast<AstTypeParamExpr *>(type_ast)->decl;
+                const auto& type_var_name = decl->name;
 
                 if (find_symbol_ref_curr(analyser.current_scope, type_var_name)
                     != SymbolInfoRef::INVALID_REF) {
@@ -994,10 +989,8 @@ void resolve_fn_param_list(Array<Ast *> params, Analyser analyser) {
                     break;
                 }
 
-                const auto info = make_symbol(type_var_name, analyser.curr_ast_file, type_ast);
-                type_ast->set_ast_symbol(
-                    add_symbol_to_scope(&*analyser.current_scope, type_var_name, info)
-                );
+                const auto info = make_symbol(type_var_name, analyser.curr_ast_file, decl);
+                decl->symbol = add_symbol_to_scope(&*analyser.current_scope, type_var_name, info);
 
             } break;
 
@@ -1008,42 +1001,33 @@ void resolve_fn_param_list(Array<Ast *> params, Analyser analyser) {
     }
 }
 
-void resolve_fn_param(Ast *param_ast, Analyser analyser) {
-    ASSERT(param_ast->type == AstType_ParamDecl);
-
-    const auto existing = find_symbol_ref_curr(analyser.current_scope, param_ast->ParamDecl.name);
+void resolve_fn_param(AstParamDecl *param_ast, Analyser analyser) {
+    const auto existing = find_symbol_ref_curr(analyser.current_scope, param_ast->name);
     if (existing != SymbolInfoRef::INVALID_REF) {
         context()->reporter.report_error(
-            param_ast->src_loc,
-            "duplicate parameter name '{}'",
-            get_global_string(param_ast->ParamDecl.name)
+            param_ast->src_loc, "duplicate parameter name '{}'", get_global_string(param_ast->name)
         );
     }
 
-    SymbolInfoRef shadowed =
-        find_symbol_ref_until_global(analyser.current_scope, param_ast->ParamDecl.name);
+    SymbolInfoRef shadowed = find_symbol_ref_until_global(analyser.current_scope, param_ast->name);
     if (shadowed != SymbolInfoRef::INVALID_REF && shadowed->no_shadow) {
         context()->reporter.report_error(
-            param_ast->src_loc,
-            "symbol '{}' cannot be shadowed",
-            get_global_string(param_ast->ParamDecl.name)
+            param_ast->src_loc, "symbol '{}' cannot be shadowed", get_global_string(param_ast->name)
         );
         return;
     }
 
-    const auto param_symbol =
-        make_symbol(param_ast->ParamDecl.name, analyser.curr_ast_file, param_ast);
-    param_ast->set_ast_symbol(
-        add_symbol_to_scope(&*analyser.current_scope, param_ast->ParamDecl.name, param_symbol)
-    );
+    const auto param_symbol = make_symbol(param_ast->name, analyser.curr_ast_file, param_ast);
+    param_ast->symbol =
+        add_symbol_to_scope(&*analyser.current_scope, param_ast->name, param_symbol);
 
-    resolve_expr(param_ast->ParamDecl.type_ast, analyser);
+    resolve_expr(param_ast->type_ast, analyser);
     return;
 }
 
-void resolve_block(Ast *ast, Analyser analyser, bool need_new_scope) {
-    if (ast->Block.is_function_body) {
-        FOR(ast->Block.statements) {
+void resolve_block(AstBlockStmt *ast, Analyser analyser, bool need_new_scope) {
+    if (ast->is_function_body) {
+        FOR(ast->statements) {
             resolve_local_stmt(it, analyser);
         }
         return;
@@ -1053,52 +1037,68 @@ void resolve_block(Ast *ast, Analyser analyser, bool need_new_scope) {
         analyser = new_scope(analyser, ScopeType::Block, ast);
     }
 
-    FOR(ast->Block.statements) {
+    FOR(ast->statements) {
         resolve_local_stmt(it, analyser);
     }
 }
 
-void resolve_local_stmt(Ast *stmt_ast, Analyser analyser) {
-    switch (stmt_ast->type) {
-        case AstType_VariableDecl: {
-            resolve_var_decl(stmt_ast, analyser);
-        } break;
-
-        case AstType_Assignment: {
-            resolve_expr(stmt_ast->Assignment.left_var_expr, analyser);
-            resolve_expr(stmt_ast->Assignment.right_expr, analyser);
-        } break;
-
-        case AstType_IfStmt: {
-            resolve_expr(stmt_ast->IfStmt.condition, analyser);
-
-            resolve_block(stmt_ast->IfStmt.then_block, analyser, true);
-
-            if (stmt_ast->IfStmt.else_block != NULL) {
-                resolve_block(stmt_ast->IfStmt.else_block, analyser, true);
+void resolve_local_stmt(AstStmt *stmt_ast, Analyser analyser) {
+    switch (stmt_ast->kind) {
+        case AstStmtKind::Decl: {
+            auto *decl = static_cast<AstDeclStmt *>(stmt_ast)->decl;
+            switch (decl->kind) {
+                case AstDeclKind::Variable:
+                    resolve_var_decl(static_cast<AstVariableDecl *>(decl), analyser);
+                    break;
+                case AstDeclKind::Const:
+                    resolve_const_decl_local(static_cast<AstConstDecl *>(decl), analyser);
+                    break;
+                case AstDeclKind::Bad:
+                    break;
+                default:
+                    context()->reporter.report_error(stmt_ast->src_loc, "invalid statement");
+                    break;
             }
         } break;
 
-        case AstType_ForStmt: {
+        case AstStmtKind::Assignment: {
+            auto *stmt = static_cast<AstAssignmentStmt *>(stmt_ast);
+            resolve_expr(stmt->left, analyser);
+            resolve_expr(stmt->right, analyser);
+        } break;
+
+        case AstStmtKind::If: {
+            auto *stmt = static_cast<AstIfStmt *>(stmt_ast);
+            resolve_expr(stmt->condition, analyser);
+
+            resolve_block(stmt->then_block, analyser, true);
+
+            if (stmt->else_block != NULL) {
+                resolve_block(stmt->else_block, analyser, true);
+            }
+        } break;
+
+        case AstStmtKind::For: {
+            auto *stmt = static_cast<AstForStmt *>(stmt_ast);
             Analyser for_scope = new_scope(analyser, ScopeType::LoopBlock, stmt_ast);
 
-            if (stmt_ast->ForStmt.iter_var != NULL) {
-                resolve_var_decl(stmt_ast->ForStmt.iter_var, for_scope);
+            if (stmt->iter_var != NULL) {
+                resolve_var_decl(stmt->iter_var, for_scope);
 
-                if (stmt_ast->ForStmt.index_var != NULL) {
-                    resolve_var_decl(stmt_ast->ForStmt.index_var, for_scope);
+                if (stmt->index_var != NULL) {
+                    resolve_var_decl(stmt->index_var, for_scope);
                 }
 
-                if (stmt_ast->ForStmt.iterable != NULL) {
-                    resolve_expr(stmt_ast->ForStmt.iterable, for_scope);
+                if (stmt->iterable != NULL) {
+                    resolve_expr(stmt->iterable, for_scope);
                 }
-                if (stmt_ast->ForStmt.iterable_end != NULL) {
-                    resolve_expr(stmt_ast->ForStmt.iterable_end, for_scope);
+                if (stmt->iterable_end != NULL) {
+                    resolve_expr(stmt->iterable_end, for_scope);
                 }
             }
 
-            if (stmt_ast->ForStmt.condition != NULL) {
-                resolve_expr(stmt_ast->ForStmt.condition, for_scope);
+            if (stmt->condition != NULL) {
+                resolve_expr(stmt->condition, for_scope);
             }
 
             // defer 里可以写循环，循环内的 break/continue 是合法的
@@ -1107,26 +1107,27 @@ void resolve_local_stmt(Ast *stmt_ast, Analyser analyser) {
             }
 
             // 循环体是每轮新建的作用域：块级 defer 每轮退出时展开
-            resolve_block(stmt_ast->ForStmt.body, for_scope, true);
+            resolve_block(stmt->body, for_scope, true);
         } break;
 
-        case AstType_ReturnStmt: {
+        case AstStmtKind::Return: {
+            auto *stmt = static_cast<AstReturnStmt *>(stmt_ast);
             if (analyser.in_defer) {
                 context()->reporter.report_error(stmt_ast->src_loc, "defer 内不能使用 return");
             }
 
-            if (stmt_ast->ReturnStmt.expr != NULL) {
-                resolve_expr(stmt_ast->ReturnStmt.expr, analyser);
+            if (stmt->expr != NULL) {
+                resolve_expr(stmt->expr, analyser);
             }
         } break;
 
-        case AstType_Block: {
+        case AstStmtKind::Block: {
             // 作为statement的block, 只是单纯的花括号, 没有设计如if/for那样的控制流语义
 
-            resolve_block(stmt_ast, analyser, true);
+            resolve_block(static_cast<AstBlockStmt *>(stmt_ast), analyser, true);
         } break;
 
-        case AstType_Break: {
+        case AstStmtKind::Break: {
             if (analyser.in_defer && analyser.defer_loop_depth == 0) {
                 context()->reporter.report_error(stmt_ast->src_loc, "defer 内不能使用 break");
             }
@@ -1140,7 +1141,7 @@ void resolve_local_stmt(Ast *stmt_ast, Analyser analyser) {
                 );
             }
         } break;
-        case AstType_Continue: {
+        case AstStmtKind::Continue: {
             if (analyser.in_defer && analyser.defer_loop_depth == 0) {
                 context()->reporter.report_error(stmt_ast->src_loc, "defer 内不能使用 continue");
             }
@@ -1155,21 +1156,18 @@ void resolve_local_stmt(Ast *stmt_ast, Analyser analyser) {
             }
         } break;
 
-        case AstType_FunctionCallExpr:
-        case AstType_IfExpr: {
-            resolve_expr(stmt_ast, analyser);
+        case AstStmtKind::Expr: {
+            auto *expr = static_cast<AstExprStmt *>(stmt_ast)->expr;
+            if (expr->kind == AstExprKind::FunctionCall || expr->kind == AstExprKind::If) {
+                resolve_expr(expr, analyser);
+            } else {
+                context()->reporter.report_error(stmt_ast->src_loc, "invalid statement");
+            }
         } break;
 
-        case AstType_ConstDecl: {
-            resolve_const_decl_local(stmt_ast, analyser);
+        case AstStmtKind::Defer: {
+            resolve_defer_stmt(static_cast<AstDeferStmt *>(stmt_ast), analyser);
         } break;
-
-        case AstType_DeferStmt: {
-            resolve_defer_stmt(stmt_ast, analyser);
-        } break;
-
-        case AstType_BadDecl:
-            break;
 
         default: {
             context()->reporter.report_error(stmt_ast->src_loc, "invalid statement");
@@ -1177,10 +1175,10 @@ void resolve_local_stmt(Ast *stmt_ast, Analyser analyser) {
     }
 }
 
-void resolve_defer_stmt(Ast *stmt_ast, Analyser analyser) {
-    Ast *defered_stmt_ast = stmt_ast->DeferStmt.defered_statement;
+void resolve_defer_stmt(AstDeferStmt *stmt_ast, Analyser analyser) {
+    AstStmt *defered_stmt_ast = stmt_ast->statement;
 
-    if (defered_stmt_ast->type == AstType_DeferStmt) {
+    if (defered_stmt_ast->kind == AstStmtKind::Defer) {
         context()->reporter.report_error("defer不能够直接嵌套defer, 虽然可以实现, 但是不好");
     }
 
@@ -1191,26 +1189,26 @@ void resolve_defer_stmt(Ast *stmt_ast, Analyser analyser) {
     return;
 }
 
-void resolve_var_decl(Ast *var_decl_ast, Analyser analyser) {
-    auto& names = var_decl_ast->VariableDecl.var_names;
+void resolve_var_decl(AstVariableDecl *var_decl_ast, Analyser analyser) {
+    auto& names = var_decl_ast->bindings;
     ASSERT(names.count > 0);
 
     // 无类型标注且显式不初始化（---）→ 类型无法推断, 非法
-    if (var_decl_ast->VariableDecl.no_zero_init && var_decl_ast->VariableDecl.type_ast == NULL) {
+    if (var_decl_ast->no_zero_init && var_decl_ast->type_ast == NULL) {
         context()->reporter.report_error(
             var_decl_ast->src_loc, "无类型声明的变量不能使用 '---'（无法推断类型）"
         );
         return;
     }
 
-    resolve_expr(var_decl_ast->VariableDecl.type_ast, analyser);
+    resolve_expr(var_decl_ast->type_ast, analyser);
 
-    if (var_decl_ast->VariableDecl.expr != NULL) {
-        resolve_expr(var_decl_ast->VariableDecl.expr, analyser);
+    if (var_decl_ast->expr != NULL) {
+        resolve_expr(var_decl_ast->expr, analyser);
     }
 
     FOR(names) {
-        GlobalStringIndex name = it;
+        GlobalStringIndex name = it.name;
 
         SymbolInfoRef existing = find_symbol_ref_curr(analyser.current_scope, name);
         if (existing != SymbolInfoRef::INVALID_REF) {
@@ -1232,26 +1230,22 @@ void resolve_var_decl(Ast *var_decl_ast, Analyser analyser) {
 
         const auto info = make_symbol(name, analyser.curr_ast_file, var_decl_ast);
         const auto symbol_ref = add_symbol_to_scope(&*analyser.current_scope, name, info);
-
-        // TODO: 事实上没用, 因为多变量, 这是兼容
-        if (it_index == 0) {
-            var_decl_ast->set_ast_symbol(symbol_ref);
-        }
+        names[it_index].symbol = symbol_ref;
     }
 }
 
-void resolve_if_expr(Ast *expr_ast, std::function<void(Ast *, Analyser)> body, Analyser analyser) {
-    ASSERT(expr_ast->type == AstType_IfExpr);
+void resolve_if_expr(
+    AstIfExpr *expr_ast, std::function<void(AstExpr *, Analyser)> body, Analyser analyser
+) {
+    resolve_expr(expr_ast->condition, analyser);
 
-    resolve_expr(expr_ast->IfExpr.condition, analyser);
-
-    body(expr_ast->IfExpr.then_expr, analyser);
-    body(expr_ast->IfExpr.else_expr, analyser);
+    body(expr_ast->then_expr, analyser);
+    body(expr_ast->else_expr, analyser);
 
     return;
 }
 
-void resolve_expr(Ast *expr_ast, Analyser analyser) {
+void resolve_expr(AstExpr *expr_ast, Analyser analyser) {
     if (expr_ast == NULL) {
         return;
     }
@@ -1261,27 +1255,27 @@ void resolve_expr(Ast *expr_ast, Analyser analyser) {
         return;
     }
 
-    switch (expr_ast->type) {
-        case AstType_FunctionDeclValue: {
-            resolve_function_decl(expr_ast, analyser);
+    switch (expr_ast->kind) {
+        case AstExprKind::Function: {
+            resolve_function_decl(static_cast<AstFunctionExpr *>(expr_ast), analyser);
         } break;
 
-        case AstType_StructDeclValue: {
-            resolve_struct_decl(expr_ast, analyser);
+        case AstExprKind::Struct: {
+            resolve_struct_decl(static_cast<AstStructExpr *>(expr_ast), analyser);
         } break;
 
-        case AstType_EnumDecl: {
-            resolve_enum_decl(expr_ast, analyser);
+        case AstExprKind::Enum: {
+            resolve_enum_decl(static_cast<AstEnumExpr *>(expr_ast), analyser);
         } break;
 
-        case AstType_UnionDecl: {
-            resolve_union_decl(expr_ast, analyser);
+        case AstExprKind::Union: {
+            resolve_union_decl(static_cast<AstUnionExpr *>(expr_ast), analyser);
         } break;
 
-        case AstType_IfExpr: {
+        case AstExprKind::If: {
             resolve_if_expr(
-                expr_ast,
-                [](Ast *branch_expr, Analyser analyser) {
+                static_cast<AstIfExpr *>(expr_ast),
+                [](AstExpr *branch_expr, Analyser analyser) {
                     resolve_expr(branch_expr, analyser);
                 },
                 analyser
@@ -1294,147 +1288,144 @@ void resolve_expr(Ast *expr_ast, Analyser analyser) {
     }
 }
 
-void resolve_expr2(Ast *expr_ast, Analyser analyser) {
+void resolve_expr2(AstExpr *expr_ast, Analyser analyser) {
     if (expr_ast == NULL) {
         return;
     }
 
-    switch (expr_ast->type) {
-        case AstType_Ident: {
-            resolve_ident(expr_ast, analyser);
+    switch (expr_ast->kind) {
+        case AstExprKind::Ident: {
+            resolve_ident(static_cast<AstIdentExpr *>(expr_ast), analyser);
         } break;
-        case AstType_FunctionCallExpr: {
+        case AstExprKind::FunctionCall: {
+            auto *expr = static_cast<AstFunctionCallExpr *>(expr_ast);
             // 检查函数标识符符号是否存在
-            resolve_expr(expr_ast->FunctionCallExpr.func_ident, analyser);
+            resolve_expr(expr->callee, analyser);
 
-            FOR(expr_ast->FunctionCallExpr.args) {
+            FOR(expr->args) {
                 resolve_expr(it, analyser);
             }
+        } break;
 
-            if (expr_ast->FunctionCallExpr.func_ident->ast_symbol == SymbolInfoRef::INVALID_REF) {
-                break; // 说明前面已经报过错了, 这里就不继续解析了
-            }
+        case AstExprKind::Binary: {
+            auto *expr = static_cast<AstBinaryExpr *>(expr_ast);
+            // 操作数也可能是匿名函数，统一走 resolve_expr。
+            resolve_expr(expr->left, analyser);
+            resolve_expr(expr->right, analyser);
 
         } break;
 
-        case AstType_BinaryExpr: {
-            // 操作数可能是声明节点（匿名函数字面量等），统一走 resolve_expr
-            resolve_expr(expr_ast->BinaryExpr.left, analyser);
-            resolve_expr(expr_ast->BinaryExpr.right, analyser);
-
+        case AstExprKind::Unary: {
+            auto *expr = static_cast<AstUnaryExpr *>(expr_ast);
+            resolve_expr(expr->operand, analyser);
         } break;
 
-        case AstType_UnaryExpr: {
-            resolve_expr(expr_ast->UnaryExpr.operand, analyser);
-        } break;
-
-        case AstType_IfExpr: {
+        case AstExprKind::If: {
             resolve_if_expr(
-                expr_ast,
-                [](Ast *branch_expr, Analyser analyser) {
+                static_cast<AstIfExpr *>(expr_ast),
+                [](AstExpr *branch_expr, Analyser analyser) {
                     resolve_expr(branch_expr, analyser);
                 },
                 analyser
             );
         } break;
 
-        case AstType_CastExpr: {
-            resolve_expr(expr_ast->CastExpr.expr, analyser);
-            resolve_expr(expr_ast->CastExpr.target_type_ast, analyser);
+        case AstExprKind::Cast: {
+            auto *expr = static_cast<AstCastExpr *>(expr_ast);
+            resolve_expr(expr->expr, analyser);
+            resolve_expr(expr->target_type_ast, analyser);
         } break;
 
-        case AstType_Constant: {
+        case AstExprKind::Constant: {
         } break;
 
-        case AstType_StructInitExpr: {
-            resolve_expr(expr_ast->StructInitExpr.struct_type_ident, analyser);
+        case AstExprKind::StructInit: {
+            auto *expr = static_cast<AstStructInitExpr *>(expr_ast);
+            resolve_expr(expr->type_ast, analyser);
 
-            FOR(expr_ast->StructInitExpr.field_inits) {
-                resolve_expr(it, analyser);
+            FOR(expr->fields) {
+                resolve_expr(it.expr, analyser);
             }
         } break;
 
-        case AstType_FieldAccess: {
-            resolve_field_access(expr_ast, analyser);
+        case AstExprKind::FieldAccess: {
+            resolve_field_access(static_cast<AstFieldAccessExpr *>(expr_ast), analyser);
         } break;
 
-        case AstType_ArrayInitExpr: {
-            if (expr_ast->ArrayInitExpr.elements.count <= 0) {
+        case AstExprKind::ArrayInit: {
+            auto *expr = static_cast<AstArrayInitExpr *>(expr_ast);
+            if (expr->elements.count <= 0) {
                 context()->reporter.report_error(
                     expr_ast->src_loc, "数组初始化必须至少有一个元素, 不能为空, 不然没意义"
                 );
             }
 
-            FOR(expr_ast->ArrayInitExpr.elements) {
+            FOR(expr->elements) {
                 resolve_expr(it, analyser);
             }
         } break;
 
-        case AstType_IndexExpr: {
-            resolve_expr(expr_ast->IndexExpr.array_var_expr, analyser);
-            resolve_expr(expr_ast->IndexExpr.index_expr, analyser);
+        case AstExprKind::Index: {
+            auto *expr = static_cast<AstIndexExpr *>(expr_ast);
+            resolve_expr(expr->base, analyser);
+            resolve_expr(expr->index_expr, analyser);
         } break;
 
-        case AstType_StringLiteralExpr: {
+        case AstExprKind::StringLiteral: {
         } break;
 
-        case AstType_EasyType: {
-        } break;
-
-        case AstType_PointerType: {
-            resolve_expr(expr_ast->PointerType.pointed_type_ast, analyser);
+        case AstExprKind::PointerType: {
+            auto *expr = static_cast<AstPointerTypeExpr *>(expr_ast);
+            resolve_expr(expr->pointed_type_ast, analyser);
         } break;
 
         // TODO: 统一类型和表达式的解析, 类型也是表达式
-        case AstType_ArrayType: {
-            resolve_expr(expr_ast->ArrayType.element_type_ast, analyser);
-            resolve_expr(expr_ast->ArrayType.count_expr, analyser);
+        case AstExprKind::ArrayType: {
+            auto *expr = static_cast<AstArrayTypeExpr *>(expr_ast);
+            resolve_expr(expr->element_type_ast, analyser);
+            resolve_expr(expr->count_expr, analyser);
         } break;
 
-        case AstType_SliceType: {
-            resolve_expr(expr_ast->SliceType.element_type_ast, analyser);
+        case AstExprKind::SliceType: {
+            auto *expr = static_cast<AstSliceTypeExpr *>(expr_ast);
+            resolve_expr(expr->element_type_ast, analyser);
         } break;
 
-        case AstType_AnonStructType: {
-            FOR(expr_ast->AnonStructType.field_types) {
+        case AstExprKind::AnonStructType: {
+            auto *expr = static_cast<AstAnonStructTypeExpr *>(expr_ast);
+            FOR(expr->field_types) {
                 resolve_expr(it, analyser);
             }
         } break;
 
-        case AstType_FunctionType: {
-            FOR(expr_ast->FunctionType.param_types) {
+        case AstExprKind::FunctionType: {
+            auto *expr = static_cast<AstFunctionTypeExpr *>(expr_ast);
+            FOR(expr->param_types) {
                 resolve_expr(it, analyser);
             }
 
-            resolve_expr(expr_ast->FunctionType.return_type_ast, analyser);
+            resolve_expr(expr->return_type_ast, analyser);
         } break;
 
-        case AstType_TypeVariableDeclInParam: {
+        case AstExprKind::TypeParam: {
             context()->reporter.report_error(
                 expr_ast->src_loc, "type variable declaration is only allowed in function parameter"
             );
         } break;
 
-        case AstType_BadExpr: {
-        } break;
-
-        case AstType_BadDecl: {
-        } break;
-
-        case AstType_Undefined: {
-            UNREACHABLE();
+        case AstExprKind::Bad: {
         } break;
 
         default: {
-            DEBUG_LOG("unhandled expr type: {}", ast_string(expr_ast->type));
+            DEBUG_LOG("unhandled expr type: {}", static_cast<int>(expr_ast->kind));
 
             UNREACHABLE();
         } break;
     }
 }
 
-void resolve_ident(Ast *ident_ast, Analyser analyser) {
-    GlobalStringIndex ident_str = ident_ast->Ident.name;
+void resolve_ident(AstIdentExpr *ident_ast, Analyser analyser) {
+    GlobalStringIndex ident_str = ident_ast->name;
     SymbolInfoRef ref = find_symbol_ref_until_global(analyser.current_scope, ident_str);
 
     if (ref == SymbolInfoRef::INVALID_REF) {
@@ -1443,42 +1434,33 @@ void resolve_ident(Ast *ident_ast, Analyser analyser) {
         );
     }
 
-    ident_ast->set_ast_symbol(ref);
+    ident_ast->symbol = ref;
 
     return;
 }
 
-void resolve_field_access(Ast *field_access_ast, Analyser analyser) {
-    Ast *parent_ast = field_access_ast->FieldAccess.parent;
-    GlobalStringIndex field_name = field_access_ast->FieldAccess.field_name;
+void resolve_field_access(AstFieldAccessExpr *field_access_ast, Analyser analyser) {
+    AstExpr *parent_ast = field_access_ast->parent;
+    GlobalStringIndex field_name = field_access_ast->field_name;
 
     resolve_expr(parent_ast, analyser);
 
-    // @note: 如果父节点的符号解析失败, 那么这里就不再继续解析了, 否则会报错两次
-    if (parent_ast->ast_symbol == SymbolInfoRef::INVALID_REF) {
-        return;
-    }
-
-    // 非包字段访问目前只有结构体/枚举字段访问，合法性在类型检查/解释器阶段处理
-    return;
-
-    UNREACHABLE();
+    // 字段合法性在类型检查/解释器阶段处理。
 }
 
-bool may_fall_through(Ast *ast) {
-    switch (ast->type) {
-        case AstType_ReturnStmt:
+bool may_fall_through(AstStmt *ast) {
+    switch (ast->kind) {
+        case AstStmtKind::Return:
             return false;
             break;
-        case AstType_Break:
+        case AstStmtKind::Break:
             return true;
             break;
-        case AstType_Continue:
+        case AstStmtKind::Continue:
             return false;
             break;
-        case AstType_Block: {
-            Ast *last_stmt = NULL;
-            FOR(ast->Block.statements) {
+        case AstStmtKind::Block: {
+            FOR(static_cast<AstBlockStmt *>(ast)->statements) {
                 if (!may_fall_through(it)) {
                     return false;
                 }
@@ -1486,9 +1468,9 @@ bool may_fall_through(Ast *ast) {
 
             return true;
         } break;
-        case AstType_IfStmt: {
-            Ast *then_block = ast->IfStmt.then_block;
-            Ast *else_block = ast->IfStmt.else_block;
+        case AstStmtKind::If: {
+            AstBlockStmt *then_block = static_cast<AstIfStmt *>(ast)->then_block;
+            AstBlockStmt *else_block = static_cast<AstIfStmt *>(ast)->else_block;
 
             if (else_block == NULL) {
                 return true;
@@ -1497,7 +1479,7 @@ bool may_fall_through(Ast *ast) {
             return may_fall_through(then_block) || may_fall_through(else_block);
         } break;
 
-        case AstType_ForStmt:
+        case AstStmtKind::For:
             // 所有循环都可能零次执行或经 break 提前退出
             return true;
         default:
@@ -1516,7 +1498,10 @@ Analyser make_analyser(AstFile *curr_ast_file) {
 }
 
 Analyser new_scope(
-    Analyser old_state, ScopeType type, Ast *related_ast, std::optional<ScopeRef> parent_scope
+    Analyser old_state,
+    ScopeType type,
+    const Ast *related_ast,
+    std::optional<ScopeRef> parent_scope
 ) {
     ScopeRef new_scope = alloc_scope(
         &context()->all_scopes,

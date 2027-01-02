@@ -350,7 +350,7 @@ struct CIRAnonStructTypeInfo {
 };
 
 struct CIRGetOrInitStructInfo {
-    Ast *decl_ast;
+    const Ast *decl_ast;
     SymbolInfoRef symbol; // 可选，供自引用字段读取未完成的类型
     ScopeRef scope;       // resolve 建的 struct scope（含 :: 成员常量）
     // 非空 = builder 已建好的全局唯一类型（如 import struct），解释器直接转发；
@@ -379,7 +379,7 @@ struct CIRFinishStructInfo {
 
 struct CIREnumDeclInitInfo {
     CIRInstructionRef tag_type_inst;
-    Ast *decl_ast;
+    const Ast *decl_ast;
     SymbolInfoRef symbol; // 可选，用于确定枚举名称
     ScopeRef scope;
     Array<EnumFieldInit> fields;
@@ -388,7 +388,7 @@ struct CIREnumDeclInitInfo {
 };
 
 struct CIRGetOrInitUnionInfo {
-    Ast *decl_ast;
+    const Ast *decl_ast;
     SymbolInfoRef symbol; // 可选，供自引用字段读取未完成的类型
     ScopeRef scope;       // resolve 建的 union scope（模板，analysis 派生每实例独立 scope）
 };
@@ -649,8 +649,8 @@ template <typename T> struct CIRFormat<Array<T>> {
     }
 };
 
-template <> struct CIRFormat<Ast *> {
-    static std::string as_string(Ast *v) {
+template <> struct CIRFormat<const Ast *> {
+    static std::string as_string(const Ast *v) {
         return std::format("{}", (const void *)v);
     }
 };

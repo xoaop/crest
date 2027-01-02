@@ -2,7 +2,7 @@
 
 #include "ast.hpp"
 
-struct TypeParamDecl;
+struct AstTypeParamDecl;
 
 // a, b := f() 共享一个初始化表达式，每个名字各自绑定符号。
 struct VariableBinding {
@@ -20,73 +20,92 @@ struct VariableBinding {
     AST_INFO(Field)                                                                                \
     AST_INFO(EnumField)
 
-enum class DeclKind {
+enum class AstDeclKind {
 #define AST_INFO(name) name,
     AST_DECL_INFOS
 #undef AST_INFO
 };
 
-struct AstDecl : Ast2 {
-    const DeclKind kind;
+struct AstDecl : Ast {
+    const AstDeclKind kind;
 };
 
-struct BadDecl final : AstDecl {
-    BadDecl() : AstDecl{.kind = DeclKind::Bad} {}
+struct AstBadDecl final : AstDecl {
+    AstBadDecl()
+        : AstDecl{.kind = AstDeclKind::Bad} {
+    }
 };
 
-struct ImportDecl final : AstDecl {
+struct AstImportDecl final : AstDecl {
     GlobalStringIndex name = GLOBAL_STRING_NONE;
     GlobalStringIndex path = GLOBAL_STRING_NONE;
     SymbolInfoRef symbol = SymbolInfoRef::INVALID_REF;
 
-    ImportDecl() : AstDecl{.kind = DeclKind::Import} {}
+    AstImportDecl()
+        : AstDecl{.kind = AstDeclKind::Import} {
+    }
 };
 
-struct ConstDecl final : AstDecl {
+struct AstConstDecl final : AstDecl {
     GlobalStringIndex name = GLOBAL_STRING_NONE;
-    AstExpr *type_ast{};
-    AstExpr *value_ast{};
-    bool is_builtin{};
+    AstExpr *type_ast;
+    AstExpr *value_ast;
+    bool is_builtin;
+    bool resolved;
     SymbolInfoRef symbol = SymbolInfoRef::INVALID_REF;
 
-    ConstDecl() : AstDecl{.kind = DeclKind::Const} {}
+    AstConstDecl()
+        : AstDecl{.kind = AstDeclKind::Const} {
+    }
 };
 
-struct VariableDecl final : AstDecl {
-    Array<VariableBinding> bindings{};
-    AstExpr *type_ast{};
-    AstExpr *expr{};
-    bool no_zero_init{};
+struct AstVariableDecl final : AstDecl {
+    Array<VariableBinding> bindings;
+    AstExpr *expr;
+    AstExpr *type_ast;
+    bool no_zero_init;
+    bool resolved;
 
-    VariableDecl() : AstDecl{.kind = DeclKind::Variable} {}
+    AstVariableDecl()
+        : AstDecl{.kind = AstDeclKind::Variable} {
+    }
 };
 
-struct ParamDecl final : AstDecl {
+struct AstParamDecl final : AstDecl {
     GlobalStringIndex name = GLOBAL_STRING_NONE;
-    AstExpr *type_ast{};
-    TypeParamDecl *type_param{}; // 仅在此形参引入 $T 时设置，与 TypeParamExpr::decl 指向同一声明。
-    bool is_var_arg{};
+    AstExpr *type_ast;
+    AstTypeParamDecl *type_param; // 仅在此形参引入 $T 时设置，与 AstTypeParamExpr::decl
+                                  // 指向同一声明。
+    bool is_var_arg;
     SymbolInfoRef symbol = SymbolInfoRef::INVALID_REF;
 
-    ParamDecl() : AstDecl{.kind = DeclKind::Param} {}
+    AstParamDecl()
+        : AstDecl{.kind = AstDeclKind::Param} {
+    }
 };
 
-struct TypeParamDecl final : AstDecl {
+struct AstTypeParamDecl final : AstDecl {
     GlobalStringIndex name = GLOBAL_STRING_NONE;
     SymbolInfoRef symbol = SymbolInfoRef::INVALID_REF;
 
-    TypeParamDecl() : AstDecl{.kind = DeclKind::TypeParam} {}
+    AstTypeParamDecl()
+        : AstDecl{.kind = AstDeclKind::TypeParam} {
+    }
 };
 
-struct FieldDecl final : AstDecl {
+struct AstFieldDecl final : AstDecl {
     GlobalStringIndex name = GLOBAL_STRING_NONE;
-    AstExpr *type_ast{};
+    AstExpr *type_ast;
 
-    FieldDecl() : AstDecl{.kind = DeclKind::Field} {}
+    AstFieldDecl()
+        : AstDecl{.kind = AstDeclKind::Field} {
+    }
 };
 
-struct EnumFieldDecl final : AstDecl {
+struct AstEnumFieldDecl final : AstDecl {
     GlobalStringIndex name = GLOBAL_STRING_NONE;
 
-    EnumFieldDecl() : AstDecl{.kind = DeclKind::EnumField} {}
+    AstEnumFieldDecl()
+        : AstDecl{.kind = AstDeclKind::EnumField} {
+    }
 };

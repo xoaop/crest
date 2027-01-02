@@ -2,7 +2,7 @@
 
 #include "ast.hpp"
 
-struct VariableDecl;
+struct AstVariableDecl;
 
 #define AST_STMT_INFOS                                                                             \
     AST_INFO(Bad)                                                                                  \
@@ -19,95 +19,122 @@ struct VariableDecl;
     AST_INFO(ComptimeIf)                                                                           \
     AST_INFO(UnderIsFileScope)
 
-enum class StmtKind {
+enum class AstStmtKind {
 #define AST_INFO(name) name,
     AST_STMT_INFOS
 #undef AST_INFO
 };
 
-struct AstStmt : Ast2 {
-    const StmtKind kind;
+struct AstStmt : Ast {
+    const AstStmtKind kind;
 };
 
-struct BadStmt final : AstStmt {
-    BadStmt() : AstStmt{.kind = StmtKind::Bad} {}
+struct AstBadStmt final : AstStmt {
+    AstBadStmt()
+        : AstStmt{.kind = AstStmtKind::Bad} {
+    }
 };
 
-// 块中只能放语句。声明和独立使用的表达式分别由 DeclStmt、ExprStmt 包装。
-struct BlockStmt final : AstStmt {
-    Array<AstStmt *> statements{};
-    bool is_function_body{};
+// 块中只能放语句。声明和独立使用的表达式分别由 AstDeclStmt、AstExprStmt 包装。
+struct AstBlockStmt final : AstStmt {
+    Array<AstStmt *> statements;
+    bool is_function_body;
 
-    BlockStmt() : AstStmt{.kind = StmtKind::Block} {}
+    AstBlockStmt()
+        : AstStmt{.kind = AstStmtKind::Block} {
+    }
 };
 
-struct DeclStmt final : AstStmt {
-    AstDecl *decl{};
+struct AstDeclStmt final : AstStmt {
+    AstDecl *decl;
 
-    DeclStmt() : AstStmt{.kind = StmtKind::Decl} {}
+    AstDeclStmt()
+        : AstStmt{.kind = AstStmtKind::Decl} {
+    }
 };
 
-struct ExprStmt final : AstStmt {
-    AstExpr *expr{};
+struct AstExprStmt final : AstStmt {
+    AstExpr *expr;
 
-    ExprStmt() : AstStmt{.kind = StmtKind::Expr} {}
+    AstExprStmt()
+        : AstStmt{.kind = AstStmtKind::Expr} {
+    }
 };
 
-struct AssignmentStmt final : AstStmt {
-    AstExpr *left{};
-    AstExpr *right{};
+struct AstAssignmentStmt final : AstStmt {
+    AstExpr *left;
+    AstExpr *right;
 
-    AssignmentStmt() : AstStmt{.kind = StmtKind::Assignment} {}
+    AstAssignmentStmt()
+        : AstStmt{.kind = AstStmtKind::Assignment} {
+    }
 };
 
-struct IfStmt final : AstStmt {
-    AstExpr *condition{};
-    BlockStmt *then_block{};
-    BlockStmt *else_block{};
+struct AstIfStmt final : AstStmt {
+    AstExpr *condition;
+    AstBlockStmt *then_block;
+    AstBlockStmt *else_block;
 
-    IfStmt() : AstStmt{.kind = StmtKind::If} {}
+    AstIfStmt()
+        : AstStmt{.kind = AstStmtKind::If} {
+    }
 };
 
-struct ForStmt final : AstStmt {
-    VariableDecl *iter_var{};
-    VariableDecl *index_var{};
-    AstExpr *iterable{};
-    AstExpr *iterable_end{}; /* 范围循环的结束表达式 */
-    AstExpr *condition{};
-    BlockStmt *body{};
-    bool iter_by_ptr{};
+struct AstForStmt final : AstStmt {
+    AstVariableDecl *iter_var;
+    AstVariableDecl *index_var;
+    AstExpr *iterable;
+    AstExpr *iterable_end; /* 范围循环的结束表达式 */
+    AstExpr *condition;
+    AstBlockStmt *body;
+    bool iter_by_ptr;
 
-    ForStmt() : AstStmt{.kind = StmtKind::For} {}
+    AstForStmt()
+        : AstStmt{.kind = AstStmtKind::For} {
+    }
 };
 
-struct BreakStmt final : AstStmt {
-    BreakStmt() : AstStmt{.kind = StmtKind::Break} {}
+struct AstBreakStmt final : AstStmt {
+    AstBreakStmt()
+        : AstStmt{.kind = AstStmtKind::Break} {
+    }
 };
 
-struct ContinueStmt final : AstStmt {
-    ContinueStmt() : AstStmt{.kind = StmtKind::Continue} {}
+struct AstContinueStmt final : AstStmt {
+    AstContinueStmt()
+        : AstStmt{.kind = AstStmtKind::Continue} {
+    }
 };
 
-struct ReturnStmt final : AstStmt {
-    AstExpr *expr{};
+struct AstReturnStmt final : AstStmt {
+    AstExpr *expr;
 
-    ReturnStmt() : AstStmt{.kind = StmtKind::Return} {}
+    AstReturnStmt()
+        : AstStmt{.kind = AstStmtKind::Return} {
+    }
 };
 
-struct DeferStmt final : AstStmt {
-    AstStmt *statement{};
+struct AstDeferStmt final : AstStmt {
+    AstStmt *statement;
 
-    DeferStmt() : AstStmt{.kind = StmtKind::Defer} {}
+    AstDeferStmt()
+        : AstStmt{.kind = AstStmtKind::Defer} {
+    }
 };
 
-struct ComptimeIfStmt final : AstStmt {
-    AstExpr *condition{};
-    BlockStmt *then_block{};
-    BlockStmt *else_block{};
+struct AstComptimeIfStmt final : AstStmt {
+    AstExpr *condition;
+    AstBlockStmt *then_block;
+    AstBlockStmt *else_block;
+    bool cond_value;
 
-    ComptimeIfStmt() : AstStmt{.kind = StmtKind::ComptimeIf} {}
+    AstComptimeIfStmt()
+        : AstStmt{.kind = AstStmtKind::ComptimeIf} {
+    }
 };
 
-struct UnderIsFileScopeStmt final : AstStmt {
-    UnderIsFileScopeStmt() : AstStmt{.kind = StmtKind::UnderIsFileScope} {}
+struct AstUnderIsFileScopeStmt final : AstStmt {
+    AstUnderIsFileScopeStmt()
+        : AstStmt{.kind = AstStmtKind::UnderIsFileScope} {
+    }
 };

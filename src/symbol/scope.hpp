@@ -79,7 +79,7 @@ struct Scope {
     ScopeRef parent;            // 根 scope 无父，可空
     Array<ScopeRef> kid_scopes; // 注入的作用域，查找时排在自身符号之后、父作用域之前
 
-    xpHashMap<Ast *, ScopeRef> ast_to_scope;
+    xpHashMap<const Ast *, ScopeRef> ast_to_scope;
     Array<ScopeRef> children;
 
     ScopeIterator begin() const;
@@ -115,10 +115,10 @@ ScopeRef alloc_scope(
     ScopeRef parent,
     ScopeType type,
     xpAllocator allocator,
-    Ast *owner_ast = nullptr
+    const Ast *owner_ast = nullptr
 );
 
-void add_sub_scope(Scope *parent, ScopeRef child, Ast *owner_ast = nullptr);
+void add_sub_scope(Scope *parent, ScopeRef child, const Ast *owner_ast = nullptr);
 
 Scope *get_upper_scope_with_type(
     Scope *scope, ScopeType type, std::optional<ScopeType> stop_at = std::nullopt
@@ -133,7 +133,7 @@ SymbolInfoRef find_symbol_ref_until(
     ScopeType top_scope_type, ScopeRef scope, GlobalStringIndex symbol_ident
 );
 
-ScopeRef try_enter_scope(Scope *parent, Ast *ast_for_child_scope);
+ScopeRef try_enter_scope(Scope *parent, const Ast *ast_for_child_scope);
 ScopeRef try_exit_scope(Scope *current);
 
 void print_scope_tree(Scope *scope, int indent = 0);

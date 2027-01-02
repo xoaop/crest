@@ -27,13 +27,17 @@ Scope make_scope(ScopeRef parent, ScopeType type, xpAllocator allocator) {
     sc.parent = parent;
     sc.symbols = make_symbol_table(allocator);
     sc.kid_scopes = make_array<ScopeRef>(allocator);
-    sc.ast_to_scope = xp_hash_map_make<Ast *, ScopeRef>(allocator);
+    sc.ast_to_scope = xp_hash_map_make<const Ast *, ScopeRef>(allocator);
     sc.children = make_array<ScopeRef>(allocator);
     return sc;
 }
 
 ScopeRef alloc_scope(
-    Array<Scope> *all_scopes, ScopeRef parent, ScopeType type, xpAllocator allocator, Ast *owner_ast
+    Array<Scope> *all_scopes,
+    ScopeRef parent,
+    ScopeType type,
+    xpAllocator allocator,
+    const Ast *owner_ast
 ) {
     all_scopes->push_back(make_scope(parent, type, allocator));
     ScopeRef self{all_scopes->count - 1};
@@ -44,7 +48,7 @@ ScopeRef alloc_scope(
     return self;
 }
 
-void add_sub_scope(Scope *parent, ScopeRef child, Ast *owner_ast) {
+void add_sub_scope(Scope *parent, ScopeRef child, const Ast *owner_ast) {
     if (owner_ast != nullptr) {
         xp_hash_map_insert(&parent->ast_to_scope, owner_ast, child);
     }
@@ -143,7 +147,7 @@ SymbolInfoRef find_symbol_ref_curr(ScopeRef scope, GlobalStringIndex symbol_iden
     return SymbolInfoRef::INVALID_REF;
 }
 
-ScopeRef try_enter_scope(Scope *parent, Ast *ast_for_child_scope) {
+ScopeRef try_enter_scope(Scope *parent, const Ast *ast_for_child_scope) {
     ASSERT(parent != NULL && ast_for_child_scope != NULL);
 
     ScopeRef *child_scope = xp_hash_map_get(parent->ast_to_scope, ast_for_child_scope);

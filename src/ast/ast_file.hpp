@@ -8,7 +8,7 @@
 
 // Ast文件定义 - 同时也是单文件级编译单元
 struct AstFile {
-    Array<Ast *> top_levels;
+    Array<AstStmt *> top_levels;
     ScopeRef public_file_scope;
     ScopeRef file_scope;
     bool is_builtin = false;
@@ -16,4 +16,4 @@ struct AstFile {
     SourceCode source_code;
 };
 
-AstFile make_ast_file(Array<Ast *> top_levels, SourceCode src_code);
+AstFile make_ast_file(Array<AstStmt *> top_levels, SourceCode src_code);

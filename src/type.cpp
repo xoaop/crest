@@ -534,7 +534,7 @@ TypeRef array_type(TypeRef element_type, usize count) {
     return get_or_add_type(t);
 }
 
-TypeRef anonymous_struct_type(Ast *decl, Array<StructField> fields) {
+TypeRef anonymous_struct_type(const Ast *decl, Array<StructField> fields) {
     Type t = {};
     t.kind = Type_struct;
 
@@ -547,7 +547,7 @@ TypeRef anonymous_struct_type(Ast *decl, Array<StructField> fields) {
     return type_ref;
 }
 
-TypeRef struct_type(Ast *decl, GlobalStringIndex name, Array<StructField> fields) {
+TypeRef struct_type(const Ast *decl, GlobalStringIndex name, Array<StructField> fields) {
     Type t = {};
     t.kind = Type_struct;
     t.type_name = name;
@@ -561,7 +561,7 @@ TypeRef struct_type(Ast *decl, GlobalStringIndex name, Array<StructField> fields
     return type_ref;
 }
 
-TypeRef unfinished_anonymous_struct_type(Ast *decl) {
+TypeRef unfinished_anonymous_struct_type(const Ast *decl) {
     Type t = {};
     t.kind = Type_struct;
     t.struct_info.hash_key = TypeHashKey{decl};
@@ -570,7 +570,7 @@ TypeRef unfinished_anonymous_struct_type(Ast *decl) {
     return add_type_unique(t);
 }
 
-TypeRef unfinished_struct_type(Ast *decl, GlobalStringIndex ident) {
+TypeRef unfinished_struct_type(const Ast *decl, GlobalStringIndex ident) {
     Type t = {};
     t.kind = Type_struct;
     t.type_name = ident;
@@ -588,7 +588,7 @@ void finish_unfinish_struct_type(TypeRef unfinish, Array<StructField> fields) {
 }
 
 TypeRef enum_type_impl(
-    Ast *decl_ast, std::optional<GlobalStringIndex> ident, TypeRef elem_type, ScopeRef scope
+    const Ast *decl_ast, std::optional<GlobalStringIndex> ident, TypeRef elem_type, ScopeRef scope
 ) {
     ASSERT(is_integer_type(elem_type));
 
@@ -604,7 +604,9 @@ TypeRef enum_type_impl(
     return add_type_unique(t);
 }
 
-TypeRef union_type_impl(Ast *decl_ast, std::optional<GlobalStringIndex> ident, ScopeRef scope) {
+TypeRef union_type_impl(
+    const Ast *decl_ast, std::optional<GlobalStringIndex> ident, ScopeRef scope
+) {
     Type t{Type_union};
 
     t.union_info.hash_key =

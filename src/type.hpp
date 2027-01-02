@@ -77,10 +77,10 @@ struct StructField;
 struct Ast;
 
 struct TypeHashKey {
-    TypeHashKey(Ast *decl_ast)
+    TypeHashKey(const Ast *decl_ast)
         : decl_ast(decl_ast) {
     }
-    TypeHashKey(Ast *decl_ast, GlobalStringIndex name)
+    TypeHashKey(const Ast *decl_ast, GlobalStringIndex name)
         : decl_ast(decl_ast),
           name(name) {
     }
@@ -90,7 +90,7 @@ struct TypeHashKey {
 
     TypeHashKey clone(xpAllocator allocator) const;
 
-    Ast *decl_ast; // 结构体/枚举/联合体的声明AST节点
+    const Ast *decl_ast; // 结构体/枚举/联合体的声明AST节点
     std::optional<GlobalStringIndex> name;
     u64 unique_id = 0;             // 用于让 add_type 总能插入成功，0 表示由 get_or_add_type 去重
     StructField *fields = nullptr; // 匿名结构体 / slice：字段表即身份；其他类型为 null
@@ -297,23 +297,25 @@ TypeRef easy_type(TypeKind kind);
 TypeRef pointer_type(TypeRef pointed_type);
 TypeRef function_type(Array<TypeRef> param_types, TypeRef return_type, bool is_extern_c = false);
 TypeRef array_type(TypeRef element_type, usize count);
-TypeRef anonymous_struct_type(Ast *decl, Array<StructField> fields);
-TypeRef struct_type(Ast *decl, GlobalStringIndex name, Array<StructField> fields);
+TypeRef anonymous_struct_type(const Ast *decl, Array<StructField> fields);
+TypeRef struct_type(const Ast *decl, GlobalStringIndex name, Array<StructField> fields);
 TypeRef type_type();
 TypeRef undefined_type();
 TypeRef error_type();
 
 TypeRef add_type_unique(Type type);
 
-TypeRef unfinished_anonymous_struct_type(Ast *decl);
-TypeRef unfinished_struct_type(Ast *decl, GlobalStringIndex ident);
+TypeRef unfinished_anonymous_struct_type(const Ast *decl);
+TypeRef unfinished_struct_type(const Ast *decl, GlobalStringIndex ident);
 void finish_unfinish_struct_type(TypeRef unfinish, Array<StructField> fields);
 
 TypeRef enum_type_impl(
-    Ast *decl_ast, std::optional<GlobalStringIndex> ident, TypeRef elem_type, ScopeRef scope
+    const Ast *decl_ast, std::optional<GlobalStringIndex> ident, TypeRef elem_type, ScopeRef scope
 );
 
-TypeRef union_type_impl(Ast *decl_ast, std::optional<GlobalStringIndex> ident, ScopeRef scope);
+TypeRef union_type_impl(
+    const Ast *decl_ast, std::optional<GlobalStringIndex> ident, ScopeRef scope
+);
 TypeRef union_field_type(
     TypeRef union_type, GlobalStringIndex field_name
 );                                                         // 按创建实例解析字段类型

@@ -2,7 +2,8 @@
 
 #include "scope.hpp"
 
-#include "ast.hpp"
+#include "ast_decl.hpp"
+#include "ast_expr.hpp"
 
 #include "cir_builder.hpp"
 
@@ -53,22 +54,22 @@ bool SymbolInfo::is_var_decl() {
     if (ast == nullptr)
         return false;
 
-    return ast->type == AstType_VariableDecl || ast->type == AstType_ParamDecl;
+    return ast->kind == AstDeclKind::Variable || ast->kind == AstDeclKind::Param;
 }
 
 bool SymbolInfo::is_const_decl() {
     if (ast == nullptr)
         return false;
 
-    return ast->type == AstType_ConstDecl;
+    return ast->kind == AstDeclKind::Const;
 }
 
 bool SymbolInfo::is_const_decl_and_func() {
     if (ast == nullptr)
         return false;
 
-    return ast->type == AstType_ConstDecl && ast->ConstDecl.value_ast != nullptr
-        && ast->ConstDecl.value_ast->type == AstType_FunctionDeclValue;
+    return ast->kind == AstDeclKind::Const && static_cast<AstConstDecl *>(ast)->value_ast != nullptr
+        && static_cast<AstConstDecl *>(ast)->value_ast->kind == AstExprKind::Function;
 }
 
 bool SymbolInfo::is_import_decl() {
@@ -76,21 +77,22 @@ bool SymbolInfo::is_import_decl() {
         return false;
     }
 
-    return ast->type == AstType_Import && ast->Import.name != GLOBAL_STRING_NONE;
+    return ast->kind == AstDeclKind::Import
+        && static_cast<AstImportDecl *>(ast)->name != GLOBAL_STRING_NONE;
 }
 
 bool SymbolInfo::is_built_in() {
     if (ast == nullptr)
         return false;
 
-    return ast->type == AstType_ConstDecl && ast->ConstDecl.is_builtin;
+    return ast->kind == AstDeclKind::Const && static_cast<AstConstDecl *>(ast)->is_builtin;
 }
 
 bool SymbolInfo::has_val() const {
     return inst_key != CIRInstResultRef::INVALID_REF;
 }
 
-SymbolInfo make_symbol(GlobalStringIndex name, AstFile *file, Ast *ast) {
+SymbolInfo make_symbol(GlobalStringIndex name, AstFile *file, AstDecl *ast) {
     SymbolInfo info{};
     info.name = name;
     info.file = file;

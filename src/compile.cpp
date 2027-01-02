@@ -7,6 +7,8 @@
 #include "path.hpp"
 
 #include "ast_file.hpp"
+#include "ast_decl.hpp"
+#include "ast_stmt.hpp"
 #include "file.hpp"
 #include "parser.hpp"
 #include "source_code.hpp"
@@ -81,9 +83,15 @@ bool compile_program(const char *main_path) {
 
     // import 只允许出现在文件顶层。新加载的文件追加到 ast_files，按序继续扫描。
     for (isize i = 0; i < context()->ast_files.count; i++) {
-        for (Ast *decl : context()->ast_files[i]->top_levels) {
-            if (decl->type == AstType_Import) {
-                tokenize_and_parse_file(get_global_string(decl->Import.path));
+        for (AstStmt *stmt : context()->ast_files[i]->top_levels) {
+            if (stmt->kind != AstStmtKind::Decl) {
+                continue;
+            }
+            AstDecl *decl = static_cast<AstDeclStmt *>(stmt)->decl;
+            if (decl->kind == AstDeclKind::Import) {
+                tokenize_and_parse_file(
+                    get_global_string(static_cast<AstImportDecl *>(decl)->path)
+                );
             }
         }
     }

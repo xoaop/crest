@@ -2,15 +2,15 @@
 
 #include "ast.hpp"
 
-struct ParamDecl;
-struct TypeParamDecl;
-struct FieldDecl;
-struct ConstDecl;
-struct BlockStmt;
+struct AstParamDecl;
+struct AstTypeParamDecl;
+struct AstFieldDecl;
+struct AstConstDecl;
+struct AstBlockStmt;
 
 struct StructInitField {
     GlobalStringIndex name = GLOBAL_STRING_NONE; // 位置初始化时省略名字
-    AstExpr *expr{};
+    AstExpr *expr;
 };
 
 #define AST_NAMED_EXPR_INFOS                                                                       \
@@ -41,183 +41,231 @@ struct StructInitField {
     AST_INFO(FunctionType)                                                                         \
     AST_NAMED_EXPR_INFOS
 
-enum class ExprKind {
+enum class AstExprKind {
 #define AST_INFO(name) name,
     AST_EXPR_INFOS
 #undef AST_INFO
 };
 
-struct AstExpr : Ast2 {
-    const ExprKind kind;
+struct AstExpr : Ast {
+    const AstExprKind kind;
 };
 
 // 常量声明可以给这四类表达式命名。
-struct NamedExpr : AstExpr {
+struct AstNamedExpr : AstExpr {
     SymbolInfoRef symbol = SymbolInfoRef::INVALID_REF;
 };
 
-struct BadExpr final : AstExpr {
-    BadExpr() : AstExpr{.kind = ExprKind::Bad} {}
+struct AstBadExpr final : AstExpr {
+    AstBadExpr()
+        : AstExpr{.kind = AstExprKind::Bad} {
+    }
 };
 
-struct IdentExpr final : AstExpr {
+struct AstIdentExpr final : AstExpr {
     GlobalStringIndex name = GLOBAL_STRING_NONE;
     SymbolInfoRef symbol = SymbolInfoRef::INVALID_REF;
 
-    IdentExpr() : AstExpr{.kind = ExprKind::Ident} {}
+    AstIdentExpr()
+        : AstExpr{.kind = AstExprKind::Ident} {
+    }
 };
 
-struct ConstantExpr final : AstExpr {
-    Value value{};
+struct AstConstantExpr final : AstExpr {
+    Value value;
 
-    ConstantExpr() : AstExpr{.kind = ExprKind::Constant} {}
+    AstConstantExpr()
+        : AstExpr{.kind = AstExprKind::Constant} {
+    }
 };
 
-struct StringLiteralExpr final : AstExpr {
+struct AstStringLiteralExpr final : AstExpr {
     GlobalStringIndex str = GLOBAL_STRING_NONE;
 
-    StringLiteralExpr() : AstExpr{.kind = ExprKind::StringLiteral} {}
+    AstStringLiteralExpr()
+        : AstExpr{.kind = AstExprKind::StringLiteral} {
+    }
 };
 
-struct TypeParamExpr final : AstExpr {
-    TypeParamDecl *decl{};
+struct AstTypeParamExpr final : AstExpr {
+    AstTypeParamDecl *decl;
 
-    TypeParamExpr() : AstExpr{.kind = ExprKind::TypeParam} {}
+    AstTypeParamExpr()
+        : AstExpr{.kind = AstExprKind::TypeParam} {
+    }
 };
 
-struct UnaryExpr final : AstExpr {
-    TokenType op{};
-    AstExpr *operand{};
+struct AstUnaryExpr final : AstExpr {
+    TokenType op;
+    AstExpr *operand;
 
-    UnaryExpr() : AstExpr{.kind = ExprKind::Unary} {}
+    AstUnaryExpr()
+        : AstExpr{.kind = AstExprKind::Unary} {
+    }
 };
 
-struct BinaryExpr final : AstExpr {
-    TokenType op{};
-    AstExpr *left{};
-    AstExpr *right{};
+struct AstBinaryExpr final : AstExpr {
+    TokenType op;
+    AstExpr *left;
+    AstExpr *right;
 
-    BinaryExpr() : AstExpr{.kind = ExprKind::Binary} {}
+    AstBinaryExpr()
+        : AstExpr{.kind = AstExprKind::Binary} {
+    }
 };
 
-struct IfExpr final : AstExpr {
-    AstExpr *condition{};
-    AstExpr *then_expr{};
-    AstExpr *else_expr{};
+struct AstIfExpr final : AstExpr {
+    AstExpr *condition;
+    AstExpr *then_expr;
+    AstExpr *else_expr;
 
-    IfExpr() : AstExpr{.kind = ExprKind::If} {}
+    AstIfExpr()
+        : AstExpr{.kind = AstExprKind::If} {
+    }
 };
 
-struct FunctionCallExpr final : AstExpr {
-    AstExpr *callee{};
-    Array<AstExpr *> args{};
+struct AstFunctionCallExpr final : AstExpr {
+    AstExpr *callee;
+    Array<AstExpr *> args;
 
-    FunctionCallExpr() : AstExpr{.kind = ExprKind::FunctionCall} {}
+    AstFunctionCallExpr()
+        : AstExpr{.kind = AstExprKind::FunctionCall} {
+    }
 };
 
-struct FieldAccessExpr final : AstExpr {
-    AstExpr *parent{};
+struct AstFieldAccessExpr final : AstExpr {
+    AstExpr *parent;
     GlobalStringIndex field_name = GLOBAL_STRING_NONE;
 
-    FieldAccessExpr() : AstExpr{.kind = ExprKind::FieldAccess} {}
+    AstFieldAccessExpr()
+        : AstExpr{.kind = AstExprKind::FieldAccess} {
+    }
 };
 
-struct IndexExpr final : AstExpr {
-    AstExpr *base{};
-    AstExpr *index_expr{};
+struct AstIndexExpr final : AstExpr {
+    AstExpr *base;
+    AstExpr *index_expr;
 
-    IndexExpr() : AstExpr{.kind = ExprKind::Index} {}
+    AstIndexExpr()
+        : AstExpr{.kind = AstExprKind::Index} {
+    }
 };
 
-struct CastExpr final : AstExpr {
-    AstExpr *expr{};
-    AstExpr *target_type_ast{};
+struct AstCastExpr final : AstExpr {
+    AstExpr *expr;
+    AstExpr *target_type_ast;
 
-    CastExpr() : AstExpr{.kind = ExprKind::Cast} {}
+    AstCastExpr()
+        : AstExpr{.kind = AstExprKind::Cast} {
+    }
 };
 
-struct ArrayInitExpr final : AstExpr {
-    Array<AstExpr *> elements{};
+struct AstArrayInitExpr final : AstExpr {
+    Array<AstExpr *> elements;
 
-    ArrayInitExpr() : AstExpr{.kind = ExprKind::ArrayInit} {}
+    AstArrayInitExpr()
+        : AstExpr{.kind = AstExprKind::ArrayInit} {
+    }
 };
 
-struct StructInitExpr final : AstExpr {
-    AstExpr *type_ast{};
-    Array<StructInitField> fields{};
+struct AstStructInitExpr final : AstExpr {
+    AstExpr *type_ast;
+    Array<StructInitField> fields;
 
-    StructInitExpr() : AstExpr{.kind = ExprKind::StructInit} {}
+    AstStructInitExpr()
+        : AstExpr{.kind = AstExprKind::StructInit} {
+    }
 };
 
-struct PointerTypeExpr final : AstExpr {
-    AstExpr *pointed_type_ast{};
+struct AstPointerTypeExpr final : AstExpr {
+    AstExpr *pointed_type_ast;
 
-    PointerTypeExpr() : AstExpr{.kind = ExprKind::PointerType} {}
+    AstPointerTypeExpr()
+        : AstExpr{.kind = AstExprKind::PointerType} {
+    }
 };
 
-struct SliceTypeExpr final : AstExpr {
-    AstExpr *element_type_ast{};
+struct AstSliceTypeExpr final : AstExpr {
+    AstExpr *element_type_ast;
 
-    SliceTypeExpr() : AstExpr{.kind = ExprKind::SliceType} {}
+    AstSliceTypeExpr()
+        : AstExpr{.kind = AstExprKind::SliceType} {
+    }
 };
 
-struct ArrayTypeExpr final : AstExpr {
-    AstExpr *element_type_ast{};
-    AstExpr *count_expr{};
+struct AstArrayTypeExpr final : AstExpr {
+    AstExpr *element_type_ast;
+    AstExpr *count_expr;
 
-    ArrayTypeExpr() : AstExpr{.kind = ExprKind::ArrayType} {}
+    AstArrayTypeExpr()
+        : AstExpr{.kind = AstExprKind::ArrayType} {
+    }
 };
 
-struct AnonStructTypeExpr final : AstExpr {
-    Array<AstExpr *> field_types{};
+struct AstAnonStructTypeExpr final : AstExpr {
+    Array<AstExpr *> field_types;
 
-    AnonStructTypeExpr() : AstExpr{.kind = ExprKind::AnonStructType} {}
+    AstAnonStructTypeExpr()
+        : AstExpr{.kind = AstExprKind::AnonStructType} {
+    }
 };
 
-struct FunctionTypeExpr final : AstExpr {
-    Array<AstExpr *> param_types{};
-    AstExpr *return_type_ast{};
-    bool is_extern_c{};
+struct AstFunctionTypeExpr final : AstExpr {
+    Array<AstExpr *> param_types;
+    AstExpr *return_type_ast;
+    bool is_extern_c;
 
-    FunctionTypeExpr() : AstExpr{.kind = ExprKind::FunctionType} {}
+    AstFunctionTypeExpr()
+        : AstExpr{.kind = AstExprKind::FunctionType} {
+    }
 };
 
-struct FunctionExpr final : NamedExpr {
-    Array<ParamDecl *> params{};
-    AstExpr *return_type_ast{};
-    BlockStmt *block{};
-    bool is_extern_c{};
-    bool is_comptime{};
-    bool infer_return_type{};
-    bool is_builtin{};
+struct AstFunctionExpr final : AstNamedExpr {
+    Array<AstParamDecl *> params;
+    AstBlockStmt *block;
+    AstExpr *return_type_ast;
+    bool is_extern_c;
+    bool is_comptime;
+    bool infer_return_type;
+    bool is_builtin;
 
-    FunctionExpr() : NamedExpr{AstExpr{.kind = ExprKind::Function}} {}
+    AstFunctionExpr()
+        : AstNamedExpr{AstExpr{.kind = AstExprKind::Function}} {
+    }
 };
 
-struct StructExpr final : NamedExpr {
-    Array<FieldDecl *> fields{};
-    Array<ConstDecl *> const_decls{};
-    AstExpr *align_ast{};
+struct AstStructExpr final : AstNamedExpr {
+    Array<AstFieldDecl *> fields;
+    Array<AstConstDecl *> const_decls;
+    AstExpr *align_ast;
 
-    StructExpr() : NamedExpr{AstExpr{.kind = ExprKind::Struct}} {}
+    AstStructExpr()
+        : AstNamedExpr{AstExpr{.kind = AstExprKind::Struct}} {
+    }
 };
 
-struct UnionExpr final : NamedExpr {
-    Array<FieldDecl *> fields{};
+struct AstUnionExpr final : AstNamedExpr {
+    Array<AstFieldDecl *> fields;
 
-    UnionExpr() : NamedExpr{AstExpr{.kind = ExprKind::Union}} {}
+    AstUnionExpr()
+        : AstNamedExpr{AstExpr{.kind = AstExprKind::Union}} {
+    }
 };
 
-struct EnumExpr final : NamedExpr {
-    AstExpr *type_ast{};
-    Array<AstDecl *> fields{}; /* EnumFieldDecl or ConstDecl */
+struct AstEnumExpr final : AstNamedExpr {
+    AstExpr *type_ast;
+    Array<AstDecl *> fields; /* AstEnumFieldDecl or AstConstDecl */
 
-    EnumExpr() : NamedExpr{AstExpr{.kind = ExprKind::Enum}} {}
+    AstEnumExpr()
+        : AstNamedExpr{AstExpr{.kind = AstExprKind::Enum}} {
+    }
 };
 
 inline bool is_named_expr(const AstExpr *expr) {
     switch (expr->kind) {
-#define AST_INFO(name) case ExprKind::name: return true;
+#define AST_INFO(name)                                                                             \
+    case AstExprKind::name:                                                                        \
+        return true;
         AST_NAMED_EXPR_INFOS
 #undef AST_INFO
         default:

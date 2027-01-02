@@ -1,95 +1,15 @@
-#include <stdarg.h>
-#include <cstring>
 #include <string>
 
 #include "common.hpp"
 #include "print.hpp"
 
 #include "ast.hpp"
+#include <ranges>
+
+#include "ast_decl.hpp"
+#include "ast_expr.hpp"
+#include "ast_stmt.hpp"
 #include "context.hpp"
-
-// Ast字符串列表定义
-const char *ast_strs[] = {
-#define AST_INFO(type_name, type_str, ...) type_str,
-    AST_INFOS
-#undef AST_INFO
-};
-
-Ast::Ast() {
-    memset((void *)this, 0, sizeof(*this));
-}
-
-Ast::Ast(const Ast& other) {
-    if (this == &other)
-        return;
-    memcpy(static_cast<void *>(this), static_cast<const void *>(&other), sizeof(*this));
-}
-
-Ast& Ast::operator=(const Ast& other) {
-    if (this == &other)
-        return *this;
-    memcpy(static_cast<void *>(this), static_cast<const void *>(&other), sizeof(*this));
-    return *this;
-}
-
-Ast ast_make(AstType type) {
-    Ast ast = {};
-
-    ast.ast_symbol = SymbolInfoRef::INVALID_REF;
-    ast.is_null = false;
-
-    ast.type = type;
-    return ast;
-}
-
-void Ast::set_ast_symbol(SymbolInfoRef symbol) {
-    // 只有能被命名或被引用的节点才允许持有符号；其余节点保持无效引用。
-    switch (type) {
-        case AstType_ConstDecl:
-        case AstType_VariableDecl:
-        case AstType_Import:
-        case AstType_ParamDecl:
-        case AstType_TypeVariableDeclInParam:
-        case AstType_FunctionDeclValue:
-        case AstType_StructDeclValue:
-        case AstType_EnumDecl:
-        case AstType_UnionDecl:
-        case AstType_Ident:
-            break;
-        default:
-            ASSERT_MSG(false, "ast_symbol cannot be set on AstType_{}\n", ast_string(type));
-            break;
-    }
-
-    ast_symbol = symbol;
-}
-
-Ast *ast_alloc(AstType type, xpAllocator allocator) {
-    Ast *a = cast(Ast *) xp_alloc(allocator, sizeof(Ast));
-    *a = ast_make(type);
-
-    return a;
-}
-
-Ast *ast_alloc(AstType type) {
-    return ast_alloc(type, ast_allocator());
-}
-
-Ast *ast_alloc(AstType type, Token token) {
-    Ast *a = ast_alloc(type);
-    a->token = token;
-    a->src_loc = token.src_loc;
-
-    return a;
-}
-
-Ast *ast_alloc(AstType type, Token token, SourceLocation src_loc) {
-    Ast *a = ast_alloc(type);
-    a->token = token;
-    a->src_loc = src_loc;
-
-    return a;
-}
 
 bool is_binary_op(TokenType type) {
     switch (type) {
@@ -170,10 +90,6 @@ bool is_return_bool_operator(TokenType t) {
     return is_compare_operator(t) || is_logic_operator(t);
 }
 
-const char *ast_string(AstType type) {
-    return ast_strs[static_cast<i32>(type)];
-}
-
 // 新增：打印带分支前缀的一行
 xp_internal void print_connector(const std::string& prefix, bool is_last) {
     print_err("{}{}", prefix, is_last ? "└── " : "├── ");
@@ -199,8 +115,6 @@ xp_internal std::string child_prefix(
     return prefix + ((is_last && !is_first) ? "    " : "│   ");
 }
 
-void print_ast(Array<Ast *> a_arr);
-
 xp_internal void print_field_value(GlobalStringIndex v) {
     print_err("{}", get_global_string(v));
 }
@@ -217,7 +131,7 @@ template <typename T> xp_internal void print_field_value(const T& v) {
 
 // 这个成员会不会被当字段打出来
 template <typename Member> consteval bool is_printable_field() {
-    if constexpr (std::is_same_v<Member, Ast *> || std::is_same_v<Member, Array<Ast *>>) {
+    if constexpr (std::is_same_v<Member, SymbolInfoRef>) {
         return false;
     } else if constexpr (std::is_same_v<Member, GlobalStringIndex> || std::is_enum_v<Member>) {
         return true;
@@ -227,7 +141,13 @@ template <typename Member> consteval bool is_printable_field() {
 }
 
 xp_internal void print_ast_node(
-    Ast *node, const std::string& prefix, bool is_last, bool is_first = false
+    AstExpr *node, const std::string& prefix, bool is_last, bool is_first = false
+);
+xp_internal void print_ast_node(
+    AstStmt *node, const std::string& prefix, bool is_last, bool is_first = false
+);
+xp_internal void print_ast_node(
+    AstDecl *node, const std::string& prefix, bool is_last, bool is_first = false
 );
 
 // 按成员声明顺序打印, 子节点就地递归
@@ -245,9 +165,9 @@ xp_internal void print_ast_members(Payload& payload, const std::string& prefix) 
         const auto& field = payload.[:m:];
         using Member = std::remove_cvref_t<decltype(field)>;
 
-        if constexpr (std::is_same_v<Member, Ast *>) {
+        if constexpr (std::is_convertible_v<Member, Ast *>) {
             render_count += 1;
-        } else if constexpr (std::is_same_v<Member, Array<Ast *>>) {
+        } else if constexpr (std::ranges::range<Member>) {
             if (field.count > 0) {
                 render_count += 1;
             }
@@ -262,13 +182,13 @@ xp_internal void print_ast_members(Payload& payload, const std::string& prefix) 
         const auto& field = payload.[:m:];
         using Member = std::remove_cvref_t<decltype(field)>;
 
-        if constexpr (std::is_same_v<Member, Ast *>) {
+        if constexpr (std::is_convertible_v<Member, Ast *>) {
             rendered += 1;
             const bool is_last = rendered == render_count;
 
             print_line(prefix, is_last, "{}:", std::meta::identifier_of(m));
             print_ast_node(field, child_prefix(prefix, is_last), true);
-        } else if constexpr (std::is_same_v<Member, Array<Ast *>>) {
+        } else if constexpr (std::ranges::range<Member>) {
             if (field.count > 0) {
                 rendered += 1;
                 const bool is_last = rendered == render_count;
@@ -277,9 +197,32 @@ xp_internal void print_ast_members(Payload& payload, const std::string& prefix) 
                 print_line(prefix, is_last, "{}:", std::meta::identifier_of(m));
 
                 isize index = 0;
-                for (Ast *element : field) {
+                for (const auto& element : field) {
                     index += 1;
-                    print_ast_node(element, child_indent, index == field.count);
+                    if constexpr (std::is_same_v<Member, Array<VariableBinding>>) {
+                        print_line(
+                            child_indent,
+                            index == field.count,
+                            "{}",
+                            get_global_string(element.name)
+                        );
+                    } else if constexpr (std::is_same_v<Member, Array<StructInitField>>) {
+                        if (element.name == GLOBAL_STRING_NONE) {
+                            print_ast_node(element.expr, child_indent, index == field.count);
+                        } else {
+                            print_line(
+                                child_indent,
+                                index == field.count,
+                                "{}:",
+                                get_global_string(element.name)
+                            );
+                            print_ast_node(
+                                element.expr, child_prefix(child_indent, index == field.count), true
+                            );
+                        }
+                    } else {
+                        print_ast_node(element, child_indent, index == field.count);
+                    }
                 }
             }
         } else if constexpr (is_printable_field<Member>()) {
@@ -293,44 +236,84 @@ xp_internal void print_ast_members(Payload& payload, const std::string& prefix) 
     }
 }
 
-xp_internal void print_ast_node(Ast *node, const std::string& prefix, bool is_last, bool is_first) {
+template <typename T>
+xp_internal void print_ast_node(
+    T *node, const char *name, const std::string& prefix, bool is_last, bool is_first
+) {
+    if (is_first) {
+        print_connector_first(prefix);
+        println_err("{}", name);
+    } else {
+        print_line(prefix, is_last, "{}", name);
+    }
+    if constexpr (!std::is_same_v<T, AstTypeParamExpr>) {
+        print_ast_members(*node, child_prefix(prefix, is_last, is_first));
+    }
+}
+
+xp_internal void print_ast_node(
+    AstExpr *node, const std::string& prefix, bool is_last, bool is_first
+) {
     if (node == nullptr) {
         print_line(prefix, is_last, "(null)");
         return;
     }
 
-    if (is_first) {
-        print_connector_first(prefix);
-        println_err("{}", ast_string(node->type));
-    } else {
-        print_line(prefix, is_last, "{}", ast_string(node->type));
-    }
-
-    const std::string members_prefix = child_prefix(prefix, is_last, is_first);
-
-    switch (node->type) {
-#define AST_INFO(type_name, ...)                                                                   \
-    case AstType_##type_name:                                                                      \
-        print_ast_members(node->type_name, members_prefix);                                        \
-        break;
-
-        AST_INFOS
+    switch (node->kind) {
+#define AST_INFO(name)                                                                             \
+    case AstExprKind::name:                                                                        \
+        return print_ast_node(                                                                     \
+            static_cast<Ast##name##Expr *>(node), "Ast" #name "Expr", prefix, is_last, is_first    \
+        );
+        AST_EXPR_INFOS
 #undef AST_INFO
-
-        default:
-            break;
     }
+    UNREACHABLE();
 }
 
-// 主函数：打印单个 Ast 节点
-void print_ast(Ast *a) {
-    print_ast_node(a, "", true, true);
+xp_internal void print_ast_node(
+    AstStmt *node, const std::string& prefix, bool is_last, bool is_first
+) {
+    if (node == nullptr) {
+        print_line(prefix, is_last, "(null)");
+        return;
+    }
+
+    switch (node->kind) {
+#define AST_INFO(name)                                                                             \
+    case AstStmtKind::name:                                                                        \
+        return print_ast_node(                                                                     \
+            static_cast<Ast##name##Stmt *>(node), "Ast" #name "Stmt", prefix, is_last, is_first    \
+        );
+        AST_STMT_INFOS
+#undef AST_INFO
+    }
+    UNREACHABLE();
 }
 
-// 重载：打印 Ast 数组
-void print_ast(Array<Ast *> a_arr) {
+xp_internal void print_ast_node(
+    AstDecl *node, const std::string& prefix, bool is_last, bool is_first
+) {
+    if (node == nullptr) {
+        print_line(prefix, is_last, "(null)");
+        return;
+    }
+
+    switch (node->kind) {
+#define AST_INFO(name)                                                                             \
+    case AstDeclKind::name:                                                                        \
+        return print_ast_node(                                                                     \
+            static_cast<Ast##name##Decl *>(node), "Ast" #name "Decl", prefix, is_last, is_first    \
+        );
+        AST_DECL_INFOS
+#undef AST_INFO
+    }
+    UNREACHABLE();
+}
+
+void print_ast(Array<AstStmt *> a_arr) {
     isize index = 0;
-    for (Ast *child : a_arr) {
+    for (AstStmt *child : a_arr) {
         index += 1;
         print_ast_node(child, "", index == a_arr.count, index == 1);
     }

@@ -43,7 +43,7 @@ CIRBuildContext CIRBuildContext::init(xpAllocator allocator, ScopeRef scope, CIR
 
     ctx.loop_body_block_stack = make_array<CIRInstructionRef>(allocator);
     ctx.loop_stack = make_array<CIRInstructionRef>(allocator);
-    ctx.scope_defered_stmts = xp_hash_map_make<ScopeRef, Array<Ast *>>(allocator);
+    ctx.scope_defered_stmts = xp_hash_map_make<ScopeRef, Array<const AstStmt *>>(allocator);
 
     return ctx;
 }
@@ -54,7 +54,7 @@ void CIRBuildContext::free(CIRBuildContext& ctx) {
     array_free(&ctx.loop_stack);
 
     for (auto& entry : ctx.scope_defered_stmts) {
-        Array<Ast *> defered_stmts = entry.value;
+        Array<const AstStmt *> defered_stmts = entry.value;
         array_free(&defered_stmts);
     }
     xp_hash_map_free(ctx.scope_defered_stmts);
@@ -69,37 +69,49 @@ void CIRBuilder::build_cir_program() {
     for (AstFile *ast_file : context()->ast_files) {
         ctx.scope = ast_file->file_scope;
 
-        for (Ast *ast : ast_file->top_levels) {
+        for (const AstStmt *ast : ast_file->top_levels) {
             build_top_stmt(ctx, ast);
         }
     }
 }
 
-void CIRBuilder::build_top_stmt(CIRBuildContext& ctx, Ast *ast) {
-    switch (ast->type) {
-        case AstType_ConstDecl: {
-            build_inst_for_const_decl(ctx, ast);
-        } break;
+void CIRBuilder::build_top_stmt(CIRBuildContext& ctx, const AstStmt *ast) {
+    switch (ast->kind) {
+        case AstStmtKind::Decl: {
+            auto *decl = static_cast<const AstDeclStmt *>(ast)->decl;
+            switch (decl->kind) {
+                case AstDeclKind::Const:
+                    build_inst_for_const_decl(ctx, static_cast<const AstConstDecl *>(decl));
+                    break;
 
-        case AstType_UnderIsFileScope: {
-        } break;
+                case AstDeclKind::Import: {
+                    auto *import_ast = static_cast<const AstImportDecl *>(decl);
+                    if (import_ast->name != GLOBAL_STRING_NONE) {
+                        build_inst_for_import_decl(ctx, import_ast);
+                    }
+                } break;
 
-        case AstType_Import: {
-            if (ast->Import.name != GLOBAL_STRING_NONE) {
-                build_inst_for_import_decl(ctx, ast);
+                case AstDeclKind::Variable:
+                    build_inst_for_global_var_decl(ctx, static_cast<const AstVariableDecl *>(decl));
+                    break;
+
+                default:
+                    context()->reporter.report_error(
+                        ast->src_loc, "Unsupported top-level AST type for CIR generation"
+                    );
+                    break;
             }
         } break;
 
-        case AstType_VariableDecl: {
-            build_inst_for_global_var_decl(ctx, ast);
-        } break;
+        case AstStmtKind::UnderIsFileScope:
+            break;
 
-        case AstType_ComptimeIf: {
-            auto& ci = ast->ComptimeIf;
+        case AstStmtKind::ComptimeIf: {
+            auto& ci = *static_cast<const AstComptimeIfStmt *>(ast);
 
-            Ast *live = ci.cond_value ? ci.true_branch : ci.false_branch;
+            const AstBlockStmt *live = ci.cond_value ? ci.then_block : ci.else_block;
             if (live != nullptr) {
-                for (Ast *s : live->Block.statements) {
+                for (const AstStmt *s : live->statements) {
                     build_top_stmt(ctx, s);
                 }
             }
@@ -113,13 +125,13 @@ void CIRBuilder::build_top_stmt(CIRBuildContext& ctx, Ast *ast) {
     }
 }
 
-CIRInstructionRef CIRBuilder::build_inst_for_const_decl(CIRBuildContext& ctx, Ast *const_decl_ast) {
-    ASSERT(const_decl_ast->type == AstType_ConstDecl);
-
-    SymbolInfo& sym = *const_decl_ast->ast_symbol;
+CIRInstructionRef CIRBuilder::build_inst_for_const_decl(
+    CIRBuildContext& ctx, const AstConstDecl *const_decl_ast
+) {
+    SymbolInfo& sym = *const_decl_ast->symbol;
 
     // 内建：无值，符号仅作识别（is_built_in() 读 AST），标 Solved、不建值块
-    if (const_decl_ast->ConstDecl.is_builtin) {
+    if (const_decl_ast->is_builtin) {
         sym.state = SymbolState::Solved;
         return INVALID_INST;
     }
@@ -128,7 +140,7 @@ CIRInstructionRef CIRBuilder::build_inst_for_const_decl(CIRBuildContext& ctx, As
         return INVALID_INST;
     }
 
-    auto value_ast = const_decl_ast->ConstDecl.value_ast;
+    auto value_ast = const_decl_ast->value_ast;
     auto value_inst = build_block_ref_inst_for_expr(ctx, value_ast, true, true);
     Instruction(ctx, value_inst).info<CIROperator::BlockRef>().require_const = true;
 
@@ -137,8 +149,8 @@ CIRInstructionRef CIRBuilder::build_inst_for_const_decl(CIRBuildContext& ctx, As
     return value_inst;
 }
 
-CIRInstructionRef CIRBuilder::build_inst_for_const_decl(Ast *const_decl_ast) {
-    SymbolInfo& sym = *const_decl_ast->ast_symbol;
+CIRInstructionRef CIRBuilder::build_inst_for_const_decl(const AstConstDecl *const_decl_ast) {
+    SymbolInfo& sym = *const_decl_ast->symbol;
     ScopeRef scope = sym.scope->scope_type <= ScopeType::File ? sym.file->file_scope : sym.scope;
     CIRBuildContext ctx =
         CIRBuildContext::init(stage_allocator(), scope, context()->cir_package.top_blk);
@@ -148,10 +160,10 @@ CIRInstructionRef CIRBuilder::build_inst_for_const_decl(Ast *const_decl_ast) {
     return inst;
 }
 
-CIRInstructionRef CIRBuilder::build_inst_for_import_decl(CIRBuildContext& ctx, Ast *import_ast) {
-    ASSERT(import_ast->type == AstType_Import);
-
-    SymbolInfo& sym = *import_ast->ast_symbol;
+CIRInstructionRef CIRBuilder::build_inst_for_import_decl(
+    CIRBuildContext& ctx, const AstImportDecl *import_ast
+) {
+    SymbolInfo& sym = *import_ast->symbol;
     if (sym.has_val()) {
         return INVALID_INST;
     }
@@ -165,7 +177,7 @@ CIRInstructionRef CIRBuilder::build_inst_for_import_decl(CIRBuildContext& ctx, A
     // import struct 全局唯一：builder 期按文件定型，解释器只转发
     AstFile *imported_file = nullptr;
     for (AstFile *ast_file : context()->ast_files) {
-        if (ast_file->source_code.file_path == import_ast->Import.path) {
+        if (ast_file->source_code.file_path == import_ast->path) {
             imported_file = ast_file;
             break;
         }
@@ -175,7 +187,7 @@ CIRInstructionRef CIRBuilder::build_inst_for_import_decl(CIRBuildContext& ctx, A
     if (cached != nullptr) {
         shared_type = *cached;
     } else {
-        shared_type = unfinished_struct_type(import_ast, import_ast->ast_symbol->name);
+        shared_type = unfinished_struct_type(import_ast, import_ast->symbol->name);
         shared_type->struct_info.struct_scope = ctx.scope;
         shared_type->struct_info.creation_instance = CIRResultInstanceRef::INVALID_REF;
         xp_hash_map_insert(&context()->import_struct_types, imported_file, shared_type);
@@ -186,7 +198,7 @@ CIRInstructionRef CIRBuilder::build_inst_for_import_decl(CIRBuildContext& ctx, A
         import_ast,
         {
             .decl_ast = import_ast,
-            .symbol = import_ast->ast_symbol,
+            .symbol = import_ast->symbol,
             .scope = ctx.scope,
             .shared_type = shared_type,
         }
@@ -214,8 +226,8 @@ CIRInstructionRef CIRBuilder::build_inst_for_import_decl(CIRBuildContext& ctx, A
     return value_inst;
 }
 
-CIRInstructionRef CIRBuilder::build_inst_for_import_decl(Ast *import_ast) {
-    SymbolInfo& sym = *import_ast->ast_symbol;
+CIRInstructionRef CIRBuilder::build_inst_for_import_decl(const AstImportDecl *import_ast) {
+    SymbolInfo& sym = *import_ast->symbol;
     ScopeRef scope = sym.scope->scope_type <= ScopeType::File ? sym.file->file_scope : sym.scope;
     CIRBuildContext ctx =
         CIRBuildContext::init(stage_allocator(), scope, context()->cir_package.top_blk);
@@ -230,25 +242,30 @@ CIRInstructionRef CIRBuilder::build_inst_for_symbol_decl(SymbolInfoRef symbol) {
         return INVALID_INST;
     }
 
-    Ast *ast = symbol->ast;
-    if (symbol->is_const_decl() && ast->ConstDecl.resolved) {
-        return build_inst_for_const_decl(ast);
-    } else if (
-        ast->type == AstType_Import && ast->Import.name != GLOBAL_STRING_NONE
-    ) {
-        return build_inst_for_import_decl(ast);
-    } else if (ast->type == AstType_VariableDecl && ast->VariableDecl.resolved) {
-        return build_inst_for_global_var_decl(ast);
+    const AstDecl *ast = symbol->ast;
+    if (symbol->is_const_decl()) {
+        auto *decl = static_cast<const AstConstDecl *>(ast);
+        if (decl->resolved) {
+            return build_inst_for_const_decl(decl);
+        }
+    } else if (ast->kind == AstDeclKind::Import) {
+        auto *decl = static_cast<const AstImportDecl *>(ast);
+        if (decl->name != GLOBAL_STRING_NONE) {
+            return build_inst_for_import_decl(decl);
+        }
+    } else if (ast->kind == AstDeclKind::Variable) {
+        auto *decl = static_cast<const AstVariableDecl *>(ast);
+        if (decl->resolved) {
+            return build_inst_for_global_var_decl(decl);
+        }
     }
 
     return INVALID_INST;
 }
 
 CIRInstructionRef CIRBuilder::build_func_decl(
-    CIRBuildContext& ctx, Ast *fd, std::optional<SymbolInfoRef> func_sym
+    CIRBuildContext& ctx, const AstFunctionExpr *fd, std::optional<SymbolInfoRef> func_sym
 ) {
-    ASSERT(fd->type == AstType_FunctionDeclValue);
-
     auto saved_curr_func = ctx.func;
     auto saved_curr_func_body_block = ctx.func_body_block;
     defer({
@@ -260,27 +277,28 @@ CIRInstructionRef CIRBuilder::build_func_decl(
 
     CIRFunctionDeclInfo func = {};
     func.return_count = 1;
-    func.is_extern_c = fd->FunctionDeclValue.is_extern_c;
-    func.is_comptime = fd->FunctionDeclValue.is_comptime;
-    func.is_builtin = fd->FunctionDeclValue.is_builtin;
+    func.is_extern_c = fd->is_extern_c;
+    func.is_comptime = fd->is_comptime;
+    func.is_builtin = fd->is_builtin;
     func.arg_type_insts = make_array<CIRInstructionRef>(permanent_allocator());
     func.arg_decl_insts = make_array<CIRInstructionRef>(permanent_allocator());
-    func.has_generic_param_type = fd->FunctionDeclValue.has_generic_param_type;
+    func.has_generic_param_type = false;
     func.generic_param_type_var_insts = make_array<CIRInstructionRef>(permanent_allocator());
-    func.generic_param_type_var_param_indices = fd->FunctionDeclValue.type_var_param_indices;
+    func.generic_param_type_var_param_indices = make_array<isize>(permanent_allocator());
 
     ctx.func = &func;
 
-    if (fd->FunctionDeclValue.has_generic_param_type) {
-        for (Ast *type_var_ast : fd->FunctionDeclValue.type_var_asts) {
-            ASSERT(type_var_ast->type == AstType_TypeVariableDeclInParam);
+    FOR(fd->params) {
+        if (const auto *type_var_ast = it->type_param) {
+            func.has_generic_param_type = true;
+            func.generic_param_type_var_param_indices.push_back(it_index);
 
             auto type_var_inst = Make_Instruction<CIROperator::VariableDecl>(
                 ctx,
                 type_var_ast,
                 {
-                    .name = type_var_ast->TypeVariableDeclInParam.name,
-                    .symbol = type_var_ast->ast_symbol,
+                    .name = type_var_ast->name,
+                    .symbol = type_var_ast->symbol,
                     .slot = -1,
                     .is_var_arg = false,
                     .is_param = true, // 类型形参：其类型就是 type
@@ -312,20 +330,18 @@ CIRInstructionRef CIRBuilder::build_func_decl(
 
     // 1. 每个参数：类型 block + 分配 slot
     auto param_decls = make_array<CIRVariableDeclInfo>(ctx.allocator);
-    FOR(fd->FunctionDeclValue.params) {
-        Ast *param = it;
-        ASSERT(param->type == AstType_ParamDecl);
-
+    FOR(fd->params) {
+        const AstParamDecl *param = it;
         auto param_type = INVALID_INST;
-        if (!param->ParamDecl.is_var_arg) {
-            param_type = build_block_ref_inst_for_expr(ctx, param->ParamDecl.type_ast, true, true);
+        if (!param->is_var_arg) {
+            param_type = build_block_ref_inst_for_expr(ctx, param->type_ast, true, true);
         }
 
         CIRVariableDeclInfo var = {};
-        var.name = param->ParamDecl.name;
-        var.symbol = param->ast_symbol;
+        var.name = param->name;
+        var.symbol = param->symbol;
         var.slot = it_index; // 参数槽位: 0, 1, 2, ...
-        var.is_var_arg = param->ParamDecl.is_var_arg;
+        var.is_var_arg = param->is_var_arg;
         param_decls.push_back(var);
         func.arg_type_insts.push_back(param_type);
     }
@@ -334,15 +350,14 @@ CIRInstructionRef CIRBuilder::build_func_decl(
     func.param_types_blk = param_types_blk;
 
     func.return_type_blk = INVALID_BLOCK;
-    if (fd->FunctionDeclValue.infer_return_type) {
+    if (fd->infer_return_type) {
         func.return_type_inst = INVALID_INST;
     } else {
         CIRBlockRef return_type_blk = Begin_Block(ctx, true, true);
 
-        if (fd->FunctionDeclValue.return_type_ast != nullptr) {
-            func.return_type_inst = build_block_ref_inst_for_expr(
-                ctx, fd->FunctionDeclValue.return_type_ast, true, true
-            );
+        if (fd->return_type_ast != nullptr) {
+            func.return_type_inst =
+                build_block_ref_inst_for_expr(ctx, fd->return_type_ast, true, true);
         } else {
             CIRBlockRef void_type_blk = Begin_Block(ctx, true, true);
 
@@ -368,7 +383,7 @@ CIRInstructionRef CIRBuilder::build_func_decl(
     Instruction(ctx, func_inst).info<CIROperator::FunctionDecl>() = func;
 
     // 有没有函数体由 AST 决定；extern_C 只影响 ABI 降级，不再是“无体”的同义词
-    if (!func.is_builtin && fd->FunctionDeclValue.block != nullptr) {
+    if (!func.is_builtin && fd->block != nullptr) {
         // body 靠 fd.body_inst 显式下降（非父块扫描），不发 BlockRef，句柄即块本身
         CIRBlockRef body_blk = Begin_Block(ctx, false, false);
         auto body_inst = CIRInstructionRef(body_blk, ctx.pkg);
@@ -385,7 +400,8 @@ CIRInstructionRef CIRBuilder::build_func_decl(
                     var.name,
                     var.is_var_arg,
                     true,
-                    fd->FunctionDeclValue.params[it_index],
+                    fd->params[it_index],
+                    var.symbol,
                     true /*is_param*/
                 );
                 func.arg_decl_insts.push_back(vd);
@@ -394,7 +410,7 @@ CIRInstructionRef CIRBuilder::build_func_decl(
                 if (param_type != INVALID_INST) {
                     auto ta = Make_Instruction<CIROperator::TypeAscribe>(
                         ctx,
-                        fd->FunctionDeclValue.params[it_index],
+                        fd->params[it_index],
                         {
                             .var_inst = vd,
                             .type_inst = param_type,
@@ -403,8 +419,8 @@ CIRInstructionRef CIRBuilder::build_func_decl(
                 }
             }
 
-            if (fd->FunctionDeclValue.block != nullptr) {
-                build_inst_for_ast_block(ctx, fd->FunctionDeclValue.block, false);
+            if (fd->block != nullptr) {
+                build_inst_for_ast_block(ctx, fd->block, false);
             }
         }
 
@@ -426,13 +442,11 @@ CIRInstructionRef CIRBuilder::build_func_decl(
 
 CIRInstructionRef CIRBuilder::build_inst_for_ast_block(
     CIRBuildContext& ctx,
-    Ast *block_ast,
+    const AstBlockStmt *block_ast,
     bool new_ir_block,
     bool emit_in_parent,
     CIRBlockRef *out_block
 ) {
-    ASSERT(block_ast->type == AstType_Block);
-
     CIRInstructionRef block_inst = INVALID_INST;
     CIRBlockRef block_blk = INVALID_BLOCK;
     if (new_ir_block) {
@@ -441,7 +455,7 @@ CIRInstructionRef CIRBuilder::build_inst_for_ast_block(
 
     {
         auto _scope_guard = ScopeGuard(ctx, block_ast);
-        for (Ast *stmt : block_ast->Block.statements) {
+        for (const AstStmt *stmt : block_ast->statements) {
             build_inst_for_stmt(ctx, stmt);
         }
     }
@@ -460,15 +474,26 @@ CIRInstructionRef CIRBuilder::build_inst_for_ast_block(
     return block_inst;
 }
 
-CIRInstructionRef CIRBuilder::build_inst_for_stmt(CIRBuildContext& ctx, Ast *stmt) {
-    switch (stmt->type) {
-        case AstType_VariableDecl: {
-            build_inst_for_var_decl(ctx, stmt);
+CIRInstructionRef CIRBuilder::build_inst_for_stmt(CIRBuildContext& ctx, const AstStmt *stmt) {
+    switch (stmt->kind) {
+        case AstStmtKind::Decl: {
+            auto *decl = static_cast<const AstDeclStmt *>(stmt)->decl;
+            switch (decl->kind) {
+                case AstDeclKind::Variable:
+                    build_inst_for_var_decl(ctx, static_cast<const AstVariableDecl *>(decl));
+                    break;
+                case AstDeclKind::Const:
+                    build_inst_for_const_decl(ctx, static_cast<const AstConstDecl *>(decl));
+                    break;
+                default:
+                    UNREACHABLE();
+            }
         } break;
 
-        case AstType_Assignment: {
-            auto ptr_inst = build_ptr_inst_for_expr(ctx, stmt->Assignment.left_var_expr);
-            auto value_inst = build_inst_for_expr(ctx, stmt->Assignment.right_expr);
+        case AstStmtKind::Assignment: {
+            auto& info = *static_cast<const AstAssignmentStmt *>(stmt);
+            auto ptr_inst = build_ptr_inst_for_expr(ctx, info.left);
+            auto value_inst = build_inst_for_expr(ctx, info.right);
 
             auto typeof_inst = Make_Instruction<CIROperator::TypeOfInstResult>(
                 ctx, stmt, {.target_inst = ptr_inst}
@@ -493,8 +518,8 @@ CIRInstructionRef CIRBuilder::build_inst_for_stmt(CIRBuildContext& ctx, Ast *stm
             );
         } break;
 
-        case AstType_IfStmt: {
-            auto& if_stmt = stmt->IfStmt;
+        case AstStmtKind::If: {
+            auto& if_stmt = *static_cast<const AstIfStmt *>(stmt);
 
             auto cond_inst = build_inst_for_expr(ctx, if_stmt.condition);
 
@@ -522,48 +547,40 @@ CIRInstructionRef CIRBuilder::build_inst_for_stmt(CIRBuildContext& ctx, Ast *stm
             );
         } break;
 
-        case AstType_ForStmt: {
-            build_inst_for_for_stmt(ctx, stmt);
+        case AstStmtKind::For: {
+            build_inst_for_for_stmt(ctx, static_cast<const AstForStmt *>(stmt));
         } break;
 
-        case AstType_ReturnStmt: {
-            build_inst_for_return_stmt(ctx, stmt);
+        case AstStmtKind::Return: {
+            build_inst_for_return_stmt(ctx, static_cast<const AstReturnStmt *>(stmt));
         } break;
 
-        case AstType_DeferStmt: {
-            Ast *defered_stmt = stmt->DeferStmt.defered_statement;
+        case AstStmtKind::Defer: {
+            const AstStmt *defered_stmt = static_cast<const AstDeferStmt *>(stmt)->statement;
             auto& defered_stmts = ctx.scope_defered_stmts.get_or_insert(ctx.scope, [&] {
-                return make_array<Ast *>(ctx.allocator);
+                return make_array<const AstStmt *>(ctx.allocator);
             });
             defered_stmts.push_back(defered_stmt);
 
         } break;
 
-        case AstType_FunctionCallExpr: {
-            build_inst_for_expr(ctx, stmt);
+        case AstStmtKind::Expr: {
+            build_inst_for_expr(ctx, static_cast<const AstExprStmt *>(stmt)->expr);
         } break;
 
-        case AstType_Block: {
-            build_inst_for_ast_block(ctx, stmt, true);
+        case AstStmtKind::Block: {
+            build_inst_for_ast_block(ctx, static_cast<const AstBlockStmt *>(stmt), true);
         } break;
 
-        case AstType_Break: {
+        case AstStmtKind::Break: {
             New_Break(ctx, ctx.loop_stack.back(), INVALID_INST, stmt); // TODO:
                                                                        // 妥善处理无返回值的Break
         } break;
 
-        case AstType_Continue: {
+        case AstStmtKind::Continue: {
             New_Break(
                 ctx, ctx.loop_body_block_stack.back(), INVALID_INST, stmt
             ); // TODO: 妥善处理无返回值的Break
-        } break;
-
-        case AstType_ConstDecl: {
-            build_inst_for_const_decl(ctx, stmt);
-        } break;
-
-        case AstType_IfExpr: {
-            auto value_inst = build_inst_for_expr(ctx, stmt);
         } break;
 
         default: {
@@ -578,7 +595,7 @@ CIRInstructionRef CIRBuilder::build_inst_for_stmt(CIRBuildContext& ctx, Ast *stm
 // 编译器内部变量：名字含 '$'，不在标识符字符集内，用户源码无法拼出；
 // 后缀编号保证内部变量之间不撞名。
 static CIRInstructionRef alloc_internal_var(
-    CIRBuildContext& ctx, const char *role, Ast *init_expr, Ast *src_ast
+    CIRBuildContext& ctx, const char *role, AstExpr *init_expr, const Ast *src_ast
 ) {
     xpString name_str = xp_make_string(xp_heap_allocator(), "$");
     defer(xp_string_free(name_str));
@@ -590,24 +607,24 @@ static CIRInstructionRef alloc_internal_var(
 
     GlobalStringIndex name = get_or_insert_global_string(name_str);
 
-    Ast *decl = ast_alloc(AstType_VariableDecl);
-    decl->src_loc = src_ast != nullptr ? src_ast->src_loc : SourceLocation{};
-    decl->VariableDecl.var_names = make_array<GlobalStringIndex>(ast_allocator());
-    decl->VariableDecl.var_names.push_back(name);
-    decl->VariableDecl.expr = init_expr;
-    decl->VariableDecl.type_ast = nullptr;
-    decl->VariableDecl.no_zero_init = false;
+    auto *decl =
+        ast_alloc<AstVariableDecl>(src_ast != nullptr ? src_ast->src_loc : SourceLocation{});
+    decl->bindings = make_array<VariableBinding>(ast_allocator());
+    decl->bindings.push_back({.name = name});
+    decl->expr = init_expr;
+    decl->type_ast = nullptr;
+    decl->no_zero_init = false;
 
-    // 符号必须挂在 VariableDecl AST 上：解释器靠 ast->type 判断是否可寻址
+    // 解释器通过声明种类判断是否可寻址。
     SymbolInfo symbol = make_symbol(name, nullptr, decl);
-    decl->set_ast_symbol(add_symbol_to_scope(&*ctx.scope, name, symbol));
+    decl->bindings[0].symbol = add_symbol_to_scope(&*ctx.scope, name, symbol);
 
     return CIRBuilder::build_inst_for_var_decl(ctx, decl);
 }
 
-void CIRBuilder::build_inst_for_for_stmt(CIRBuildContext& ctx, Ast *stmt) {
+void CIRBuilder::build_inst_for_for_stmt(CIRBuildContext& ctx, const AstForStmt *stmt) {
     auto _scope_guard = ScopeGuard(ctx, stmt);
-    auto& fs = stmt->ForStmt;
+    auto& fs = *stmt;
 
     CIRInstructionRef counter_inst = INVALID_INST;
     CIRInstructionRef end_inst = INVALID_INST;
@@ -619,7 +636,7 @@ void CIRBuilder::build_inst_for_for_stmt(CIRBuildContext& ctx, Ast *stmt) {
     if (fs.iter_var != nullptr) {
         if (fs.iterable_end != nullptr) {
             // 范围迭代：用户变量自己充当计数器
-            fs.iter_var->VariableDecl.expr = fs.iterable;
+            fs.iter_var->expr = fs.iterable;
             counter_inst = build_inst_for_var_decl(ctx, fs.iter_var);
             end_inst = build_inst_for_expr(ctx, fs.iterable_end);
         } else {
@@ -627,18 +644,17 @@ void CIRBuilder::build_inst_for_for_stmt(CIRBuildContext& ctx, Ast *stmt) {
             iterable_expr = build_ptr_inst_for_expr(ctx, fs.iterable);
 
             // 内部下标从 0 开始
-            Ast *zero_ast = ast_alloc(AstType_Constant);
-            zero_ast->src_loc = stmt->src_loc;
+            auto *zero_ast = ast_alloc<AstConstantExpr>(stmt->src_loc);
             Value zero_val = make_value(easy_type(Type_isize));
             zero_val.integer_val(0);
-            zero_ast->Constant.value = zero_val;
+            zero_ast->value = zero_val;
             counter_inst = alloc_internal_var(ctx, "inner_var", zero_ast, stmt);
 
             // 用户元素/下标变量先分配槽，值在每轮迭代写入
-            fs.iter_var->VariableDecl.expr = nullptr;
+            fs.iter_var->expr = nullptr;
             iter_var_inst = build_inst_for_var_decl(ctx, fs.iter_var);
             if (fs.index_var != nullptr) {
-                fs.index_var->VariableDecl.expr = nullptr;
+                fs.index_var->expr = nullptr;
                 index_var_inst = build_inst_for_var_decl(ctx, fs.index_var);
             }
 
@@ -781,7 +797,10 @@ void CIRBuilder::build_inst_for_for_stmt(CIRBuildContext& ctx, Ast *stmt) {
 }
 
 static CIRInstructionRef build_field_access_by_index(
-    CIRBuildContext& ctx, Ast *ast, CIRInstructionRef parent_inst, CIRInstructionRef index_inst
+    CIRBuildContext& ctx,
+    const Ast *ast,
+    CIRInstructionRef parent_inst,
+    CIRInstructionRef index_inst
 ) {
     return CIRBuilder::Make_Instruction<CIROperator::FieldAccess>(
         ctx,
@@ -794,11 +813,11 @@ static CIRInstructionRef build_field_access_by_index(
     );
 }
 
-CIRInstructionRef CIRBuilder::build_inst_for_var_decl(CIRBuildContext& ctx, Ast *var_decl_ast) {
-    ASSERT(var_decl_ast->type == AstType_VariableDecl);
-
-    auto& vd_ast = var_decl_ast->VariableDecl;
-    auto& names = vd_ast.var_names;
+CIRInstructionRef CIRBuilder::build_inst_for_var_decl(
+    CIRBuildContext& ctx, const AstVariableDecl *var_decl_ast
+) {
+    auto& vd_ast = *var_decl_ast;
+    auto& names = vd_ast.bindings;
     ASSERT(names.count > 0);
 
     const auto is_multi_name = names.count > 1;
@@ -827,16 +846,12 @@ CIRInstructionRef CIRBuilder::build_inst_for_var_decl(CIRBuildContext& ctx, Ast 
 
     CIRInstructionRef last_vd = INVALID_INST;
     FOR(names) {
-        GlobalStringIndex name = it;
-        auto vd = Alloc_Var(
-            ctx, name, false, vd_ast.no_zero_init || vd_ast.expr != nullptr, var_decl_ast
-        );
-
-        // TODO: 原来的ast_symbol(只有一个变量的symbol)在AstVariableDecl支持多变量声明后不够用了
-        // TODO: 所以这这里只能现查, 以后可以加个Array<SymbolInfoRef> var_symbols 去掉重复查询
+        GlobalStringIndex name = it.name;
         const auto sym = find_symbol_ref_curr(ctx.scope, name);
         ASSERT(sym != SymbolInfoRef::INVALID_REF);
-        Instruction(ctx, vd).info<CIROperator::VariableDecl>().symbol = sym;
+        auto vd = Alloc_Var(
+            ctx, name, false, vd_ast.no_zero_init || vd_ast.expr != nullptr, var_decl_ast, sym
+        );
 
         if (vd_ast.type_ast != nullptr) {
             auto ta = Make_Instruction<CIROperator::TypeAscribe>(
@@ -863,7 +878,8 @@ CIRInstructionRef CIRBuilder::build_inst_for_var_decl(CIRBuildContext& ctx, Ast 
         }
 
         if (var_value_inst != INVALID_INST) {
-            auto *value_ast = is_multi_name ? var_decl_ast : vd_ast.expr;
+            const Ast *value_ast =
+                is_multi_name ? static_cast<const Ast *>(var_decl_ast) : vd_ast.expr;
             auto determine_type = Make_Instruction<CIROperator::DetermineType>(
                 ctx,
                 value_ast,
@@ -900,9 +916,9 @@ CIRInstructionRef CIRBuilder::build_inst_for_var_decl(CIRBuildContext& ctx, Ast 
     return last_vd;
 }
 
-CIRInstructionRef CIRBuilder::build_inst_for_global_var_decl(Ast *var_decl_ast) {
+CIRInstructionRef CIRBuilder::build_inst_for_global_var_decl(const AstVariableDecl *var_decl_ast) {
     CIRBuildContext ctx = CIRBuildContext::init(
-        stage_allocator(), var_decl_ast->ast_symbol->scope, context()->cir_package.top_blk
+        stage_allocator(), var_decl_ast->bindings[0].symbol->scope, context()->cir_package.top_blk
     );
     defer(CIRBuildContext::free(ctx));
 
@@ -911,17 +927,15 @@ CIRInstructionRef CIRBuilder::build_inst_for_global_var_decl(Ast *var_decl_ast) 
 }
 
 CIRInstructionRef CIRBuilder::build_inst_for_global_var_decl(
-    CIRBuildContext& ctx, Ast *var_decl_ast
+    CIRBuildContext& ctx, const AstVariableDecl *var_decl_ast
 ) {
-    ASSERT(var_decl_ast->type == AstType_VariableDecl);
-
-    SymbolInfo& sym = *var_decl_ast->ast_symbol;
+    SymbolInfo& sym = *var_decl_ast->bindings[0].symbol;
 
     if (sym.has_val()) {
         return INVALID_INST;
     }
 
-    auto& vd_ast = var_decl_ast->VariableDecl;
+    auto& vd_ast = *var_decl_ast;
 
     CIRInstructionRef type_inst = INVALID_INST;
     CIRInstructionRef value_inst = INVALID_INST;
@@ -958,8 +972,8 @@ CIRInstructionRef CIRBuilder::build_inst_for_global_var_decl(
         ctx,
         var_decl_ast,
         {
-            .name = vd_ast.var_names[0],
-            .symbol = var_decl_ast->ast_symbol,
+            .name = vd_ast.bindings[0].name,
+            .symbol = var_decl_ast->bindings[0].symbol,
             .type_inst = type_inst,
             .value_inst = value_inst,
         }
@@ -970,17 +984,18 @@ CIRInstructionRef CIRBuilder::build_inst_for_global_var_decl(
     return gvd;
 }
 
-void CIRBuilder::build_inst_for_return_stmt(CIRBuildContext& ctx, Ast *return_stmt_ast) {
-    ASSERT(return_stmt_ast->type == AstType_ReturnStmt);
+void CIRBuilder::build_inst_for_return_stmt(
+    CIRBuildContext& ctx, const AstReturnStmt *return_stmt_ast
+) {
     CIRInstructionRef value_inst = INVALID_INST;
-    if (return_stmt_ast->ReturnStmt.expr != nullptr) {
+    if (return_stmt_ast->expr != nullptr) {
         bool saved = ctx.building_return_type_decl;
         defer(ctx.building_return_type_decl = saved);
-        ctx.building_return_type_decl = is_type_decl_ast(return_stmt_ast->ReturnStmt.expr);
+        ctx.building_return_type_decl = is_type_decl_ast(return_stmt_ast->expr);
 
         CIRInstructionRef expected_type_inst =
             (ctx.func != nullptr) ? ctx.func->return_type_inst : INVALID_INST;
-        value_inst = build_inst_for_expr(ctx, return_stmt_ast->ReturnStmt.expr, expected_type_inst);
+        value_inst = build_inst_for_expr(ctx, return_stmt_ast->expr, expected_type_inst);
     }
 
     if (value_inst != INVALID_INST) {
@@ -1023,7 +1038,7 @@ void CIRBuilder::build_inst_for_return_stmt(CIRBuildContext& ctx, Ast *return_st
 
 CIRInstructionRef CIRBuilder::build_block_ref_inst_for_expr(
     CIRBuildContext& ctx,
-    Ast *expr,
+    const AstExpr *expr,
     bool is_comptime_block,
     bool immediate_eval,
     CIRInstructionRef expected_type_inst
@@ -1036,7 +1051,7 @@ CIRInstructionRef CIRBuilder::build_block_ref_inst_for_expr(
 
 CIRBlockRef CIRBuilder::build_block_inst_for_expr(
     CIRBuildContext& ctx,
-    Ast *expr,
+    const AstExpr *expr,
     bool is_comptime_block,
     bool immediate_eval,
     CIRInstructionRef expected_type_inst
@@ -1052,17 +1067,18 @@ CIRBlockRef CIRBuilder::build_block_inst_for_expr(
 }
 
 CIRBuilder::AccessBuildResult CIRBuilder::build_access_inst_for_expr(
-    CIRBuildContext& ctx, Ast *expr
+    CIRBuildContext& ctx, const AstExpr *expr
 ) {
-    switch (expr->type) {
-        case AstType_Ident: {
-            if (expr->ast_symbol != SymbolInfoRef::INVALID_REF && expr->ast_symbol->is_var_decl()) {
+    switch (expr->kind) {
+        case AstExprKind::Ident: {
+            const auto& info = *static_cast<const AstIdentExpr *>(expr);
+            if (info.symbol != SymbolInfoRef::INVALID_REF && info.symbol->is_var_decl()) {
                 auto inst = CIRBuilder::Make_Instruction<CIROperator::IdentRef>(
                     ctx,
                     expr,
                     {
-                        .ident = expr->Ident.name,
-                        .symbol = expr->ast_symbol,
+                        .ident = info.name,
+                        .symbol = info.symbol,
                     }
                 );
                 return {inst, true};
@@ -1070,15 +1086,16 @@ CIRBuilder::AccessBuildResult CIRBuilder::build_access_inst_for_expr(
             return {CIRBuilder::build_inst_for_expr(ctx, expr), false};
         } break;
 
-        case AstType_FieldAccess: {
-            auto parent = build_access_inst_for_expr(ctx, expr->FieldAccess.parent);
+        case AstExprKind::FieldAccess: {
+            const auto& info = *static_cast<const AstFieldAccessExpr *>(expr);
+            auto parent = build_access_inst_for_expr(ctx, info.parent);
             auto fa = parent.is_address
                 ? CIRBuilder::Make_Instruction<CIROperator::FieldPtr>(
                       ctx,
                       expr,
                       {
                           .parent_inst = parent.inst,
-                          .field_name = expr->FieldAccess.field_name,
+                          .field_name = info.field_name,
                       }
                   )
                 : CIRBuilder::Make_Instruction<CIROperator::FieldAccess>(
@@ -1086,15 +1103,16 @@ CIRBuilder::AccessBuildResult CIRBuilder::build_access_inst_for_expr(
                       expr,
                       {
                           .parent_inst = parent.inst,
-                          .field_name = expr->FieldAccess.field_name,
+                          .field_name = info.field_name,
                       }
                   );
             return {fa, parent.is_address};
         } break;
 
-        case AstType_IndexExpr: {
-            auto array = build_access_inst_for_expr(ctx, expr->IndexExpr.array_var_expr);
-            auto index_inst = CIRBuilder::build_inst_for_expr(ctx, expr->IndexExpr.index_expr);
+        case AstExprKind::Index: {
+            const auto& info = *static_cast<const AstIndexExpr *>(expr);
+            auto array = build_access_inst_for_expr(ctx, info.base);
+            auto index_inst = CIRBuilder::build_inst_for_expr(ctx, info.index_expr);
 
             auto determine_type = CIRBuilder::Make_Instruction<CIROperator::DetermineType>(
                 ctx,
@@ -1131,31 +1149,32 @@ CIRBuilder::AccessBuildResult CIRBuilder::build_access_inst_for_expr(
     }
 }
 
-CIRInstructionRef CIRBuilder::build_ptr_inst_for_expr(CIRBuildContext& ctx, Ast *expr) {
-    switch (expr->type) {
-        case AstType_Ident: {
-            if (expr->ast_symbol == SymbolInfoRef::INVALID_REF
-                || !expr->ast_symbol->is_var_decl()) {
+CIRInstructionRef CIRBuilder::build_ptr_inst_for_expr(CIRBuildContext& ctx, const AstExpr *expr) {
+    switch (expr->kind) {
+        case AstExprKind::Ident: {
+            const auto& info = *static_cast<const AstIdentExpr *>(expr);
+            if (info.symbol == SymbolInfoRef::INVALID_REF || !info.symbol->is_var_decl()) {
                 return build_inst_for_expr(ctx, expr);
             }
             auto inst = Make_Instruction<CIROperator::IdentRef>(
                 ctx,
                 expr,
                 {
-                    .ident = expr->Ident.name,
-                    .symbol = expr->ast_symbol,
+                    .ident = info.name,
+                    .symbol = info.symbol,
                 }
             );
             return inst;
         } break;
 
-        case AstType_FieldAccess: {
+        case AstExprKind::FieldAccess: {
             return build_access_inst_for_expr(ctx, expr).inst;
         } break;
 
-        case AstType_IndexExpr: {
-            auto array_ptr = build_ptr_inst_for_expr(ctx, expr->IndexExpr.array_var_expr);
-            auto index_inst = build_inst_for_expr(ctx, expr->IndexExpr.index_expr);
+        case AstExprKind::Index: {
+            const auto& info = *static_cast<const AstIndexExpr *>(expr);
+            auto array_ptr = build_ptr_inst_for_expr(ctx, info.base);
+            auto index_inst = build_inst_for_expr(ctx, info.index_expr);
 
             // TODO: SYMPLIFY
             auto determine_type = Make_Instruction<CIROperator::DetermineType>(
@@ -1178,10 +1197,11 @@ CIRInstructionRef CIRBuilder::build_ptr_inst_for_expr(CIRBuildContext& ctx, Ast 
             return idx;
         } break;
 
-        case AstType_UnaryExpr: {
+        case AstExprKind::Unary: {
+            const auto& info = *static_cast<const AstUnaryExpr *>(expr);
             // ^ptr 左值: 取指针值作为地址，产生左值
-            if (expr->UnaryExpr.op == TokenType::Caret) {
-                auto ptr_val = build_ptr_inst_for_expr(ctx, expr->UnaryExpr.operand);
+            if (info.op == TokenType::Caret) {
+                auto ptr_val = build_ptr_inst_for_expr(ctx, info.operand);
                 auto deref =
                     Make_Instruction<CIROperator::Deref>(ctx, expr, {.operand_inst = ptr_val});
                 return deref;
@@ -1196,7 +1216,7 @@ CIRInstructionRef CIRBuilder::build_ptr_inst_for_expr(CIRBuildContext& ctx, Ast 
 }
 
 CIRInstructionRef CIRBuilder::build_inst_for_expr(
-    CIRBuildContext& ctx, Ast *expr, CIRInstructionRef expected_type_inst
+    CIRBuildContext& ctx, const AstExpr *expr, CIRInstructionRef expected_type_inst
 ) {
     RecursionGuard depth_guard;
     if (depth_guard.exceeded) {
@@ -1206,15 +1226,16 @@ CIRInstructionRef CIRBuilder::build_inst_for_expr(
     }
 
     CIRInstructionRef result = INVALID_INST;
-    switch (expr->type) {
-        case AstType_Ident: {
-            if (expr->ast_symbol != SymbolInfoRef::INVALID_REF && expr->ast_symbol->is_var_decl()) {
+    switch (expr->kind) {
+        case AstExprKind::Ident: {
+            const auto& info = *static_cast<const AstIdentExpr *>(expr);
+            if (info.symbol != SymbolInfoRef::INVALID_REF && info.symbol->is_var_decl()) {
                 auto ref = Make_Instruction<CIROperator::IdentRef>(
                     ctx,
                     expr,
                     {
-                        .ident = expr->Ident.name,
-                        .symbol = expr->ast_symbol,
+                        .ident = info.name,
+                        .symbol = info.symbol,
                     }
                 );
                 auto load =
@@ -1227,22 +1248,28 @@ CIRInstructionRef CIRBuilder::build_inst_for_expr(
                 ctx,
                 expr,
                 {
-                    .ident = expr->Ident.name,
-                    .symbol = expr->ast_symbol,
+                    .ident = info.name,
+                    .symbol = info.symbol,
                 }
             );
 
             result = inst;
         } break;
 
-        case AstType_FunctionCallExpr: {
+        case AstExprKind::FunctionCall: {
+            const auto& info = *static_cast<const AstFunctionCallExpr *>(expr);
             // 内建：callee 解析到 #builtin 符号 → 发 Hook，不走普通 Call / 泛型 / 常量实参
             {
-                const auto csym = expr->FunctionCallExpr.func_ident->ast_symbol;
+                SymbolInfoRef csym = SymbolInfoRef::INVALID_REF;
+                if (info.callee->kind == AstExprKind::Ident) {
+                    csym = static_cast<const AstIdentExpr *>(info.callee)->symbol;
+                } else if (is_named_expr(info.callee)) {
+                    csym = static_cast<const AstNamedExpr *>(info.callee)->symbol;
+                }
                 if (csym != SymbolInfoRef::INVALID_REF && csym->is_built_in()) {
                     // get_field(v, i)：按编译期常量下标取字段，直接降成 FieldAccess
                     if (csym->name == context()->known_global_strings.get_field_builtin) {
-                        if (expr->FunctionCallExpr.args.count != 2) {
+                        if (info.args.count != 2) {
                             context()->reporter.report_error(
                                 expr->src_loc, "get_field 需要恰好 2 个参数"
                             );
@@ -1254,13 +1281,12 @@ CIRInstructionRef CIRBuilder::build_inst_for_expr(
                             break;
                         }
 
-                        auto parent =
-                            build_access_inst_for_expr(ctx, expr->FunctionCallExpr.args[0]);
-                        auto index_inst = build_inst_for_expr(ctx, expr->FunctionCallExpr.args[1]);
+                        auto parent = build_access_inst_for_expr(ctx, info.args[0]);
+                        auto index_inst = build_inst_for_expr(ctx, info.args[1]);
                         result = build_field_access_by_index(ctx, expr, parent.inst, index_inst);
                     } else {
                         auto hook_args = make_array<CIRInstructionRef>(ctx.allocator);
-                        for (auto&& it : expr->FunctionCallExpr.args) {
+                        for (auto&& it : info.args) {
                             hook_args.push_back(build_inst_for_expr(ctx, it));
                         }
                         result = Make_Instruction<CIROperator::Hook>(
@@ -1277,10 +1303,10 @@ CIRInstructionRef CIRBuilder::build_inst_for_expr(
                 }
             }
 
-            auto called_thing_inst = build_inst_for_expr(ctx, expr->FunctionCallExpr.func_ident);
+            auto called_thing_inst = build_inst_for_expr(ctx, info.callee);
 
             Array<CIRInstructionRef> arg_insts = make_array<CIRInstructionRef>(ctx.allocator);
-            for (auto&& it : expr->FunctionCallExpr.args) {
+            for (auto&& it : info.args) {
                 arg_insts.push_back(build_inst_for_expr(ctx, it));
             }
 
@@ -1302,7 +1328,7 @@ CIRInstructionRef CIRBuilder::build_inst_for_expr(
 
             // 每个实参: FunParamType + DetermineType
             FOR(arg_insts) {
-                Ast *arg = expr->FunctionCallExpr.args[it_index];
+                const AstExpr *arg = info.args[it_index];
                 auto arg_inst = it;
 
                 // 获取函数参数类型
@@ -1337,23 +1363,21 @@ CIRInstructionRef CIRBuilder::build_inst_for_expr(
             result = call_inst;
         } break;
 
-        case AstType_IfExpr: {
-            auto info = expr->IfExpr;
+        case AstExprKind::If: {
+            const auto& info = *static_cast<const AstIfExpr *>(expr);
             ASSERT(info.condition != nullptr);
             ASSERT(info.then_expr != nullptr);
             ASSERT(info.else_expr != nullptr);
 
-            auto cond_inst = build_inst_for_expr(ctx, expr->IfExpr.condition);
+            auto cond_inst = build_inst_for_expr(ctx, info.condition);
 
             CIRBlockRef true_blk = INVALID_BLOCK;
             {
                 true_blk = Begin_Block(ctx, false, false, true);
                 defer(End_Block(ctx));
 
-                auto then_inst = build_inst_for_expr(ctx, expr->IfExpr.then_expr);
-                New_Break(
-                    ctx, CIRInstructionRef(true_blk, ctx.pkg), then_inst, expr->IfExpr.then_expr
-                );
+                auto then_inst = build_inst_for_expr(ctx, info.then_expr);
+                New_Break(ctx, CIRInstructionRef(true_blk, ctx.pkg), then_inst, info.then_expr);
             }
 
             CIRBlockRef false_blk = INVALID_BLOCK;
@@ -1361,10 +1385,8 @@ CIRInstructionRef CIRBuilder::build_inst_for_expr(
                 false_blk = Begin_Block(ctx, false, false, true);
                 defer(End_Block(ctx));
 
-                auto else_inst = build_inst_for_expr(ctx, expr->IfExpr.else_expr);
-                New_Break(
-                    ctx, CIRInstructionRef(false_blk, ctx.pkg), else_inst, expr->IfExpr.else_expr
-                );
+                auto else_inst = build_inst_for_expr(ctx, info.else_expr);
+                New_Break(ctx, CIRInstructionRef(false_blk, ctx.pkg), else_inst, info.else_expr);
             }
 
             result = Make_Instruction<CIROperator::IfExpr>(
@@ -1379,17 +1401,18 @@ CIRInstructionRef CIRBuilder::build_inst_for_expr(
 
         } break;
 
-        case AstType_BinaryExpr: {
-            if (is_logic_operator(expr->BinaryExpr.op)) {
+        case AstExprKind::Binary: {
+            const auto& info = *static_cast<const AstBinaryExpr *>(expr);
+            if (is_logic_operator(info.op)) {
                 CIRBlockRef result_blk = Begin_Block(ctx, false, false);
 
-                auto left_inst = build_inst_for_expr(ctx, expr->BinaryExpr.left);
+                auto left_inst = build_inst_for_expr(ctx, info.left);
 
                 // @todo 报错很糟糕, 因为要是类型不对, 这些隐式指令没法映射到源码
                 // 是否求值右边表达式的条件
                 CIRInstructionRef cond = INVALID_INST;
                 {
-                    switch (expr->BinaryExpr.op) {
+                    switch (info.op) {
                         case TokenType::DoubleAnd: {
                             // &&: 左为真才求值右操作数 → cond = (left == true)
                             auto true_val = make_value(easy_type(Type_bool));
@@ -1439,13 +1462,13 @@ CIRInstructionRef CIRBuilder::build_inst_for_expr(
                     true_blk = Begin_Block(ctx, false, false);
                     defer(End_Block(ctx));
 
-                    auto right_inst = build_inst_for_expr(ctx, expr->BinaryExpr.right);
+                    auto right_inst = build_inst_for_expr(ctx, info.right);
 
                     auto bin = Make_Instruction<CIROperator::Binary>(
                         ctx,
                         expr,
                         {
-                            .op = expr->BinaryExpr.op,
+                            .op = info.op,
                             .left_inst = left_inst,
                             .right_inst = right_inst,
                         }
@@ -1461,8 +1484,8 @@ CIRInstructionRef CIRBuilder::build_inst_for_expr(
                     defer(End_Block(ctx));
 
                     auto false_val = make_value(easy_type(Type_bool));
-                    false_val.bool_val(expr->BinaryExpr.op == TokenType::DoubleOr); // && → false,
-                                                                                    // || → true
+                    false_val.bool_val(info.op == TokenType::DoubleOr); // && → false,
+                                                                        // || → true
                     auto false_const = Make_Instruction<CIROperator::ConstantValue>(
                         ctx, expr, {.value = false_val}
                     );
@@ -1488,14 +1511,14 @@ CIRInstructionRef CIRBuilder::build_inst_for_expr(
                 End_Block(ctx);
                 result = New_BlockRef(ctx, expr, result_blk); // 父块线性扫描下降标记
             } else {
-                auto left_inst = build_inst_for_expr(ctx, expr->BinaryExpr.left);
-                auto right_inst = build_inst_for_expr(ctx, expr->BinaryExpr.right);
+                auto left_inst = build_inst_for_expr(ctx, info.left);
+                auto right_inst = build_inst_for_expr(ctx, info.right);
 
                 auto bin = Make_Instruction<CIROperator::Binary>(
                     ctx,
                     expr,
                     {
-                        .op = expr->BinaryExpr.op,
+                        .op = info.op,
                         .left_inst = left_inst,
                         .right_inst = right_inst,
                     }
@@ -1505,12 +1528,13 @@ CIRInstructionRef CIRBuilder::build_inst_for_expr(
 
         } break;
 
-        case AstType_UnaryExpr: {
-            auto op = expr->UnaryExpr.op;
+        case AstExprKind::Unary: {
+            const auto& info = *static_cast<const AstUnaryExpr *>(expr);
+            auto op = info.op;
 
             // &x: 左值取地址 → 指针值
             if (op == TokenType::And) {
-                auto lval = build_ptr_inst_for_expr(ctx, expr->UnaryExpr.operand);
+                auto lval = build_ptr_inst_for_expr(ctx, info.operand);
                 auto addr_of =
                     Make_Instruction<CIROperator::AddrOf>(ctx, expr, {.lval_inst = lval});
                 result = addr_of;
@@ -1518,7 +1542,7 @@ CIRInstructionRef CIRBuilder::build_inst_for_expr(
             }
             // ^ptr: 对指针值 LoadLValToRVal
             if (op == TokenType::Caret) {
-                auto ptr_val_inst = build_inst_for_expr(ctx, expr->UnaryExpr.operand);
+                auto ptr_val_inst = build_inst_for_expr(ctx, info.operand);
                 auto load =
                     Make_Instruction<CIROperator::Deref>(ctx, expr, {.operand_inst = ptr_val_inst});
                 result = load;
@@ -1526,7 +1550,7 @@ CIRInstructionRef CIRBuilder::build_inst_for_expr(
             }
 
             // -, !, ~, 等其他一元运算
-            auto operand_inst = build_inst_for_expr(ctx, expr->UnaryExpr.operand);
+            auto operand_inst = build_inst_for_expr(ctx, info.operand);
             auto un = Make_Instruction<CIROperator::Unary>(
                 ctx,
                 expr,
@@ -1538,9 +1562,10 @@ CIRInstructionRef CIRBuilder::build_inst_for_expr(
             result = un;
         } break;
 
-        case AstType_CastExpr: {
-            auto target_inst = build_inst_for_expr(ctx, expr->CastExpr.target_type_ast);
-            auto value_inst = build_inst_for_expr(ctx, expr->CastExpr.expr, target_inst);
+        case AstExprKind::Cast: {
+            const auto& info = *static_cast<const AstCastExpr *>(expr);
+            auto target_inst = build_inst_for_expr(ctx, info.target_type_ast);
+            auto value_inst = build_inst_for_expr(ctx, info.expr, target_inst);
             auto cast = Make_Instruction<CIROperator::Cast>(
                 ctx,
                 expr,
@@ -1552,29 +1577,29 @@ CIRInstructionRef CIRBuilder::build_inst_for_expr(
             result = cast;
         } break;
 
-        case AstType_Constant: {
-            auto c = Make_Instruction<CIROperator::ConstantValue>(
-                ctx, expr, {.value = expr->Constant.value}
-            );
+        case AstExprKind::Constant: {
+            const auto& info = *static_cast<const AstConstantExpr *>(expr);
+            auto c = Make_Instruction<CIROperator::ConstantValue>(ctx, expr, {.value = info.value});
             result = c;
         } break;
 
-        case AstType_StructInitExpr: {
+        case AstExprKind::StructInit: {
+            const auto& info = *static_cast<const AstStructInitExpr *>(expr);
             CIRInstructionRef struct_type_inst = INVALID_INST;
-            if (expr->StructInitExpr.struct_type_ident != nullptr) {
-                struct_type_inst = build_block_ref_inst_for_expr(
-                    ctx, expr->StructInitExpr.struct_type_ident, true, true
-                );
+            if (info.type_ast != nullptr) {
+                struct_type_inst = build_block_ref_inst_for_expr(ctx, info.type_ast, true, true);
             } else {
                 struct_type_inst = expected_type_inst;
             }
 
-            const bool is_named_init = expr->StructInitExpr.field_names.count > 0
-                && expr->StructInitExpr.field_names[0] != GLOBAL_STRING_NONE;
+            const bool is_named_init =
+                info.fields.count > 0 && info.fields[0].name != GLOBAL_STRING_NONE;
 
             Array<CIRInstructionRef> field_insts = make_array<CIRInstructionRef>(ctx.allocator);
-            FOR(expr->StructInitExpr.field_inits) {
-                Ast *field_init = it;
+            auto field_names = make_array<GlobalStringIndex>(permanent_allocator());
+            FOR(info.fields) {
+                const AstExpr *field_init = it.expr;
+                field_names.push_back(it.name);
 
                 auto field_value_inst = build_inst_for_expr(ctx, field_init);
 
@@ -1586,9 +1611,7 @@ CIRInstructionRef CIRBuilder::build_inst_for_expr(
                         {
                             .struct_type_inst = struct_type_inst,
                             .field_index = it_index,
-                            .field_name = is_named_init
-                                ? expr->StructInitExpr.field_names[it_index]
-                                : GLOBAL_STRING_NONE,
+                            .field_name = is_named_init ? it.name : GLOBAL_STRING_NONE,
                         }
                     );
 
@@ -1608,28 +1631,30 @@ CIRInstructionRef CIRBuilder::build_inst_for_expr(
                 {
                     .struct_type_inst = struct_type_inst,
                     .field_init_insts = field_insts.copy(permanent_allocator()),
-                    .field_names = expr->StructInitExpr.field_names.copy(permanent_allocator()),
+                    .field_names = field_names,
                 }
             );
             result = init;
         } break;
 
-        case AstType_FieldAccess: {
-            auto parent = build_access_inst_for_expr(ctx, expr->FieldAccess.parent);
+        case AstExprKind::FieldAccess: {
+            const auto& info = *static_cast<const AstFieldAccessExpr *>(expr);
+            auto parent = build_access_inst_for_expr(ctx, info.parent);
             auto fa = Make_Instruction<CIROperator::FieldAccess>(
                 ctx,
                 expr,
                 {
                     .parent_inst = parent.inst,
-                    .field_name = expr->FieldAccess.field_name,
+                    .field_name = info.field_name,
                 }
             );
             result = fa;
         } break;
 
-        case AstType_ArrayInitExpr: {
+        case AstExprKind::ArrayInit: {
+            const auto& info = *static_cast<const AstArrayInitExpr *>(expr);
             Array<CIRInstructionRef> element_insts = make_array<CIRInstructionRef>(ctx.allocator);
-            for (Ast *elem : expr->ArrayInitExpr.elements) {
+            for (const AstExpr *elem : info.elements) {
                 element_insts.push_back(build_inst_for_expr(ctx, elem));
             }
 
@@ -1643,9 +1668,10 @@ CIRInstructionRef CIRBuilder::build_inst_for_expr(
             result = init;
         } break;
 
-        case AstType_IndexExpr: {
-            auto array = build_access_inst_for_expr(ctx, expr->IndexExpr.array_var_expr);
-            auto index_inst = build_inst_for_expr(ctx, expr->IndexExpr.index_expr);
+        case AstExprKind::Index: {
+            const auto& info = *static_cast<const AstIndexExpr *>(expr);
+            auto array = build_access_inst_for_expr(ctx, info.base);
+            auto index_inst = build_inst_for_expr(ctx, info.index_expr);
 
             // TODO: SYMPLIFY 确定化 index_inst 的类型
             auto determine_type = Make_Instruction<CIROperator::DetermineType>(
@@ -1668,8 +1694,9 @@ CIRInstructionRef CIRBuilder::build_inst_for_expr(
             result = idx;
         } break;
 
-        case AstType_StringLiteralExpr: {
-            GlobalStringIndex str = expr->StringLiteralExpr.str;
+        case AstExprKind::StringLiteral: {
+            const auto& info = *static_cast<const AstStringLiteralExpr *>(expr);
+            GlobalStringIndex str = info.str;
 
             ctx.pkg->string_literals.push_back(str);
 
@@ -1701,15 +1728,9 @@ CIRInstructionRef CIRBuilder::build_inst_for_expr(
             result = s;
         } break;
 
-        case AstType_EasyType: {
-            auto val = make_value(type_type());
-            val.type_val(easy_type(expr->EasyType.kind));
-            auto t = Make_Instruction<CIROperator::ConstantValue>(ctx, expr, {.value = val});
-            result = t;
-        } break;
-
-        case AstType_PointerType: {
-            auto pointed_inst = build_inst_for_expr(ctx, expr->PointerType.pointed_type_ast);
+        case AstExprKind::PointerType: {
+            const auto& info = *static_cast<const AstPointerTypeExpr *>(expr);
+            auto pointed_inst = build_inst_for_expr(ctx, info.pointed_type_ast);
             auto pt = Make_Instruction<CIROperator::PointerType>(
                 ctx,
                 expr,
@@ -1720,9 +1741,10 @@ CIRInstructionRef CIRBuilder::build_inst_for_expr(
             result = pt;
         } break;
 
-        case AstType_ArrayType: {
-            auto elem_inst = build_inst_for_expr(ctx, expr->ArrayType.element_type_ast);
-            auto count_inst = build_inst_for_expr(ctx, expr->ArrayType.count_expr);
+        case AstExprKind::ArrayType: {
+            const auto& info = *static_cast<const AstArrayTypeExpr *>(expr);
+            auto elem_inst = build_inst_for_expr(ctx, info.element_type_ast);
+            auto count_inst = build_inst_for_expr(ctx, info.count_expr);
             auto at = Make_Instruction<CIROperator::ArrayType>(
                 ctx,
                 expr,
@@ -1734,8 +1756,9 @@ CIRInstructionRef CIRBuilder::build_inst_for_expr(
             result = at;
         } break;
 
-        case AstType_SliceType: {
-            auto elem_inst = build_inst_for_expr(ctx, expr->SliceType.element_type_ast);
+        case AstExprKind::SliceType: {
+            const auto& info = *static_cast<const AstSliceTypeExpr *>(expr);
+            auto elem_inst = build_inst_for_expr(ctx, info.element_type_ast);
             auto st = Make_Instruction<CIROperator::SliceType>(
                 ctx,
                 expr,
@@ -1746,10 +1769,11 @@ CIRInstructionRef CIRBuilder::build_inst_for_expr(
             result = st;
         } break;
 
-        case AstType_AnonStructType: {
+        case AstExprKind::AnonStructType: {
+            const auto& info = *static_cast<const AstAnonStructTypeExpr *>(expr);
             Array<CIRInstructionRef> field_type_insts =
                 make_array<CIRInstructionRef>(ctx.allocator);
-            FOR(expr->AnonStructType.field_types) {
+            FOR(info.field_types) {
                 field_type_insts.push_back(build_inst_for_expr(ctx, it));
             }
             auto ast = Make_Instruction<CIROperator::AnonStructType>(
@@ -1762,7 +1786,8 @@ CIRInstructionRef CIRBuilder::build_inst_for_expr(
             result = ast;
         } break;
 
-        case AstType_StructDeclValue: {
+        case AstExprKind::Struct: {
+            const auto& info = *static_cast<const AstStructExpr *>(expr);
             auto scope_guard = ScopeGuard(ctx, expr);
 
             CIRBlockRef struct_decl_blk = Begin_Block(ctx, true, false);
@@ -1773,7 +1798,7 @@ CIRInstructionRef CIRBuilder::build_inst_for_expr(
                 expr,
                 {
                     .decl_ast = expr,
-                    .symbol = expr->ast_symbol,
+                    .symbol = info.symbol,
                     .scope = ctx.scope,
                 }
             );
@@ -1793,27 +1818,23 @@ CIRInstructionRef CIRBuilder::build_inst_for_expr(
 
             // 2. 每个字段: 类型 Block + StructField（纯数据，不干活）
             Array<CIRInstructionRef> field_insts = make_array<CIRInstructionRef>(ctx.allocator);
-            for (Ast *field : expr->StructDeclValue.fields) {
-                ASSERT(field->type == AstType_StructField);
-
-                auto type_block =
-                    build_block_ref_inst_for_expr(ctx, field->StructField.type_ast, true, false);
+            for (const AstFieldDecl *field : info.fields) {
+                auto type_block = build_block_ref_inst_for_expr(ctx, field->type_ast, true, false);
 
                 auto sf = Make_Instruction<CIROperator::StructField>(
                     ctx,
                     field,
                     {
                         .type_block_inst = type_block,
-                        .name = field->StructField.name,
+                        .name = field->name,
                     }
                 );
                 field_insts.push_back(sf);
             }
 
             CIRInstructionRef align_inst = INVALID_INST;
-            if (expr->StructDeclValue.align_ast != nullptr) {
-                align_inst =
-                    build_block_ref_inst_for_expr(ctx, expr->StructDeclValue.align_ast, true, true);
+            if (info.align_ast != nullptr) {
+                align_inst = build_block_ref_inst_for_expr(ctx, info.align_ast, true, true);
             }
 
             // 3. FinishStruct — 集中完成所有工作
@@ -1831,9 +1852,9 @@ CIRInstructionRef CIRBuilder::build_inst_for_expr(
             New_BlockRef(ctx, expr, struct_decl_blk);
 
             // 成员由符号按需触发。若把值块放进当前块，取结构体类型也会执行所有成员。
-            if (expr->StructDeclValue.const_decls.count > 0) {
+            if (info.const_decls.count > 0) {
                 Begin_Block(ctx, true, true);
-                for (Ast *const_decl : expr->StructDeclValue.const_decls) {
+                for (const AstConstDecl *const_decl : info.const_decls) {
                     build_inst_for_const_decl(ctx, const_decl);
                 }
                 End_Block(ctx);
@@ -1842,13 +1863,13 @@ CIRInstructionRef CIRBuilder::build_inst_for_expr(
             result = finish;
         } break;
 
-        case AstType_EnumDecl: {
+        case AstExprKind::Enum: {
+            const auto& info = *static_cast<const AstEnumExpr *>(expr);
             auto scope_guard = ScopeGuard(ctx, expr);
 
             CIRInstructionRef tag_type_inst;
-            if (expr->EnumDecl.type_ast != nullptr) {
-                tag_type_inst =
-                    build_block_ref_inst_for_expr(ctx, expr->EnumDecl.type_ast, true, false);
+            if (info.type_ast != nullptr) {
+                tag_type_inst = build_block_ref_inst_for_expr(ctx, info.type_ast, true, false);
             } else {
                 CIRBlockRef ti_blk = Begin_Block(ctx, true, false);
 
@@ -1865,11 +1886,12 @@ CIRInstructionRef CIRBuilder::build_inst_for_expr(
 
             Array<EnumFieldInit> fields = make_array<EnumFieldInit>(permanent_allocator());
             CIRInstructionRef prev_field_inst = INVALID_INST;
-            for (Ast *field : expr->EnumDecl.fields) {
+            for (const AstDecl *field : info.fields) {
                 EnumFieldInit ef;
-                if (field->type == AstType_ConstDecl) {
-                    ef.name = field->ConstDecl.name;
-                    ef.value_inst = build_inst_for_const_decl(ctx, field);
+                if (field->kind == AstDeclKind::Const) {
+                    auto *const_decl = static_cast<const AstConstDecl *>(field);
+                    ef.name = const_decl->name;
+                    ef.value_inst = build_inst_for_const_decl(ctx, const_decl);
 
                     Make_Instruction<CIROperator::DetermineType>(
                         ctx,
@@ -1880,7 +1902,7 @@ CIRInstructionRef CIRBuilder::build_inst_for_expr(
                         }
                     );
                 } else {
-                    ef.name = field->Ident.name;
+                    ef.name = static_cast<const AstEnumFieldDecl *>(field)->name;
 
                     Value offset = make_value(easy_type(Type_untyped_int));
                     offset.integer_val(prev_field_inst == INVALID_INST ? 0 : 1);
@@ -1920,7 +1942,7 @@ CIRInstructionRef CIRBuilder::build_inst_for_expr(
                 {
                     .tag_type_inst = tag_type_inst,
                     .decl_ast = expr,
-                    .symbol = expr->ast_symbol,
+                    .symbol = info.symbol,
                     .scope = ctx.scope,
                     .fields = fields,
                 }
@@ -1928,18 +1950,20 @@ CIRInstructionRef CIRBuilder::build_inst_for_expr(
             result = decl_init;
         } break;
 
-        case AstType_FunctionDeclValue: {
-            // 命名取分析期绑好的 ast_symbol（const 直接值或 if 臂）；匿名则无名
-            SymbolInfoRef func_sym = expr->ast_symbol;
+        case AstExprKind::Function: {
+            const auto& info = *static_cast<const AstFunctionExpr *>(expr);
+            // 命名取分析期绑好的 symbol（const 直接值或 if 臂）；匿名则无名
+            SymbolInfoRef func_sym = info.symbol;
 
             if (func_sym != SymbolInfoRef::INVALID_REF) {
-                result = build_func_decl(ctx, expr, func_sym);
+                result = build_func_decl(ctx, &info, func_sym);
             } else {
-                result = build_func_decl(ctx, expr, std::nullopt);
+                result = build_func_decl(ctx, &info, std::nullopt);
             }
         } break;
 
-        case AstType_UnionDecl: {
+        case AstExprKind::Union: {
+            const auto& info = *static_cast<const AstUnionExpr *>(expr);
             auto scope_guard = ScopeGuard(ctx, expr);
 
             CIRBlockRef union_decl_blk = Begin_Block(ctx, true, false);
@@ -1950,7 +1974,7 @@ CIRInstructionRef CIRBuilder::build_inst_for_expr(
                 expr,
                 {
                     .decl_ast = expr,
-                    .symbol = expr->ast_symbol,
+                    .symbol = info.symbol,
                     .scope = ctx.scope,
                 }
             );
@@ -1970,18 +1994,15 @@ CIRInstructionRef CIRBuilder::build_inst_for_expr(
 
             // 2. 每个字段: 类型 Block + StructField（纯数据，不干活）
             Array<CIRInstructionRef> field_insts = make_array<CIRInstructionRef>(ctx.allocator);
-            for (Ast *field : expr->UnionDecl.fields) {
-                ASSERT(field->type == AstType_StructField);
-
-                auto type_block =
-                    build_block_ref_inst_for_expr(ctx, field->StructField.type_ast, true, false);
+            for (const AstFieldDecl *field : info.fields) {
+                auto type_block = build_block_ref_inst_for_expr(ctx, field->type_ast, true, false);
 
                 auto sf = Make_Instruction<CIROperator::StructField>(
                     ctx,
                     field,
                     {
                         .type_block_inst = type_block,
-                        .name = field->StructField.name,
+                        .name = field->name,
                     }
                 );
                 field_insts.push_back(sf);
@@ -2003,15 +2024,15 @@ CIRInstructionRef CIRBuilder::build_inst_for_expr(
             result = finish;
         } break;
 
-        case AstType_FunctionType: {
+        case AstExprKind::FunctionType: {
+            const auto& info = *static_cast<const AstFunctionTypeExpr *>(expr);
             Array<CIRInstructionRef> param_type_insts =
                 make_array<CIRInstructionRef>(ctx.allocator);
-            for (Ast *param_type : expr->FunctionType.param_types) {
+            for (const AstExpr *param_type : info.param_types) {
                 param_type_insts.push_back(build_inst_for_expr(ctx, param_type));
             }
 
-            CIRInstructionRef return_type_inst =
-                build_inst_for_expr(ctx, expr->FunctionType.return_type_ast);
+            CIRInstructionRef return_type_inst = build_inst_for_expr(ctx, info.return_type_ast);
 
             result = Make_Instruction<CIROperator::FuncType>(
                 ctx,
@@ -2019,25 +2040,26 @@ CIRInstructionRef CIRBuilder::build_inst_for_expr(
                 {
                     .param_type_insts = param_type_insts.copy(permanent_allocator()),
                     .return_type_inst = return_type_inst,
-                    .is_extern_c = expr->FunctionType.is_extern_c,
+                    .is_extern_c = info.is_extern_c,
                 }
             );
         } break;
 
-        case AstType_TypeVariableDeclInParam: {
+        case AstExprKind::TypeParam: {
+            const auto& info = *static_cast<const AstTypeParamExpr *>(expr);
             auto as_ident_val_inst = Make_Instruction<CIROperator::IdentVal>(
                 ctx,
                 expr,
                 {
-                    .ident = expr->TypeVariableDeclInParam.name,
-                    .symbol = expr->ast_symbol,
+                    .ident = info.decl->name,
+                    .symbol = info.decl->symbol,
                 }
             );
             result = as_ident_val_inst;
         } break;
 
         default: {
-            DEBUG_LOG("Unsupported AST type for CIR generation: {}", ast_string(expr->type));
+            DEBUG_LOG("Unsupported AST type for CIR generation: {}", static_cast<int>(expr->kind));
             UNREACHABLE();
         } break;
     }
@@ -2050,7 +2072,8 @@ CIRInstructionRef CIRBuilder::Alloc_Var(
     GlobalStringIndex name,
     bool is_var_arg,
     bool no_zero_init,
-    Ast *ast,
+    const AstDecl *ast,
+    SymbolInfoRef symbol,
     bool is_param
 ) {
     isize slot = ctx.func ? ctx.func->slot_count++ : -1;
@@ -2059,7 +2082,7 @@ CIRInstructionRef CIRBuilder::Alloc_Var(
         ast,
         {
             .name = name,
-            .symbol = ast ? ast->ast_symbol : SymbolInfoRef::INVALID_REF,
+            .symbol = symbol,
             .slot = slot,
             .is_var_arg = is_var_arg,
             .is_param = is_param,
@@ -2073,7 +2096,7 @@ CIRInstructionRef CIRBuilder::New_Break(
     CIRBuildContext& ctx,
     CIRInstructionRef break_block,
     CIRInstructionRef break_value_inst,
-    Ast *ast,
+    const Ast *ast,
     bool is_return
 ) {
     ASSERT(break_block.is_block());
@@ -2094,7 +2117,9 @@ CIRInstructionRef CIRBuilder::New_Break(
     return br;
 }
 
-CIRInstructionRef CIRBuilder::New_Instruction(CIRBuildContext& ctx, CIROperator op, Ast *ast) {
+CIRInstructionRef CIRBuilder::New_Instruction(
+    CIRBuildContext& ctx, CIROperator op, const Ast *ast
+) {
     CIRInstruction inst{};
     inst.op = op;
     inst.src_loc = ast ? ast->src_loc : SourceLocation{};
@@ -2109,7 +2134,7 @@ CIRInstruction& CIRBuilder::Instruction(CIRBuildContext& ctx, CIRInstructionRef 
     return ctx.pkg->inst_mut(ref);
 }
 
-CIRInstructionRef CIRBuilder::New_BlockRef(CIRBuildContext& ctx, Ast *ast, CIRBlockRef blk) {
+CIRInstructionRef CIRBuilder::New_BlockRef(CIRBuildContext& ctx, const Ast *ast, CIRBlockRef blk) {
     return Make_Instruction<CIROperator::BlockRef>(ctx, ast, {.block_ref = blk});
 }
 
@@ -2146,7 +2171,7 @@ void CIRBuilder::End_Loop(CIRBuildContext& ctx, CIRInstructionRef loop_inst) {
     ctx.block_stack.pop_back(); // 同理如上
 }
 
-bool CIRBuilder::enter_scope(CIRBuildContext& ctx, Ast *ast) {
+bool CIRBuilder::enter_scope(CIRBuildContext& ctx, const Ast *ast) {
     ScopeRef child = try_enter_scope(&*ctx.scope, ast);
     if (child == ScopeRef::INVALID_REF) {
         return false;
@@ -2171,7 +2196,7 @@ void CIRBuilder::exit_scope(CIRBuildContext& ctx) {
     ctx.scope = parent;
 }
 
-ScopeGuard::ScopeGuard(CIRBuildContext& ctx, Ast *ast)
+ScopeGuard::ScopeGuard(CIRBuildContext& ctx, const Ast *ast)
     : ctx(&ctx),
       entered(false) {
     if (ast != nullptr) {
@@ -2185,15 +2210,15 @@ ScopeGuard::~ScopeGuard() {
     }
 }
 
-bool is_type_decl_ast(Ast *expr) {
-    return expr->type == AstType_StructDeclValue || expr->type == AstType_UnionDecl
-        || expr->type == AstType_EnumDecl;
+bool is_type_decl_ast(const AstExpr *expr) {
+    return expr->kind == AstExprKind::Struct || expr->kind == AstExprKind::Union
+        || expr->kind == AstExprKind::Enum;
 }
 
 // 展开某个作用域收集的 defer（逆序）。consume：作用域真正结束 → 清空收集表；
 // 提前退出 → 保留，供同一作用域的其他退出路径各自展开。
 static void emit_scope_defers(CIRBuildContext& ctx, ScopeRef scope, bool consume) {
-    Array<Ast *> to_build = {};
+    Array<const AstStmt *> to_build = {};
     if (auto *defered_stmts = xp_hash_map_get(ctx.scope_defered_stmts, scope)) {
         to_build = *defered_stmts; // 拷贝：展开 defer 可能插入同表，触发 rehash
     }

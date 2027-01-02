@@ -14,7 +14,7 @@
 #include "value.hpp"
 
 struct AstFile;
-struct Ast;
+struct AstDecl;
 struct Scope;
 
 enum class SymbolState {
@@ -28,7 +28,7 @@ struct SymbolInfo {
     GlobalStringIndex name;
     SymbolState state;
     AstFile *file;
-    Ast *ast;
+    AstDecl *ast;
     ScopeRef scope = ScopeRef::INVALID_REF;
 
     bool no_shadow = false; // true = 不可被遮蔽，子 scope 不能出现同名符号
@@ -55,7 +55,7 @@ public:
     bool has_val() const;
 };
 
-SymbolInfo make_symbol(GlobalStringIndex name, AstFile *file, Ast *ast);
+SymbolInfo make_symbol(GlobalStringIndex name, AstFile *file, AstDecl *ast);
 
 struct SymbolTable {
     xpHashMap<GlobalStringIndex, SymbolInfoRef> symbols;
