@@ -1,5 +1,6 @@
 
 #include "parser.hpp"
+#include "ast_expr.hpp"
 
 #include "common.hpp"
 #include "path.hpp"
@@ -93,7 +94,6 @@ Ast *parse_array_init_expr(Parser *p);
 Ast *parse_type(Parser *p);
 
 Ast *parse_ident(Parser *p);
-Ast *parse_single_ident_or_field_access_with_pure_ident(Parser *p);
 
 Ast *parse_stmt(Parser *p);
 
@@ -1859,27 +1859,11 @@ Ast *parse_ident(Parser *p) {
     return a;
 }
 
-Ast *parse_single_ident_or_field_access_with_pure_ident(Parser *p) {
-    Ast *a = nullptr;
-
-    a = parse_ident(p);
-
-    while (curr_token(p).type == TokenType::Dot) {
-        Token dot_t = expect(p, TokenType::Dot);
-
-        auto field_token = expect2(p, TokenType::Ident);
-        if (!field_token.second) {
-            break;
-        }
-
-        Ast *new_a = ast_alloc(AstType_FieldAccess, dot_t);
-        new_a->FieldAccess.parent = a;
-        new_a->src_loc = merge(a->src_loc, field_token.first.src_loc);
-        new_a->FieldAccess.field_name = field_token.first.token_str;
-        a = new_a;
-    }
-
-    return a;
+IdentExpr *parse_ident_expr(Parser *p) {
+    Token token = expect(p, TokenType::Ident);
+    auto *expr = ast_alloc<IdentExpr>(token.src_loc);
+    expr->name = token.token_str;
+    return expr;
 }
 
 //  Utils

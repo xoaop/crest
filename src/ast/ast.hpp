@@ -1,5 +1,7 @@
 #pragma once
 
+#include <memory>
+
 #include "xoaop.h"
 #include "tokenizer.hpp"
 #include "array.hpp"
@@ -273,3 +275,19 @@ bool is_bitwise_operator(TokenType t);
 bool is_return_bool_operator(TokenType t);
 
 xpAllocator ast_allocator();
+
+// NEW AST!!!
+struct Ast2 {
+    SourceLocation src_loc{};
+};
+
+struct AstDecl;
+struct AstExpr;
+struct AstStmt;
+
+template <typename T>
+T *ast_alloc(const SourceLocation& src_loc) {
+    auto *node = std::construct_at(xp_alloc<T>(ast_allocator()));
+    node->src_loc = src_loc;
+    return node;
+}
